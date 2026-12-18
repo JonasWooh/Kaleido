@@ -1,12 +1,13 @@
 import type { GiftOption, GiftTab, RevenueQuote, RevenueReceipt, RevenueRequest, RevenueSource, RoomInfo, SuperChatTier } from '@shared/types'
 import { Yen } from './Yen'
-import { amountMatches, formatGold, yuan } from '@shared/money'
-import { customSuperChat, isDailySuperChatTier, superChatBlockedReason, superChatEligibilityLabel, SUPER_CHAT_CLOSED } from '@shared/superChatEligibility'
+import { amountMatches, formatGold, paymentChecks, yuan } from '@shared/money'
+import { customSuperChat, isDailySuperChatTier, sameSuperChatTier, superChatBlockedReason, superChatEligibilityLabel, SUPER_CHAT_CLOSED } from '@shared/superChatEligibility'
 import { AlarmClock, ExternalLink } from '@icons'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import type { RevenueFrame } from './RevenuePanel'
 import type { CachedCatalog, Catalogs, RevenueCatalogCache } from './revenueCatalog'
 import { beginPayment } from './paymentGuard'
+import { usePaymentLock } from './paymentLock'
 import { ScReservationSetup } from './ScReservationSetup'
 import { GiftImage } from './ThumbnailImage'
 import { useSwapIn } from './useSwapIn'
@@ -19,6 +20,12 @@ const duration = (seconds: number): string => seconds < 60 || seconds % 60 ? `${
 const DEFAULT_GOLD_TABS: GiftTab[] = [{ id: 'gift', name: '礼物', giftIds: [] }]
 /** A cached tab older than this is shown at once and re-read in the background; payments re-read on the server anyway. */
 const STALE_MS = 30_000
+// The next click of a double-click can land on a completely different button after the quote arrives.
+const REVIEW_GUARD_MS = 500
+const TARGET_CHANGED = '账号或收件主播已变化，请重新打开面板。'
+const OFFER_CHANGED = '赠送内容或金额有变化，请核对订单。'
+const BALANCE_CHANGED = '余额已变化，请核对订单。'
+const batteries = (text: string) => /^\d{1,7}$/.test(text.trim()) ? Number(text.trim()) : undefined
 /** The user confirmed offline SC by a real order on 2026-11-06. It stays a warning: the server still decides each order. */
 const OFFLINE_SC_WARNING = '主播未开播，发送 SC 可能被 B 站拒绝，或主播无法看到。'
 
@@ -33,21 +40,19 @@ interface Props {
 }
 
 export function RevenueDialog({ room, uid, profile, initialSource, initialRead, cache, frame }: Props) {
+  const payments = usePaymentLock()
   const [source, setSource] = useState(initialSource)
   const [page, setPage] = useState(() => cache.snapshot().gold?.value.tabs[0]?.id ?? 'gift')
   const [goldTabs, setGoldTabs] = useState(() => cache.snapshot().gold?.value.tabs.length ? cache.snapshot().gold!.value.tabs : DEFAULT_GOLD_TABS)
   const [catalogs, setCatalogs] = useState<Catalogs>(() => cache.snapshot())
   const [pending, setPending] = useState<Partial<Record<RevenueSource, boolean>>>({ [initialSource]: true })
-  const [selection, setSelection] = useState('')
-  /** The gift ID of the sub-option chosen under the selected card; none means the card's own gift. */
-  const [variant, setVariant] = useState<number>()
+  // Keep the actual choices, not only IDs. A quiet catalog refresh may change what the very same ID buys.
+  const [selection, setSelection] = useState<GiftOption | SuperChatTier>()
+  const [variant, setVariant] = useState<GiftOption>()
   const [quantity, setQuantity] = useState('1')
   const [text, setText] = useState('')
   /** An SC amount typed in by hand, in 电池; it takes the place of a chosen tier while it is not empty. */
   const [customText, setCustomText] = useState('')
-  /** 设置 → 弹幕与礼物: the amount need not be a multiple of ten (experimental). The main process decides again. */
-  const [anyAmount, setAnyAmount] = useState(false)
-  useEffect(() => { void window.api.settings.get().then(value => setAnyAmount(value.scAnyAmount === true)).catch(() => {}) }, [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   /** Why the last quiet re-read of the visible tab failed; its old content stays on screen. */
@@ -57,9 +62,10 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   const [receipt, setReceipt] = useState<RevenueReceipt>()
   const [now, setNow] = useState(Date.now())
   const [amountText, setAmountText] = useState('')
-  /** A snapshot of the tier and text being reserved, so a background catalog refresh cannot change them. */
-  const [reserving, setReserving] = useState<{ tier: SuperChatTier; text: string }>()
+  const [reserving, setReserving] = useState<{ room: RoomInfo; uid: number; tier: SuperChatTier; text: string }>()
+  const [target] = useState({ uid, roomId: room.roomId, anchorUid: room.anchorUid })
   const lock = useRef(false)
+  const releaseReservation = useRef<(() => void) | undefined>(undefined)
   const alive = useRef(true)
   const sourceRef = useRef(initialSource)
   const requests = useRef<Record<RevenueSource, number>>({ gold: 0, bag: 0, superchat: 0 })
@@ -73,10 +79,20 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   useEffect(() => {
     alive.current = true
     cancelButton.current?.focus()
-    return () => { alive.current = false; if (quoteRef.current) void window.api.revenue.cancel(quoteRef.current.id).catch(() => {}) }
+    return () => {
+      alive.current = false
+      releaseReservation.current?.()
+      if (quoteRef.current) void window.api.revenue.cancel(quoteRef.current.id).catch(() => {})
+    }
   }, [])
 
-  useEffect(() => { cancelButton.current?.focus() }, [quote, receipt])
+  const reviewAfter = useRef(0)
+  const reviewPressed = useRef(false)
+  useLayoutEffect(() => {
+    reviewAfter.current = performance.now() + REVIEW_GUARD_MS
+    reviewPressed.current = false
+    cancelButton.current?.focus()
+  }, [quote, receipt])
 
   const store = (target: RevenueSource, entry: CachedCatalog) => {
     const value = entry.value
@@ -121,11 +137,11 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   }
 
   useEffect(() => {
-    if (!quote) return
+    if (!quote || receipt) return
     setNow(Date.now())
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
-  }, [quote])
+  }, [quote, receipt])
 
   const cached = catalogs[source]
   const catalog = cached?.value
@@ -133,11 +149,13 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   const refreshing = !!catalog && !!pending[source]
   // Balance is shared by all tabs: show the most recently read one.
   const wallet = Object.values(catalogs).reduce<CachedCatalog | undefined>((best, entry) => !best || entry.at > best.at ? entry : best, undefined)?.value.wallet
-  const card = catalog?.gifts.find((item) => `${item.id}:${item.bagId ?? 0}` === selection)
+  const chosenCard = selection && 'unitGold' in selection ? selection : undefined
+  const chosenTier = selection && 'price' in selection ? selection : undefined
+  const card = chosenCard && catalog?.gifts.find(item => item.id === chosenCard.id && item.bagId === chosenCard.bagId)
   // A card's sub-options are gifts of their own; the one chosen is what gets priced, counted and sent.
   const options: GiftOption[] = card?.variants?.length && catalog
     ? [card, ...card.variants.flatMap((item) => catalog.gifts.find((g) => g.id === item.giftId && !g.bagId) ?? [])] : []
-  const gift = options.find((item) => item.id === variant) ?? card
+  const gift = variant === undefined ? card : options.find((item) => item.id === variant.id)
   const visibleGifts: GiftOption[] = (() => {
     if (!catalog) return []
     if (source !== 'gold') return catalog.gifts
@@ -151,7 +169,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     if (openingOfficial.current) return
     openingOfficial.current = true
     setError(undefined)
-    setSelection('')
+    setSelection(undefined)
     setVariant(undefined)
     setGuardNotice(undefined)
     try {
@@ -162,7 +180,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     } finally { openingOfficial.current = false }
   }
   const selectPage = (nextSource: RevenueSource, nextPage = page) => {
-    if (busy) return
+    if (lock.current) return
     setGuardNotice(undefined)
     if (nextSource !== source) {
       setSource(nextSource)
@@ -177,17 +195,17 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
       else if (entry.stale || entry.value.superChatClosed || Date.now() - entry.at > STALE_MS) void load(nextSource, true)
     }
     setPage(nextPage)
-    setSelection('')
+    setSelection(undefined)
     setVariant(undefined)
     setCustomText('')
     setQuantity('1')
   }
-  const customBatteries = /^\d{1,7}$/.test(customText.trim()) ? Number(customText.trim()) : undefined
+  const customBatteries = batteries(customText)
   const custom = source === 'superchat' && catalog && customText.trim()
-    ? customBatteries === undefined ? { error: '请输入电池数量（整数）' } : customSuperChat(catalog.tiers, customBatteries, anyAmount) : undefined
+    ? customBatteries === undefined ? { error: '请输入电池数量（整数）' } : customSuperChat(catalog.tiers, customBatteries) : undefined
   const customTier = custom && 'tier' in custom ? custom.tier : undefined
-  const tier = custom ? customTier : catalog?.tiers.find((item) => String(item.id) === selection)
-  const receiptTier = receipt?.superChatTiers?.find(item => item.id === tier?.id) ?? tier
+  const tier = custom ? customTier : catalog?.tiers.find((item) => item.id === chosenTier?.id)
+  const receiptTier = receipt?.superChatTiers?.find(item => item.id === quote?.tier?.id) ?? quote?.tier
   const receiptHasEligibility = !!receiptTier && (isDailySuperChatTier(receiptTier) || !!receiptTier.eligibility)
   const count = Number(quantity)
   const validCount = Number.isSafeInteger(count) && count > 0 && !!gift && !gift.disabledReason && count <= gift.maxQuantity
@@ -195,7 +213,9 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
   const balance = wallet?.gold ?? 0
   const enough = wallet !== undefined && balance >= totalGold
   const textLength = text.trim().length
-  const valid = enough && (source === 'superchat' ? !!tier && !superChatBlockedReason(tier) && textLength > 0 && textLength <= tier.maxLength : validCount)
+  const matchesRoom = (other: RoomInfo) => other.roomId === target.roomId && other.anchorUid === target.anchorUid
+  const targetValid = payments.enabled && payments.uid === uid && uid === target.uid && matchesRoom(room) && (!catalog || matchesRoom(catalog.room))
+  const valid = targetValid && enough && (source === 'superchat' ? !!tier && !superChatBlockedReason(tier) && textLength > 0 && textLength <= tier.maxLength : validCount)
   const closed = source === 'superchat' && !!catalog?.superChatClosed
   const scEditing = source === 'superchat' && !quote && !receipt && !reserving && !!catalog && !closed
   // Worded for the page on screen, not for the shared cache a hover preload may have changed meanwhile: the closed SC
@@ -205,19 +225,59 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     : `更新失败（${refreshFailure}），当前显示上次内容，请刷新。`)
   const expired = quote !== undefined && now >= quote.expiresAt
   const amountConfirmed = !quote?.requiresAmountInput || amountMatches(amountText, quote.totalGold)
+  const chosenGift = variant ?? chosenCard
+  const changed = source === 'superchat' ? (!!chosenTier || !!tier) && !sameSuperChatTier(chosenTier, tier)
+    : !!chosenGift && (chosenGift.id !== gift?.id || chosenGift.name !== gift.name || chosenGift.unitGold !== gift.unitGold || chosenGift.bagId !== gift.bagId)
+  const direct = targetValid && !changed && paymentChecks(payments.confirmations, totalGold).canPayDirectly
 
-  const review = async () => {
+  // One gesture authorizes just the terms shown when it began. Check again after the asynchronous quote read.
+  const revision = useRef(0), pressed = useRef<number>(undefined)
+  const canContinue = useRef(targetValid)
+  useLayoutEffect(() => {
+    revision.current++
+    canContinue.current = targetValid
+    if (!targetValid && !lock.current) setReserving(undefined)
+  }, [targetValid, source, selection, variant, quantity, customText, text, totalGold, balance, direct, payments.enabledAt])
+  const selectionActions = {
+    onPointerDown: () => { pressed.current = revision.current },
+    onKeyDown: (event: KeyboardEvent) => {
+      if (!event.repeat && (event.key === ' ' || event.key === 'Enter')) pressed.current = revision.current
+    },
+    onClick: (event: MouseEvent) => {
+      const sameGesture = pressed.current === undefined ? event.detail === 0 : pressed.current === revision.current
+      pressed.current = undefined
+      void submitSelection(sameGesture)
+    },
+  }
+  const submitSelection = async (sameGesture: boolean) => {
     if (lock.current || !valid) return
+    const started = revision.current
     lock.current = true
     setBusy(true)
     setError(undefined)
+    const release = direct ? beginPayment(room.roomId) : undefined
     try {
       const request: RevenueRequest = source === 'superchat'
         ? (customTier ? { source, roomId: room.roomId, customBatteries: customBatteries!, text } : { source, roomId: room.roomId, tierId: tier!.id, text })
         : { source, roomId: room.roomId, giftId: gift!.id, bagId: gift!.bagId, quantity: count }
       const value = await window.api.revenue.prepare(request)
+      if (!alive.current || !canContinue.current || value.uid !== uid || !matchesRoom(value.room)) {
+        void window.api.revenue.cancel(value.id).catch(() => {})
+        if (alive.current) setError(TARGET_CHANGED)
+        return
+      }
       quoteRef.current = value
       setAmountText('')
+      const matches = sameGesture && started === revision.current && !changed && value.source === source && value.totalGold === totalGold &&
+        (source === 'superchat' ? value.text === text.trim() && sameSuperChatTier(value.tier, tier)
+          : value.description === gift!.name && value.quantity === count && value.unitGold === gift!.unitGold)
+      if (matches && direct && value.canPayDirectly && !value.requiresAmountInput && value.wallet.gold === balance) {
+        await submit(value, true)
+        return
+      }
+      if (!matches) setError(OFFER_CHANGED)
+      // Paying directly, but the balance read now differs from the one shown: the review page says why it appeared.
+      else if (direct && value.wallet.gold !== balance) setError(BALANCE_CHANGED)
       setQuote(value)
     } catch (err) {
       const refusal = message(err)
@@ -233,9 +293,24 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
         if (closedNow && !read && alive.current && sourceRef.current === 'superchat') setError(refusal)
       }
     }
-    finally { lock.current = false; setBusy(false) }
+    finally { release?.(); lock.current = false; setBusy(false) }
   }
 
+  const reservationBusy = (pending: boolean) => {
+    lock.current = pending
+    frame.setClosingDisabled(pending)
+    if (pending) releaseReservation.current = beginPayment(target.roomId)
+    else {
+      releaseReservation.current?.()
+      releaseReservation.current = undefined
+      if (!canContinue.current) setReserving(undefined)
+    }
+  }
+  const reservationBack = () => {
+    if (lock.current) return
+    setReserving(undefined)
+    void load('superchat', true, true)
+  }
   /** A reservation refused because SC closed since the page was read: as for 下一步 above, it ends on the plain notice. */
   const reservationClosed = (refusal: string) => {
     setReserving(undefined)
@@ -248,15 +323,26 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
     setQuote(undefined)
     refresh()
   }
+  /** Nothing was charged (see RevenueReceipt.state): back to the choice, with the gift, tier and message kept. */
+  const editAfterFailure = () => {
+    if (lock.current || receipt?.state !== 'failed') return
+    setReceipt(undefined)
+    edit()
+  }
 
   const confirm = async () => {
-    if (lock.current || !quote || expired || quote.uid !== uid || !amountConfirmed) return
+    if (lock.current || !quote || !targetValid || !matchesRoom(quote.room) || expired || quote.uid !== uid || !amountConfirmed) return
     lock.current = true
     setBusy(true)
     setError(undefined)
     const release = beginPayment(room.roomId)
+    try { await submit(quote, false) }
+    finally { release(); lock.current = false; setBusy(false) }
+  }
+
+  const submit = async (order: RevenueQuote, fromSelection: boolean) => {
     try {
-      const result = await window.api.revenue.confirm(quote.id, amountText)
+      const result = await window.api.revenue.confirm(order.id, fromSelection ? '' : amountText, fromSelection)
       // A rejection before submission has no receipt-side refresh from the main service.
       if (source === 'superchat' && !result.superChatTiers && !result.superChatEligibilityError && alive.current) {
         try { result.superChatTiers = (await window.api.revenue.catalog(room.roomId, source, true)).tiers }
@@ -269,10 +355,9 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
       cache.invalidate()
       setReceipt({ state: 'unknown', message: `${message(err)}。请先核对 B 站余额和订单，勿重复付款` })
     } finally {
-      release()
+      // Direct orders only show their details together with the receipt, never an intervening pay button.
+      if (alive.current) setQuote(order)
       quoteRef.current = undefined
-      lock.current = false
-      setBusy(false)
     }
   }
 
@@ -299,9 +384,9 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
           if (event.key === 'Enter' && (event.target as HTMLElement).dataset.payment === 'true') event.preventDefault()
         }}>
 
-        {reserving && catalog ? (
-          <ScReservationSetup room={catalog.room} tier={reserving.tier} text={reserving.text} profile={profile} uid={uid} balance={balance}
-            onBack={() => setReserving(undefined)} onDone={() => modal.current?.close()} onClosed={reservationClosed}/>
+        {reserving ? (
+          <ScReservationSetup {...reserving} profile={profile} balance={balance}
+            onBusyChange={reservationBusy} onBack={reservationBack} onDone={() => modal.current?.close()} onClosed={reservationClosed}/>
         ) : receipt ? (
           <div className={`revenue-receipt receipt-${receipt.state}`} role="status">
             <p>{receipt.message}</p>
@@ -312,13 +397,15 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
             {receipt.sessionSpentGold !== undefined && <p>本次运行已确认支出：¥{yuan(receipt.sessionSpentGold)}</p>}
             {!!receipt.unsettledGold && <p>另有 ¥{yuan(receipt.unsettledGold)} 的赠送结果待核实。</p>}
             {receipt.ledger && <p>账本：本月已支出 ¥{yuan(receipt.ledger.spentGold)}</p>}
+            {!!receipt.ledger?.reminderGold && !!quote?.totalGold && receipt.ledger.spentGold >= receipt.ledger.reminderGold &&
+              <p className="revenue-warning ledger-reminder">本月支出已达到提醒线 ¥{yuan(receipt.ledger.reminderGold)}。</p>}
             {receipt.refreshWarning && <p>{receipt.refreshWarning}</p>}
             {source === 'superchat' && receiptHasEligibility && <>
-              <SuperChatEligibility tiers={receipt.superChatTiers} selectedTier={tier}/>
+              <SuperChatEligibility tiers={receipt.superChatTiers} selectedTier={quote?.tier}/>
               {receipt.superChatEligibilityError && <p className="revenue-warning">{receipt.superChatEligibilityError}</p>}
               <button type="button" aria-label="刷新 SC 资格" disabled={busy} onClick={() => void refreshReceiptEligibility()}>刷新 SC 资格</button>
             </>}
-            <p className="hint">可在 B 站直播间与消费记录中核实结果。</p>
+            {receipt.state !== 'failed' && <p className="hint">可在 B 站直播间与消费记录中核实结果。</p>}
           </div>
         ) : quote ? (
           <>
@@ -327,6 +414,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
               <dt>收件主播</dt><dd><b className="revenue-payee">{quote.room.anchorName || '主播'}</b>（UID {quote.room.anchorUid}）</dd>
               <dt>直播间</dt><dd>{quote.room.roomId}</dd>
               <dt>赠送内容</dt><dd>{quote.description} ×{quote.quantity}</dd>
+              {quote.tier && <><dt>SC 档位</dt><dd>¥{quote.tier.price} · {duration(quote.tier.seconds)} · {quote.tier.maxLength} 字</dd></>}
               <dt>单价</dt><dd>{quote.source === 'bag' ? '使用背包礼物' : formatGold(quote.unitGold)}</dd>
               <dt>扣除余额</dt><dd className="revenue-amount">{formatGold(quote.totalGold)}</dd>
               <dt>当前余额</dt><dd>{formatGold(quote.wallet.gold)}</dd>
@@ -347,7 +435,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
               ? '消耗背包礼物，不扣电池余额。'
               : '确认后将直接扣除电池余额，无需支付密码。'}</p>
             {quote.room.liveStatus !== 1 && <p className="revenue-warning">{quote.source === 'superchat' ? OFFLINE_SC_WARNING : '主播未开播，能否送出以 B 站返回结果为准。'}</p>}
-            {quote.requiresAmountInput && <label className="revenue-field">大额支付：输入人民币金额 {yuan(quote.totalGold)} 以确认
+            {quote.requiresAmountInput && <label className="revenue-field">请输入金额 {yuan(quote.totalGold)} 元以确认
               <input value={amountText} inputMode="decimal" autoComplete="off" disabled={busy} placeholder="请手动输入金额" onChange={(e) => setAmountText(e.target.value)} />
             </label>}
             <p className="hint">{expired ? '确认已过期，请返回刷新。' : `请在 ${Math.max(0, Math.ceil((quote.expiresAt - now) / 1000))} 秒内确认。`}</p>
@@ -372,19 +460,23 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                     {catalog.room.liveStatus !== 1 && <p className="revenue-warning">{OFFLINE_SC_WARNING}</p>}
                     <SuperChatComposer tier={tier} price={tier ? totalGold / 1000 : undefined} profile={profile} uid={uid} text={text} length={textLength} disabled={busy} onChange={setText}/>
                     <div className="sc-tier-grid" role="group" aria-label="SC 价格档位">
-                      {catalog.tiers.map((item) => <SuperChatTierButton key={item.id} tier={item} selected={!custom && selection === String(item.id)}
-                        disabled={busy} onSelect={() => { setCustomText(''); setSelection(String(item.id)) }}/>)}
+                      {catalog.tiers.map((item) => <SuperChatTierButton key={item.id} tier={item} selected={!custom && chosenTier?.id === item.id}
+                        disabled={busy} onSelect={() => { setCustomText(''); setSelection(item) }}/>)}
                     </div>
                     {catalog.customAmount !== false && catalog.tiers.length > 0 && <div className={`sc-custom${custom ? ' is-active' : ''}`}>
                       <label>其他金额
-                        <input value={customText} inputMode="numeric" autoComplete="off" maxLength={7} disabled={busy} aria-label="自定义 SC 金额（电池）"
-                          aria-invalid={custom && 'error' in custom ? true : undefined} placeholder={anyAmount ? '电池数量' : '整十的电池数量'}
-                          onChange={event => { setCustomText(event.target.value.replace(/\D/g, '')); setSelection('') }}/>
+                        <input value={customText} inputMode="numeric" autoComplete="off" disabled={busy} aria-label="自定义 SC 金额（电池）"
+                          aria-invalid={custom && 'error' in custom ? true : undefined} placeholder="整十的电池数量"
+                          onChange={event => {
+                            const input = event.target.value
+                            const offer = customSuperChat(catalog.tiers, batteries(input))
+                            setCustomText(input)
+                            setSelection('tier' in offer ? offer.tier : undefined)
+                          }}/>
                         电池</label>
                       {custom && ('error' in custom
                         ? <small className="sc-custom-note is-error" role="alert">{custom.error}</small>
                         : <small className="sc-custom-note">¥{yuan(custom.totalGold)} · 按 ¥{custom.tier.price} 档位发送：{duration(custom.tier.seconds)} · {custom.tier.maxLength} 字</small>)}
-                      {customTier && customBatteries! % 10 !== 0 && <small className="sc-custom-note is-experimental">非整十电池为实验功能，可能被 B 站拒绝或按其他规则处理。</small>}
                     </div>}
                     <div className="sc-availability" role="status">
                       {catalog.room.superChatCapability === 'disabled' && <p>房间信息显示未开启 SC，实际能否发送以 B 站校验为准。</p>}
@@ -407,11 +499,11 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                         const officialLabel = guard ? '去 B 站开通' : '去 B 站操作'
                         return <button type="button"
                           className={`gift-card ${guard ? 'gift-guard' : ''} ${official ? 'gift-handoff' : ''} ${item.disabledReason ? 'gift-locked' : item.warning ? 'gift-flagged' : ''}`}
-                          key={`${item.id}:${item.bagId ?? 0}`} aria-pressed={official ? undefined : selection === `${item.id}:${item.bagId ?? 0}`}
+                          key={`${item.id}:${item.bagId ?? 0}`} aria-pressed={official ? undefined : card === item}
                           disabled={busy || (!official && !!item.disabledReason)} title={official ? item.guardDescription ?? item.disabledReason ?? officialLabel : item.disabledReason ?? item.warning ?? item.name}
                           onClick={event => {
                             if (official) { if (event.detail < 2) void openOfficialPage(catalog.room.roomId, guard); return }
-                            setGuardNotice(undefined); setSelection(`${item.id}:${item.bagId ?? 0}`); setVariant(undefined); setQuantity('1')
+                            setGuardNotice(undefined); setSelection(item); setVariant(undefined); setQuantity('1')
                           }}>
                           {item.corner && <span className="gift-corner">{item.corner}</span>}
                           {item.image ? <GiftImage src={item.image} still pixels={96} alt="" loading="lazy" /> : <span className="gift-img-placeholder" />}
@@ -429,7 +521,7 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
                       {options.map((item, index) => {
                         const label = index ? card!.variants!.find((entry) => entry.giftId === item.id)?.label ?? item.name : item.name
                         return <button type="button" key={item.id} data-gift-id={item.id} aria-pressed={gift?.id === item.id} disabled={busy || !!item.disabledReason}
-                          title={item.disabledReason ?? item.name} onClick={() => { setVariant(index ? item.id : undefined); setQuantity('1') }}>
+                          title={item.disabledReason ?? item.name} onClick={() => { setVariant(index ? item : undefined); setQuantity('1') }}>
                           {item.image ? <GiftImage src={item.image} still pixels={96} alt="" loading="lazy" /> : <span className="gift-img-placeholder" />}
                           <span>{label}</span>
                           <small>{item.disabledReason ?? (index ? `${item.unitGold / 100} 电池` : `默认 · ${item.unitGold / 100} 电池`)}</small>
@@ -458,7 +550,9 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
             )}
           </>
         )}
-        {error && <p className="error" role="alert">{error}</p>}
+        {!targetValid && !receipt && !busy ? <p className="error" role="alert">{TARGET_CHANGED}</p>
+          : error && <p className="error" role="alert">{error}</p>}
+        {valid && changed && !quote && !reserving && <p className="revenue-warning">{OFFER_CHANGED}</p>}
         {busy && <p className="hint" role="status">{receipt ? '正在刷新 SC 资格…' : quote ? '正在核对并提交，请勿关闭或重复付款…' : '正在核对赠送信息…'}</p>}
         {!quote && !receipt && refreshNotice && <p className="hint" role="status">{refreshNotice}</p>}
         {scEditing && <div className={`sc-wallet${enough ? '' : ' sc-wallet-short'}`}>
@@ -468,24 +562,31 @@ export function RevenueDialog({ room, uid, profile, initialSource, initialRead, 
         </div>}
         {scEditing ? <div className="modal-actions sc-actions">
           <button type="button" ref={cancelButton} disabled={busy} onClick={() => modal.current?.close()}>取消</button>
-          <button type="button" className="sc-reserve" title={custom ? "预约只支持固定档位" : "开播时或定时自动发这条 SC"} disabled={busy || !valid || !!custom}
-            onClick={() => { setError(undefined); setReserving({ tier: tier!, text: text.trim() }) }}><AlarmClock size={16} aria-hidden/>预约</button>
-          <button type="button" className="primary sc-submit" disabled={busy || !valid} onClick={() => void review()}>
-            {busy ? '核对中…' : tier ? <>下一步：核对订单<small>{totalGold / 100} 电池 · ¥{yuan(totalGold)}</small></> : custom ? '请检查自定义金额' : '请选择价格档位'}
+          <button type="button" className="sc-reserve" title={custom ? "预约只支持固定档位" : "按条件或定时自动发这条 SC"} disabled={busy || !valid || !!custom || changed}
+            onClick={() => { if (!lock.current) { setError(undefined); setReserving({ room: catalog.room, uid, tier: tier!, text: text.trim() }) } }}><AlarmClock size={16} aria-hidden/>预约</button>
+          <button key="selection" type="button" data-payment={direct || undefined} className="primary sc-submit" disabled={busy || !valid} {...selectionActions}>
+            {busy ? '处理中…' : tier ? <>{direct ? '支付并发送 SC' : '下一步：核对订单'}<small>{totalGold / 100} 电池 · ¥{yuan(totalGold)}</small></> : custom ? '请检查自定义金额' : '请选择价格档位'}
           </button>
+        </div> : quote && !receipt ? <div className="modal-actions revenue-review-actions"
+          onPointerDownCapture={() => { reviewPressed.current = performance.now() >= reviewAfter.current }}
+          onClickCapture={event => {
+            if (event.detail > 1 || (event.detail > 0 && !reviewPressed.current)) event.stopPropagation()
+          }}>
+          <button type="button" data-payment="true" className={quote.requiresAmountInput ? 'payment-danger' : 'primary'}
+            disabled={busy || expired || !targetValid || quote.uid !== uid || !amountConfirmed} onClick={() => void confirm()}>
+            {busy ? '处理中…' : quote.source === 'bag' ? '确认使用背包礼物' : `确认支付 ¥${yuan(quote.totalGold)}`}
+          </button>
+          <button type="button" disabled={busy} onClick={edit}>返回修改</button>
+          <button type="button" ref={cancelButton} disabled={busy} onClick={() => modal.current?.close()}>取消</button>
         </div> : !reserving && <div className="modal-actions">
           <button type="button" ref={cancelButton} disabled={busy} onClick={() => modal.current?.close()}>{receipt ? '关闭' : '取消'}</button>
-          {!receipt && (quote ? <>
-            <button type="button" disabled={busy} onClick={edit}>返回修改</button>
-            <button type="button" data-payment="true" className={quote.requiresAmountInput ? 'payment-danger' : 'primary'} disabled={busy || expired || quote.uid !== uid || !amountConfirmed} onClick={() => void confirm()}>
-              {busy ? '处理中…' : quote.source === 'bag' ? '确认使用背包礼物' : `确认支付 ¥${yuan(quote.totalGold)}`}
-            </button>
-          </> : closed ? null : <>
+          {receipt?.state === 'failed' && <button type="button" className="primary" disabled={busy} onClick={editAfterFailure}>返回修改</button>}
+          {!receipt && !closed && <>
             {!loading && <button type="button" disabled={busy || refreshing} onClick={refresh}>重新加载</button>}
-            <button type="button" className="primary" disabled={loading || busy || !valid} onClick={() => void review()}>
-              {busy ? '核对中…' : '下一步：核对订单'}
+            <button key="selection" type="button" data-payment={direct || undefined} className="primary" disabled={loading || busy || !valid} {...selectionActions}>
+              {busy ? '处理中…' : !direct ? '下一步：核对订单' : !validCount ? '选择礼物和数量' : source === 'bag' ? `送出 ×${count}` : `支付 ¥${yuan(totalGold)}`}
             </button>
-          </>)}
+          </>}
         </div>}
       </div>
   )
@@ -515,7 +616,7 @@ function SuperChatComposer({ tier, price = tier?.price, profile, uid, text, leng
       {tier && <span className="sc-composer-price"><Yen/>{price ?? tier.price}</span>}
     </div>
     <textarea aria-label="留言内容" value={text} disabled={disabled} rows={3}
-      placeholder={tier ? '输入留言内容，传递你的心意吧' : '先在下方选择价格档位'} onChange={(e) => onChange(e.target.value)}/>
+      placeholder={tier ? '输入留言内容' : '先在下方选择价格档位'} onChange={(e) => onChange(e.target.value)}/>
     <span className={`sc-composer-count${tier && length > tier.maxLength ? ' over' : ''}`}>{length}/{tier?.maxLength ?? '—'}</span>
   </div>
 }

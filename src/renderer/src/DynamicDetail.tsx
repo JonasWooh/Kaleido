@@ -7,6 +7,8 @@ import { DynamicCard, relativeTime } from './DynamicCard'
 import { EmoteText } from './EmoteText'
 import { showImages } from './ImageViewer'
 import { knownEmotes, ReplyEmotePicker } from './ReplyEmotePicker'
+import { endSending, isSending, keepDraft, onSendEnd, readDraft, startSending } from './replyDrafts'
+import { type Thread, threadWithReply } from './replyThreads'
 import { ThumbnailImage } from './ThumbnailImage'
 import { errorMessage, toast } from './toasts'
 
@@ -16,7 +18,6 @@ const COMPOSER_LINES = 6
 /** Past this many characters the counter shows. */
 const COUNT_FROM = MAX_REPLY_LENGTH - 200
 
-interface Thread { items: ReplyItem[]; page: number; hasMore: boolean; total: number; open: boolean; loading: boolean; error?: string }
 interface Listing { items: ReplyItem[]; pinned: ReplyItem[]; total: number; page: number; hasMore: boolean }
 interface Answer { root: string; parent: string; name: string }
 
@@ -61,6 +62,36 @@ const ReplyRow = memo(function ReplyRow({ reply, now, child = false, arriving, o
   </li>
 })
 
+/**
+ * A comment with the replies under it. Memoized on its own data, so typing in the composer, a pushed state or a like
+ * on another comment does not render the whole list again.
+ */
+const ReplyEntry = memo(function ReplyEntry({ reply, thread, now, arriving, onLike, onAnswer, onOpenThread, onCloseThread }: {
+  reply: ReplyItem
+  thread?: Thread
+  now: number
+  arriving: ReadonlySet<string>
+  onLike: (reply: ReplyItem) => void
+  onAnswer: (reply: ReplyItem) => void
+  onOpenThread: (reply: ReplyItem, page?: number) => void
+  onCloseThread: (reply: ReplyItem) => void
+}) {
+  const children = thread?.open ? thread.items : reply.preview
+  const remaining = reply.replies - children.length
+  return <ReplyRow reply={reply} now={now} arriving={arriving.has(reply.id)} onLike={onLike} onAnswer={onAnswer}>
+    {(children.length > 0 || reply.replies > 0) && <div className="reply-thread">
+      {children.length > 0 && <ul className="reply-children">
+        {children.map(child => <ReplyRow key={child.id} reply={child} now={now} child arriving={arriving.has(child.id)} onLike={onLike} onAnswer={onAnswer}/>)}
+      </ul>}
+      {thread?.error && <p className="reply-thread-error" role="alert">{thread.error}</p>}
+      {thread?.loading ? <span className="reply-thread-more" role="status"><LoaderCircle className="spin" size={12}/>加载中…</span>
+        : thread?.open && thread.hasMore ? <button type="button" className="reply-thread-more" onClick={() => onOpenThread(reply, thread.page + 1)}>更多回复</button>
+        : !thread?.open && remaining > 0 ? <button type="button" className="reply-thread-more" onClick={() => onOpenThread(reply)}>展开 {reply.replies} 条回复</button>
+        : thread?.open && thread.items.length > 3 ? <button type="button" className="reply-thread-more" onClick={() => onCloseThread(reply)}>收起</button> : null}
+    </div>}
+  </ReplyRow>
+})
+
 function ReplySkeleton() {
   return <ul className="reply-list reply-skeleton" role="status" aria-label="正在加载评论">
     {[0, 1, 2].map(index => <li key={index} className="reply" aria-hidden><span className="reply-face"/><div className="reply-main"><i/><i/><i className="is-short"/></div></li>)}
@@ -69,9 +100,10 @@ function ReplySkeleton() {
 
 /**
  * One dynamic and its comments, over the 动态 tab. Reading needs nothing; liking and posting need the login and only
- * happen on a click (or Ctrl+Enter in the composer).
+ * happen on a click (or Ctrl+Enter in the composer). Memoized: a pushed state that leaves this item as it was does not
+ * render the page again. What is typed and not sent stays in replyDrafts when the page closes.
  */
-export default function DynamicDetail({ item: initial, cached, uid, now, liveRoomId, leaving, onBack, onClose, onOpenRoom, onLogin }: {
+export default memo(function DynamicDetail({ item: initial, cached, uid, now, liveRoomId, leaving, onBack, onClose, onOpenRoom, onLogin }: {
   item: DynamicItem
   /** The same item in the cache, when it is there: likes and counts follow it. */
   cached?: DynamicItem
@@ -94,9 +126,15 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
   const [error, setError] = useState<string>()
   const [threads, setThreads] = useState<Record<string, Thread>>({})
   const [arriving, setArriving] = useState<ReadonlySet<string>>(() => new Set())
-  const [text, setText] = useState('')
-  const [answer, setAnswer] = useState<Answer>()
-  const [posting, setPosting] = useState(false)
+  const [text, setText] = useState(() => readDraft(initial.id)?.text ?? '')
+  const [answer, setAnswer] = useState<Answer | undefined>(() => readDraft(initial.id)?.answer)
+  useEffect(() => { keepDraft(initial.id, answer ? { text, answer } : { text }) }, [initial.id, text, answer])
+  // A page opened again while its comment is still being sent shows it as sending until that ends.
+  const [posting, setPosting] = useState(() => isSending(initial.id))
+  useEffect(() => onSendEnd(initial.id, sent => {
+    if (sent) { setText(''); setAnswer(undefined) }
+    setPosting(false)
+  }), [initial.id])
   const [emoteOpen, setEmoteOpen] = useState(false)
   const emoteToggle = useRef<HTMLButtonElement>(null)
   const alive = useRef(true)
@@ -151,10 +189,32 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
     return () => observer.disconnect()
   }, [targetKey, sort, listing?.hasMore, listing?.page, load])
 
+  // Lists, threads and comments that do not hold `id` keep their objects, so only the comment that changed renders again.
   const patchReply = useCallback((id: string, change: (reply: ReplyItem) => ReplyItem) => {
-    const map = (list: ReplyItem[]): ReplyItem[] => list.map(reply => reply.id === id ? change(reply) : reply.preview.some(child => child.id === id) ? { ...reply, preview: map(reply.preview) } : reply)
-    setListing(current => current && { ...current, items: map(current.items), pinned: map(current.pinned) })
-    setThreads(current => Object.fromEntries(Object.entries(current).map(([root, thread]) => [root, { ...thread, items: map(thread.items) }])))
+    const map = (list: ReplyItem[]): ReplyItem[] => {
+      let changed = false
+      const next = list.map(reply => {
+        const result = reply.id === id ? change(reply) : reply.preview.some(child => child.id === id) ? { ...reply, preview: map(reply.preview) } : reply
+        if (result !== reply) changed = true
+        return result
+      })
+      return changed ? next : list
+    }
+    setListing(current => {
+      if (!current) return current
+      const items = map(current.items), pinned = map(current.pinned)
+      return items === current.items && pinned === current.pinned ? current : { ...current, items, pinned }
+    })
+    setThreads(current => {
+      let changed = false
+      const next = Object.fromEntries(Object.entries(current).map(([root, thread]) => {
+        const items = map(thread.items)
+        if (items === thread.items) return [root, thread]
+        changed = true
+        return [root, { ...thread, items }]
+      }))
+      return changed ? next : current
+    })
   }, [])
 
   const busyLikes = useRef(new Set<string>())
@@ -177,7 +237,7 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
     requestAnimationFrame(() => composer.current?.focus())
   }, [uid, onLogin])
 
-  async function openThread(root: ReplyItem, page = 1): Promise<void> {
+  const openThread = useCallback(async (root: ReplyItem, page = 1): Promise<void> => {
     if (!target) return
     setThreads(current => ({ ...current, [root.id]: { items: current[root.id]?.items ?? [], page: current[root.id]?.page ?? 0, hasMore: current[root.id]?.hasMore ?? true,
       total: current[root.id]?.total ?? root.replies, open: true, loading: true } }))
@@ -191,8 +251,9 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
     } catch (e) {
       if (alive.current) setThreads(current => ({ ...current, [root.id]: { ...current[root.id], loading: false, error: errorMessage(e) } }))
     }
-  }
-  const closeThread = (root: ReplyItem): void => setThreads(current => ({ ...current, [root.id]: { ...current[root.id], open: false } }))
+  }, [targetKey])
+  const closeThread = useCallback((root: ReplyItem): void => setThreads(current => ({ ...current, [root.id]: { ...current[root.id], open: false } })), [])
+  const showThread = useCallback((root: ReplyItem, page?: number): void => { void openThread(root, page) }, [openThread])
 
   // The composer grows with its text.
   useLayoutEffect(() => {
@@ -215,21 +276,21 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
     if (message.length > MAX_REPLY_LENGTH) { toast(`评论最多 ${MAX_REPLY_LENGTH} 字`); return }
     setPosting(true)
     const replying = answer
+    const draftId = initial.id
+    startSending(draftId)
     try {
       const sent = await window.api.replies.post(target, message, replying ? { root: replying.root, parent: replying.parent } : undefined)
+      // Published, also when the page was closed while it was being sent: nothing to bring back next time.
+      endSending(draftId, true)
+      toast(replying ? '回复已发布' : '评论已发布', 'ok', { duration: 2400 })
       if (!alive.current) return
       // Bilibili may send the new comment back without its emote pictures; the panel already knows them.
       const created = sent && { ...sent, emotes: { ...knownEmotes(sent.text), ...sent.emotes } }
       setText(''); setAnswer(undefined); setEmoteOpen(false)
-      toast(replying ? '回复已发布' : '评论已发布', 'ok', { duration: 2400 })
       if (replying) {
         const root = listing?.items.find(reply => reply.id === replying.root) ?? listing?.pinned.find(reply => reply.id === replying.root)
         if (created) {
-          setThreads(current => {
-            const thread = current[replying.root]
-            return { ...current, [replying.root]: { items: [...(thread?.items ?? root?.preview ?? []), created], page: thread?.page ?? 1, hasMore: thread?.hasMore ?? false,
-              total: (thread?.total ?? root?.replies ?? 0) + 1, open: true, loading: false } }
-          })
+          setThreads(current => ({ ...current, [replying.root]: threadWithReply(current[replying.root], root, created) }))
           patchReply(replying.root, reply => ({ ...reply, replies: reply.replies + 1 }))
           markArriving(created.id)
         } else if (root) void openThread(root)
@@ -240,6 +301,7 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
       } else if (sort !== 'new') setSort('new')
       else void load(target, 'new', 1)
     } catch (e) {
+      endSending(draftId, false)
       toast(`发布没有成功：${errorMessage(e)}`)
     } finally { if (alive.current) setPosting(false) }
   }
@@ -278,23 +340,8 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
   const total = listing?.total ?? item.stat?.comment ?? 0
   const length = text.length
 
-  function renderReply(reply: ReplyItem) {
-    const thread = threads[reply.id]
-    const children = thread?.open ? thread.items : reply.preview
-    const remaining = reply.replies - children.length
-    return <ReplyRow key={reply.id} reply={reply} now={now} arriving={arriving.has(reply.id)} onLike={likeReply} onAnswer={answerReply}>
-      {(children.length > 0 || reply.replies > 0) && <div className="reply-thread">
-        {children.length > 0 && <ul className="reply-children">
-          {children.map(child => <ReplyRow key={child.id} reply={child} now={now} child arriving={arriving.has(child.id)} onLike={likeReply} onAnswer={answerReply}/>)}
-        </ul>}
-        {thread?.error && <p className="reply-thread-error" role="alert">{thread.error}</p>}
-        {thread?.loading ? <span className="reply-thread-more" role="status"><LoaderCircle className="spin" size={12}/>加载中…</span>
-          : thread?.open && thread.hasMore ? <button type="button" className="reply-thread-more" onClick={() => void openThread(reply, thread.page + 1)}>更多回复</button>
-          : !thread?.open && remaining > 0 ? <button type="button" className="reply-thread-more" onClick={() => void openThread(reply)}>展开 {reply.replies} 条回复</button>
-          : thread?.open && thread.items.length > 3 ? <button type="button" className="reply-thread-more" onClick={() => closeThread(reply)}>收起</button> : null}
-      </div>}
-    </ReplyRow>
-  }
+  const renderReply = (reply: ReplyItem) => <ReplyEntry key={reply.id} reply={reply} thread={threads[reply.id]} now={now} arriving={arriving}
+    onLike={likeReply} onAnswer={answerReply} onOpenThread={showThread} onCloseThread={closeThread}/>
 
   return <section className="dynamic-detail" data-leaving={leaving || undefined} aria-label="动态详情" onKeyDown={onKeyDown}>
     <header className="dynamic-detail-bar">
@@ -318,7 +365,7 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
             {listing.pinned.map(renderReply)}
             {listing.items.map(renderReply)}
           </ul>}
-          {listing && shown === 0 && !loading && !error && <p className="reply-empty"><MessageCircle size={20} aria-hidden/>还没有评论{uid ? '，来说第一句吧' : ''}</p>}
+          {listing && shown === 0 && !loading && !error && <p className="reply-empty"><MessageCircle size={20} aria-hidden/>暂无评论{uid ? '，来说第一句吧' : ''}</p>}
           {error && <div className="community-error" role="alert"><p>{error}</p><button type="button" disabled={loading} onClick={() => void load(target, sort, listing ? listing.page + 1 : 1)}>重试</button></div>}
           {listing?.hasMore && <div ref={end} className="reply-end" aria-hidden/>}
           {listing && loading && <p className="reply-loading" role="status"><LoaderCircle className="spin" size={14}/>加载中…</p>}
@@ -344,4 +391,4 @@ export default function DynamicDetail({ item: initial, cached, uid, now, liveRoo
       {length > COUNT_FROM && <small className={`reply-count${length > MAX_REPLY_LENGTH ? ' is-over' : ''}`}>{length} / {MAX_REPLY_LENGTH}</small>}
     </form> : <div className="reply-composer is-locked"><button type="button" className="primary" onClick={onLogin}><QrCode size={16} aria-hidden/>登录后发表评论</button></div>}
   </section>
-}
+})

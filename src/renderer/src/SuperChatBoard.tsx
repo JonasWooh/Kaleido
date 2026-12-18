@@ -6,6 +6,7 @@ import { Yen } from './Yen'
 import { compareSuperChats, type PinnedSuperChat, sortSuperChatHistory, splitSuperChats, superChatColors, superChatEndsAt, superChatRemaining, superChatStartsAt } from './superChats'
 import { useFlip } from './useFlip'
 import { usePresence } from './usePresence'
+import { useDismissable } from './dismissStack'
 
 /** Matches the sc-chip-out animation in styles.css. */
 const CHIP_EXIT_MS = 220
@@ -81,6 +82,32 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
     for (const id of chipShownAt.current.keys()) if (!ids.has(id)) chipShownAt.current.delete(id)
   })
   const chipsRef = useRef<HTMLDivElement>(null)
+  const detailRef = useRef<HTMLOListElement>(null)
+  const detailOpen = open !== undefined
+  useEffect(() => {
+    if (!detailOpen) return
+    const close = (): void => setOpenId(undefined)
+    const outside = (event: MouseEvent): void => {
+      const target = event.target
+      if (!(target instanceof Element) || detailRef.current?.contains(target)) return
+      // A chip in this room handles its own toggle or switch. Let other controls receive the click before
+      // the folding card moves the list under the pointer.
+      if (chipsRef.current?.contains(target) && target.closest('.sc-chip')) return
+      close()
+    }
+    document.addEventListener('click', outside, true)
+    window.addEventListener('blur', close)
+    return () => {
+      document.removeEventListener('click', outside, true)
+      window.removeEventListener('blur', close)
+    }
+  }, [detailOpen])
+  // Esc closes it in the app's order (dismissStack.ts). Focus inside the card goes back to its chip, not to the page.
+  useDismissable(detailOpen, () => {
+    const id = openId
+    setOpenId(undefined)
+    if (id && detailRef.current?.contains(document.activeElement)) chipsRef.current?.querySelector<HTMLElement>(`[data-sc-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true })
+  })
   useFlip(chipsRef, '.sc-chip', 'scId', shown.map(({ event }) => event.id).join(','), 220)
 
   // CSS drains the chips. The board only needs another clock update when an SC ends.
@@ -98,7 +125,8 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
     <section className="sc-board" aria-label="醒目留言">
       <div className="sc-board-head">
         <span className="sc-board-label"><Zap size={14} aria-hidden />SC</span>
-        <div className="sc-chips" role="list" ref={chipsRef}>
+        {/* Plain buttons: a list role on each would hide that they can be pressed and whether their SC is open. */}
+        <div className="sc-chips" ref={chipsRef}>
           {shown.length ? shown.map(({ event }) => {
             const leaving = !activeIds.has(event.id)
             const colors = superChatColors(event)
@@ -109,9 +137,9 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
             let shownAt = chipShownAt.current.get(event.id)
             if (shownAt === undefined) chipShownAt.current.set(event.id, shownAt = Date.now())
             return (
-              <button key={event.id} type="button" role="listitem" className={`sc-chip ${leaving ? 'is-leaving' : ''}`} data-sc-id={event.id}
+              <button key={event.id} type="button" className={`sc-chip ${leaving ? 'is-leaving' : ''}`} data-sc-id={event.id}
                 disabled={leaving} aria-hidden={leaving || undefined}
-                aria-pressed={event.id === openId} aria-label={`${formatCny(event.price)} ${event.uname} 的醒目留言`}
+                aria-expanded={event.id === openId} aria-label={`${formatCny(event.price)} ${event.uname} 的醒目留言`}
                 title={`${event.uname}：${event.text}`}
                 // `--chip-ratio` is the static value (used if animations are off); the drain animation starts from
                 // the share already used, via a negative delay, and runs to the end without React re-rendering.
@@ -135,7 +163,7 @@ export const SuperChatBoard = memo(function SuperChatBoard({ superChats, history
       </div>
 
       {detail && (
-        <ol className="sc-detail" data-closing={detailFold.closing || undefined} inert={detailFold.closing}>
+        <ol ref={detailRef} className="sc-detail" data-closing={detailFold.closing || undefined} inert={detailFold.closing}>
           <PinnedSuperChatDetail key={detail.event.id} item={detail} running={!detailFold.closing} />
         </ol>
       )}

@@ -1,4 +1,4 @@
-// Temporary profiles of the Electron research scripts.
+// Temporary profiles of the Electron research scripts and of the integration checks (tests/run-tests.cjs).
 //
 // Chromium keeps files of its profile open until the process ends, so on Windows a script cannot remove its own profile
 // from inside Electron: `rmSync` fails with EBUSY and the directory stays in %TEMP% (2026-12-02: 350 of them, 4.4 GB).
@@ -17,6 +17,22 @@ function removeAfterExit(dir) {
   return dir
 }
 
+/**
+ * Removes `dir` now, retrying for a moment while a child that was just stopped lets go of its files; if it still cannot,
+ * hands it to `removeAfterExit` instead of throwing, so a cleanup failure never replaces the error being reported.
+ * Returns whether it is gone now.
+ */
+function removeNow(dir, { rm = rmSync, later = removeAfterExit } = {}) {
+  try {
+    // Node waits a little longer before each retry (250, 500, 750 ms): about 1.5 s at most.
+    rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 })
+    return true
+  } catch {
+    later(dir)
+    return false
+  }
+}
+
 if (require.main === module) {
   const pid = Number(process.argv[2]), dir = process.argv[3]
   const alive = () => { try { process.kill(pid, 0); return true } catch (error) { return error.code === 'EPERM' } }
@@ -31,4 +47,4 @@ if (require.main === module) {
   if (Number.isSafeInteger(pid) && pid > 0 && dir) tick()
 }
 
-module.exports = { removeAfterExit }
+module.exports = { removeAfterExit, removeNow }

@@ -48,8 +48,9 @@
 .monitor-wall[data-awake] .wall-tile:hover .live-player.phase-playing .live-player-bar,
 .wall-tile .live-player.phase-playing .live-player-bar:focus-within { opacity: 1; pointer-events: auto; }
 .monitor-wall:not([data-awake]):not([data-gesture]) .wall-tile:has(.live-player.phase-playing:not(.audio-only)) { cursor: none; }
-/* The wall's own tag already says 轮播; buffering moves to the other corner. */
-.wall-tile .live-player-tag:not(.live-player-buffering) { display: none; }
+/* Keep 回看 visible below the transient room label, even after the controls fade out. */
+.wall-tile .live-player-tag:not(.live-player-buffering, .shift-tag) { display: none; }
+.wall-tile .live-player-tag.shift-tag { top: 40px; pointer-events: none; }
 .wall-tile .live-player-buffering { left: auto; right: 8px; }
 .wall-tile-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wall-tile-only { flex: none; padding: 0 6px; border-radius: 999px; background: rgb(255 255 255 / 18%); font-size: 11px; line-height: 16px; }
@@ -63,12 +64,17 @@
 .wall-tile-action:hover { background: rgb(255 255 255 / 20%); }
 .wall-tile-action:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
 .wall-tile-action[aria-pressed='true'] { border-color: transparent; background: color-mix(in srgb, var(--brand) 35%, rgb(0 0 0 / 62%)); }
-/* A draft waits in a tile whose input is closed: its button stays in view, alone, also while the pointer rests. */
-.wall-tile-actions:has(> .has-draft) { opacity: 1; transform: none; }
-.wall-tile-actions:has(> .has-draft) > :not(.has-draft) { opacity: 0; transition: opacity 200ms var(--ease-out); }
-.monitor-wall[data-awake]:not([data-gesture]) .wall-tile:hover .wall-tile-actions > :not(:disabled), .wall-tile:focus-within .wall-tile-actions > :not(:disabled) { opacity: 1; }
-.wall-send-toggle { position: relative; }
+/* 发弹幕 where a tile has no control bar (未开播, 轮播 not started, over the limit): its bottom left corner, where the bar
+   starts on the others. It comes with the pointer like the other buttons; with a draft waiting, or its card open, it
+   stays. In the bar it is one of the bar's own icon buttons, next to the sound controls. */
+.wall-tile-send { position: absolute; z-index: 4; bottom: 8px; left: 8px; opacity: 0; pointer-events: none; transform: translateY(3px);
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
+.monitor-wall[data-awake]:not([data-gesture]) .wall-tile:hover .wall-tile-send, .wall-tile:focus-within .wall-tile-send,
+.wall-tile-send.has-draft, .wall-tile-send[aria-pressed='true'] { opacity: 1; pointer-events: auto; transform: none; }
+.player-bar-slot > .wall-send-toggle { position: relative; flex: none; margin-left: 4px; }
 .wall-send-toggle.has-draft::after { content: ''; position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); }
+/* The bar holding the button of an open card stays, so the button that closes it does too. */
+.wall-tile .live-player.phase-playing .live-player-bar:has(.wall-send-toggle[aria-pressed='true']) { opacity: 1; pointer-events: auto; }
 
 /* A tile's own input (WallSend.tsx): a field in the player's control bar where the tile has one with room to spare, a
    card opened from the tile's button otherwise. Plain scrims, no blur: a blur over every playing picture is paid for on
@@ -101,6 +107,8 @@
    never the rest of the bar. The bar keeps its height: a second line of text, or a notice about a send, grows upwards
    over the picture. */
 .player-bar-slot { display: contents; }
+/* Holding the keyboard until its field can take it (its send config on its way): nothing to mark. */
+.wall-send:focus { outline: none; }
 .wall-send.is-inline { position: relative; flex: none; width: 280px; height: 30px; margin-left: 4px; }
 .wall-send.is-inline .danmaku-input { position: absolute; right: 0; bottom: 0; left: 0; }
 /* A send under way or just reported keeps the bar in view until the report has gone. */
@@ -123,12 +131,27 @@
 .wall-tile-sound { display: inline-flex; flex: none; color: var(--brand); }
 .wall-bar { position: absolute; z-index: 5; inset: 0 0 auto; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 12px 12px;
   background: linear-gradient(rgb(0 0 0 / 76%), transparent); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
-/* Keyboard focus keeps the bar up; a control picked with the mouse lets it fade once the pointer leaves the top. */
-.monitor-wall:hover .wall-bar[data-near], .wall-bar:has(:focus-visible), .wall-bar:has(select:focus), .monitor-wall[data-intro] .wall-bar { opacity: 1; pointer-events: auto; }
+/* Pinned controls get their own row so the top tiles still have reachable names and close buttons. */
+.monitor-wall[data-pinned]:not([hidden]) { display: flex; flex-direction: column; }
+.monitor-wall[data-pinned] .wall-grid { position: relative; flex: 1; min-height: 0; }
+.monitor-wall[data-pinned] .wall-bar { position: relative; flex: none; padding-block: 8px; background: #000; }
+.wall-bar .wall-pin[aria-pressed='true'] { color: var(--brand); border-color: currentColor; }
+.wall-bar :popover-open { pointer-events: auto; }
+.monitor-wall[data-pinned] .wall-bar, .wall-bar[data-near], .wall-bar:has(:popover-open),
+.wall-bar:has(:focus-visible), .wall-bar:has(select:focus), .monitor-wall[data-intro] .wall-bar { opacity: 1; pointer-events: auto; }
+/* A hint over the picture, never a hit target. */
+.monitor-wall[data-awake]:not([data-intro], [data-pinned], [data-gesture]):has(.wall-bar:not([data-near], :focus-within)):not(:has(.wall-bar :popover-open))::before {
+  content: ''; position: absolute; top: 4px; left: 50%; z-index: 4; width: 64px; height: 3px; transform: translateX(-50%);
+  background: rgb(255 255 255 / 58%); border-radius: 999px; pointer-events: none;
+}
 /* Narrow windows: the bar keeps every control, as icons with their names in the tooltip. */
 @media (max-width: 1180px) {
   .wall-bar .wall-bar-label, .wall-layout-choice > span { display: none; }
   .wall-bar > button { padding-inline: 8px; }
+}
+@media (max-width: 640px) {
+  .wall-bar { flex-wrap: wrap; gap: 4px; padding-inline: 8px; }
+  .wall-bar-divider, .wall-playback-count { display: none; }
 }
 .wall-bar > button, .wall-layout-choice select { display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 30px; padding: 4px 8px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm);
   background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
@@ -170,7 +193,7 @@
 .monitor-wall[data-gesture='move'], .monitor-wall[data-gesture='move'] * { cursor: grabbing !important; }
 .monitor-wall[data-gesture='resize-row'], .monitor-wall[data-gesture='resize-row'] * { cursor: col-resize !important; }
 .monitor-wall[data-gesture='resize-column'], .monitor-wall[data-gesture='resize-column'] * { cursor: row-resize !important; }
-.monitor-wall[data-gesture] .wall-bar { opacity: 0; pointer-events: none; }
+.monitor-wall[data-gesture]:not([data-pinned]) .wall-bar { opacity: 0; pointer-events: none; }
 .monitor-wall[data-gesture] .live-player-bar { opacity: 0; pointer-events: none; }
 .wall-gutter { position: absolute; z-index: 4; box-sizing: content-box; touch-action: none; outline: none; }
 .wall-gutter[data-axis='row'] { margin-left: -6px; padding: 0 6px; cursor: col-resize; }
@@ -284,6 +307,6 @@ html.wall-morphing.wall-leaving::view-transition-group(wall-topbar) { animation:
   .monitor-wall, .wall-bar { animation: none; transition: none; }
   .wall-grid[data-arranging] .wall-tile, .wall-grid[data-arranging] .wall-gutter, .wall-drop-preview, .wall-gutter::before { transition: none; }
   .wall-tile.is-moving::after, .wall-drop-preview, .wall-drag-chip > *, .wall-gutter[data-snap]::after { animation: none; }
-  .wall-tile-tag, .wall-tile-backdrop, .wall-tile-actions { transition: none; transform: none; }
+  .wall-tile-tag, .wall-tile-backdrop, .wall-tile-actions, .wall-tile-send { transition: none; transform: none; }
   .wall-send.is-floating { transition: none; }
 }

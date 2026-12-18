@@ -10,17 +10,49 @@ const { generate, generateMp4, liveFlv, liveHls } = require('./flv-fixture.cjs')
 // `hlsFixture`: every room only offers HLS (fMP4 H.264 on two hosts, from tests/flv-fixture.cjs's liveHls).
 // `soundOnlyFlv(roomId)`: that room's FLV holds sound alone; 'hls' also offers the same quality over HLS (needs
 // `hlsFixture`), 'alone' offers nothing else. Other rooms are untouched.
-module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, away = false, round = false, roundFixture = false, hlsFixture = false, soundOnlyFlv, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook }) => {
+// `connectionClock`: each FLV connection numbers its tags from its own first picture, as Bilibili's do (see liveFlv).
+// `upstreamHook(req, response, roomId, answer)`: true takes the request; `answer()` serves it the usual way later (a
+// slow host), from the keyframe current at that moment.
+module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, away = false, round = false, roundFixture = false, hlsFixture = false, soundOnlyFlv, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook, connectionClock = false }) => {
   const load = name => require(join(built, `main/${name}.js`))
   const { createLayeredWindow, uiWindow } = load('layered-window'), { PlayerViewService } = load('player-view')
-  const { PlaybackCoordinator } = load('playback'), { StreamProxy } = load('stream-proxy')
+  const { PlaybackCoordinator } = load('playback'), { StreamProxy, EmptyLiveStreamError, StreamUnplayableError } = load('stream-proxy')
   const { PopoutService } = load('popout'), { createPopoutWindow, createOverlayWindow } = load('overlay-window')
+  // The checks player-runtime.ts makes on the player IPC, the same code rather than a copy.
+  const gates = load('player-gates'), switchInFlight = new Map(), playbackClients = new Set()
   const { OverlayService } = load('overlay')
   const primaryRoomId = roomIds[0]
   // The face is opaque on purpose: the wall draws it blurred behind a picture until the picture plays.
   const face = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#f8a"/></svg>').toString('base64')
-  const room = { roomId: primaryRoomId, shortId: 0, anchorUid: 789, anchorName: '测试主播', anchorFace: face, title: '本地视频', liveStatus: round ? 2 : 1, historyBefore: 1 }
+  const room = { roomId: primaryRoomId, shortId: 0, anchorUid: 789, anchorName: '测试主播', anchorFace: face, title: '本地视频', liveStatus: round ? 2 : 1, historyBefore: 1, superChats: [] }
   const rooms = new Map(roomIds.map(id => [id, { ...room, roomId: id, anchorName: `测试主播 ${id}`, connectionState: 'connected', ...(liveStatuses[id] === undefined ? {} : { liveStatus: liveStatuses[id] }) }]))
+  if (!research && !desktop && !round) {
+    // A cancelled close keeps the same playback session. Other tiles never extend a removed tile's lifetime.
+    const host = createLayeredWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true } })
+    const view = new PlayerViewService({ preload: '', load() {}, room: id => ({ ...room, roomId: id }), publish() {} })
+    const tile = roomId => ({ id: 'test' + roomId, roomId, activate: true, variant: 'column', visible: true, bounds: { x: 0, y: 0, width: 640, height: 360 } })
+    const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
+    try {
+      await host.loadURL('data:text/html,<title>test</title>')
+      view.setDomHost(host.webContents)
+      view.attach(host, [tile(42)])
+      host.once('close', event => event.preventDefault())
+      const before = view.state(42)
+      host.close()
+      await delay(420)
+      assert.ok(!host.isDestroyed() && view.canStream(42))
+      assert.deepEqual(view.state(42), before)
+      view.attach(host, [tile(43), tile(44)])
+      view.detach(host, 'test43')
+      for (let i = 0; i < 8; i++) { await delay(80); view.observe(44) }
+      assert.ok(!view.playbackState().rooms.some(item => item.roomId === 43))
+      view.detach(host, 'test42'); await delay(40); view.attach(host, [tile(42)])
+      await delay(280)
+      assert.ok(view.playbackState().rooms.some(item => item.roomId === 42))
+      host.close()
+      await until(() => !view.playbackState().rooms.length, 'closed window releases every player')
+    } finally { view.dispose(); if (!host.isDestroyed()) host.destroy() }
+  }
   const offscreen = !showWindow
   const displays = () => showWindow && process.platform === 'darwin'
     ? { workAreas: screen.getAllDisplays().map(display => display.workArea), primary: screen.getPrimaryDisplay().workArea }
@@ -33,15 +65,21 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const channels = [], checks = [], upstream = createServer((req, response) => {
     const path = new URL(req.url,'http://localhost').pathname, roomId = Number(path.startsWith('/hls') ? path.split('/')[2] : path.split('/').at(-1))
     roomConnections.set(roomId, (roomConnections.get(roomId) ?? 0) + 1)
-    connections++; active++; response.once('close', () => active--)
-    if (upstreamHook?.(req, response, roomId)) return
-    if (path.startsWith('/hls')) { hlsHosts.push(path.split('/')[1]); hls.serve(path, response); return }
-    if(path.startsWith('/round/')) {
-      const requested=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''),start=requested?Number(requested[1]):0,end=requested?.[2]?Math.min(Number(requested[2]),mp4.length-1):mp4.length-1
-      response.writeHead(requested?206:200,{'Content-Type':'video/mp4','Content-Length':end-start+1,'Accept-Ranges':'bytes',...(requested?{'Content-Range':`bytes ${start}-${end}/${mp4.length}`}:{})});response.end(mp4.subarray(start,end+1));return
+    let closed = false
+    connections++; active++; response.once('close', () => { closed = true; active-- })
+    const answer = () => {
+      // Answered late by a hook: a client that has gone meanwhile gets nothing (the live source would pump on forever).
+      if (closed) return
+      if (path.startsWith('/hls')) { hlsHosts.push(path.split('/')[1]); hls.serve(path, response); return }
+      if(path.startsWith('/round/')) {
+        const requested=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''),start=requested?Number(requested[1]):0,end=requested?.[2]?Math.min(Number(requested[2]),mp4.length-1):mp4.length-1
+        response.writeHead(requested?206:200,{'Content-Type':'video/mp4','Content-Length':end-start+1,'Accept-Ranges':'bytes',...(requested?{'Content-Range':`bytes ${start}-${end}/${mp4.length}`}:{})});response.end(mp4.subarray(start,end+1));return
+      }
+      liveReads.set(roomId, (liveReads.get(roomId) ?? 0) + 1)
+      response.writeHead(200, { 'Content-Type': 'video/x-flv' }); (soundOnlyFlv?.(roomId) ? serveSound : serve)(response)
     }
-    liveReads.set(roomId, (liveReads.get(roomId) ?? 0) + 1)
-    response.writeHead(200, { 'Content-Type': 'video/x-flv' }); (soundOnlyFlv?.(roomId) ? serveSound : serve)(response)
+    if (upstreamHook?.(req, response, roomId, answer)) return
+    answer()
   })
   let win, views, popout, overlay, overlayWindow, serve, serveSound, mp4, hls, port, connections = 0, active = 0
   const hlsHosts = [], hlsLog = [], liveReads = new Map()
@@ -49,12 +87,45 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   // Option B: the main process's side of a page that hosts its own pictures (src/main/player-dom.ts), and switches a
   // scenario can flip to make the picture window fail at either step.
   let domHost, popoutChild
-  const leases = [], proxyRequests = new Map(), faults = { popoutIpc: false, popoutWindow: false }
-  const playback = new PlaybackCoordinator(current => { leases.splice(0, leases.length, ...current); const owners = current.map(l => l.owner); proxy.retainOwners(owners); broadcast('player:changed', owners) })
+  const leases = [], proxyRequests = new Map(), faults = { popoutIpc: false, popoutWindow: false, emptyLive: false, unplayable: undefined }
+  // 回看: a scenario that records a room says what its recording holds (as the recorder service would) and where to read it.
+  let shiftSource, recordings = [], shifts = []
+  // 回到最新: the room's recording connection, held in memory, as recorder.liveTap gives it to player-runtime.ts.
+  let tapSource
+  const shiftAsked = [], shiftFrames = [], shiftLoads = []
+  const recorderSnapshot = () => ({ settings: { qn: 10000, splitMinutes: 0, autoRooms: [] }, folder: '', defaultFolder: '', recordings, shifts })
+  const playback = new PlaybackCoordinator(current => {
+    leases.splice(0, leases.length, ...current); const owners = current.map(l => l.owner); proxy.retainOwners(owners); reads.retain()
+    gates.dropSwitches(switchInFlight, owners)
+    broadcast('player:changed', owners)
+  })
+  const reads = new (load('shift-playback').ShiftPlayback)({
+    source: (id, tape) => shiftSource?.(id, tape), active: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
+    state: id => views.uiState(id)?.shift,
+  })
+  const shift = {
+    source: read => { shiftSource = read }, asked: shiftAsked, frames: shiftFrames, loads: shiftLoads,
+    tell: (list, timelines) => {
+      recordings = list; shifts = timelines
+      if (!win.isDestroyed()) win.webContents.send('recorder:changed', recorderSnapshot())
+      views.publishTimelines(shifts, win)
+    },
+  }
   const proxy = new StreamProxy({ requirePrepared: true, userAgent: sourceFactory ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' : 'fixture', canPlay: (id, owner) => views.canStream(id) && playback.canPlay(id, owner),
-    maxStreams: () => views.streamLimit,
+    maxStreams: () => views.streamLimit, liveTap: (...args) => tapSource?.(...args),
     fetch: async (address, options) => { const response = await fetch(address, options); if (round) console.log('ROUND CDN', response.status, options.headers.Range ?? '', response.headers.get('content-range')); return response },
-    playInfo: async (roomId, qn, decoders) => { sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1); return sourceFactory ? sourceFactory(roomId, qn, decoders) : soundOnlyFlv?.(roomId)
+    playInfo: async (roomId, qn, decoders) => {
+      sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1)
+      if (faults.emptyLive) throw new EmptyLiveStreamError({ playurl: { stream: [] } })
+      // A room with nothing to play, as the site says it (a password, a closed room, a stream this computer cannot decode).
+      if (faults.unplayable) throw new StreamUnplayableError(faults.unplayable.reason, faults.unplayable.message)
+      if (sourceFactory) {
+        // A research run reads real rooms through bili/stream bundled on its own, with its own copy of the error classes:
+        // one with nothing to play is handed on as the proxy's type, so the player stops as it would in the app.
+        try { return await sourceFactory(roomId, qn, decoders) }
+        catch (error) { throw error && typeof error.reason === 'string' && !(error instanceof StreamUnplayableError) ? new StreamUnplayableError(error.reason, error.message) : error }
+      }
+      return soundOnlyFlv?.(roomId)
       ? { roomId, qn: 10000, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }, { qn: 250, name: '720P 超清' }], codec: 'avc', urls: [`http://127.0.0.1:${port}/live/${roomId}`],
         ...(soundOnlyFlv(roomId) === 'hls' ? { segmented: [{ format: 'hls', container: 'fmp4', codec: 'avc', urls: [`http://127.0.0.1:${port}/hls/${roomId}/index.m3u8`] }] } : {}) } : hlsFixture
       ? { roomId, qn: 250, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }, { qn: 250, name: '720P 超清' }], format: 'hls', container: 'fmp4', codec: 'avc', urls: ['hls', 'hls-b'].map(host => `http://127.0.0.1:${port}/${host}/${roomId}/index.m3u8`) } : roundFixture && rooms.get(roomId).liveStatus===2 ? {roomId,qn:64,liveStatus:2,format:'mp4',qualities:[],round:{id:sourceReads.get(roomId),position:.1,syncedAt:Date.now(),duration:5},urls:[`http://127.0.0.1:${port}/round/${roomId}?item=${sourceReads.get(roomId)}`]} : { roomId, qn, liveStatus: 1, qualities: [{ qn: 10000, name: '1080P 原画' }], urls: [`http://127.0.0.1:${port}/live/${roomId}`] } } })
@@ -70,9 +141,28 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'settings:get': () => ({ saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveMessageLimit: 5000 }),
     // The settings dialog saves through here (E6 switches the picture mode the way a user does).
     'settings:update': (_event, patch) => ({ saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveMessageLimit: 5000, ...patch }),
-    'ledger:get': () => ({ revision: 0, preferences: { enabled: true }, entries: [] }),
+    'ledger:get': () => ({ uid: 123, revision: 0, preferences: { enabled: true, monthlyReminderGold: 0 }, entries: [] }),
     'live:watch': () => [], 'display:update': () => {}, 'history:rooms': () => [],
-    'recorder:get': () => ({ settings: { qn: 10000, splitMinutes: 0, autoRooms: [] }, folder: '', defaultFolder: '', recordings: [] }),
+    'recorder:get': () => recorderSnapshot(),
+    // 回看, as player-runtime.ts: where a picture that looks back starts in the room's recording.
+    'player:timelines': event => shifts.filter(item => views.roomFor(event.sender) === undefined || item.roomId === views.roomFor(event.sender)),
+    'player:shift': (event, id, owner, at, tape) => {
+      if (!views.hosts(event.sender, id)) throw Error('播放已停止')
+      const start = reads.prepare(id, owner, at, tape)
+      shiftAsked.push({ roomId: id, at, startMs: start.startMs, hls: !!start.hls, tape })
+      return start
+    },
+    'player:shift-next': (event, id, owner, tape, start) => {
+      if (!views.hosts(event.sender, id)) throw Error('播放已停止')
+      return reads.next(id, owner, tape, start)
+    },
+    // The small picture over the pointer, as player-runtime.ts: one keyframe of the recording.
+    'player:shift-frame': async (_event, id, at, tape) => {
+      const source = Number.isFinite(at) ? shiftSource?.(id, tape) : undefined
+      const frame = source && source.tape === tape ? await load('recorder/shift').shiftFrame(source, Math.max(0, at)) : undefined
+      shiftFrames.push({ roomId: id, at, tape, ms: frame?.ms, codec: frame?.codec, bytes: frame?.data.length })
+      return frame
+    },
     'dynamics:state': () => ({ status: 'off', authors: [], resolving: 0, items: [], authorRead: {}, unread: 0, hasMore: false, full: false }),
     'history:page': () => ({ events: [], before: 1, hasMore: false }),
     'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
@@ -89,16 +179,21 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       if (!rooms.has(id)) throw Error('请输入有效的直播间号或链接')
       joinFlags.push([id, wallOnly === true])
       joins++; return rooms.get(id)
-    }, 'room:wall-only': (_event, roomId, on) => { wallOnlyCalls.push([roomId, on]) },
+    }, 'room:wall-only': (_event, roomId, on) => { wallOnlyCalls.push([roomId, on]) }, 'room:reconcile': () => [],
     'room:send-config': () => ({ canSend: true, maxLength: 20 }), 'storage:problem': () => undefined,
     'community:following': () => ({ rooms: [202, 203].map(id => ({ roomId: id, uid: id, name: `关注主播 ${id}`, title: '关注直播', liveStatus: 1 })), notLiveCount: 0, fetchedAt: Date.now() }),
     'community:room': (_event, input) => rooms.get(Number(input)),
+    'community:room-states': (_event, ids) => ({ rooms: ids.flatMap(id => rooms.has(id) ? [{ roomId: id, anchorName: rooms.get(id).anchorName, title: rooms.get(id).title, liveStatus: rooms.get(id).liveStatus, fetchedAt: Date.now() }] : []), failed: [] }),
     'revenue:catalog': (_event, _id, source) => ({ room, source, wallet: { gold: 100000 }, gifts: [], tabs: [], tiers: [] }),
     // Payments switched on for the fixture account, so the gift and SC buttons behave as they did before the lock.
     'payments:get': () => 1, 'payments:set': (_event, _uid, on) => on ? 1 : null,
+    'payments:confirmations': () => ({ review: true, highValue: true }),
     'room:leave': (_event, id) => { leaveCalls.push(id); views.closeRoom(id); playback.stopRoom(id); proxy.stop(id, true); popout.roomClosed(id) },
     'room:refresh': (_event, id) => { proxy.stop(id); views.refresh(id); return rooms.get(id) },
-    'player:info': (_event, id, qn, decoders, options) => proxy.info(id, qn, decoders, options),
+    'player:info': (_event, id, qn, decoders, options) => {
+      if (!gates.validAttempt(options) || !playback.canPlay(id, options.owner)) throw Error('播放已停止或选流参数无效')
+      return proxy.info(id, qn, decoders, options)
+    },
     'player:diagnostics': (_event, id, revision) => proxy.diagnostics(id, revision),
     'player:signal': (_event, id, owner, kind) => proxy.signal(id, owner, kind),
     // Pictures in the page are the default since 2026-11-27; the native scenarios keep testing the way back (option A).
@@ -106,14 +201,20 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'player:claim': (event, owner, id) => {
       // As player-runtime.ts: only the room's own player may claim, and only while the room is meant to play.
       if (inDom && (!views.hosts(event.sender, id) || !views.canStream(id))) throw Error('播放已停止')
+      gates.watchPlayerPage(playbackClients, event.sender, client => playback.releaseClient(client))
       return playback.claim(owner, id, event.sender.id)
     },
     'player:release': (event, owner) => playback.release(owner, event.sender.id),
     'player:view-state': (event, id) => views.state(views.roomFor(event.sender) ?? id), 'player:ui-state': (event, id) => views.uiState(views.roomFor(event.sender) ?? id),
     'player:playback-state': () => views.playbackState(), 'player:playback-mode': (_event, mode) => views.setMode(mode),
     'player:playback-limit': (_event, limit) => views.setLimit(limit),
+    'player:mute-all': () => views.muteAll(),
     'player:ui-report': (event, state) => { if (round) console.log('ROUND UI',state.roomId,state.phase,state.message ?? ''); return views.report(event.sender, state) },
-    'player:command': (event, command) => views.command(event.sender, command),
+    'player:command': (event, command) => {
+      const next = gates.gateSwitch(command, { fromWindow: !!uiWindow(event.sender), diagnostics: id => proxy.diagnostics(id),
+        canPlay: (id, source) => playback.canPlay(id, source) && views.canStream(id), switchHost: (id, source) => proxy.switchHost(id, source), inFlight: switchInFlight })
+      if (next) views.command(event.sender, next)
+    },
     // As player-runtime.ts: a window shortcut typed while a picture has the keyboard goes on to the main window.
     'player:key': (event, key) => { const shortcut = views.shortcut(event.sender, key); if (shortcut) win.webContents.send('player:shortcut', shortcut) },
     // As player-runtime.ts: one frame of a room's native picture for a transition. The native scenario below runs with
@@ -123,18 +224,28 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'player:detach': (event, id) => views.detach(uiWindow(event.sender), id),
     'popout:state': () => popout.state(), 'popout:open': (_event, id) => {
       if (popoutOpenFails || faults.popoutIpc) throw Error('模拟小窗打开失败')
-      const shown = overlay.state()
-      if (shown.open && shown.roomId === id && shown.preferences.showVideo) overlay.update({ showVideo: false })
+      overlay.yieldPicture(id)
       return popout.open({ roomId: id, title: rooms.get(id).anchorName, liveStatus: 1 })
     },
     'popout:close': () => { if (popoutCloseFails) throw Error('模拟小窗收回失败'); return popout.close() }, 'window:fullscreen': () => false,
   })) handle(channel, fn)
   const preload = join(built, 'preload/index.js')
-  const watch = contents => { checks.push(trapErrors(contents)) }
+  const renderers = new Set()
+  const watch = contents => {
+    checks.push(trapErrors(contents))
+    renderers.add(contents)
+    contents.once('destroyed', () => renderers.delete(contents))
+  }
   try {
     await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve)); port = upstream.address().port
     protocol.handle('kaleido-stream', request => {
       const id = Number(new URL(request.url).pathname.split('/')[1])
+      // 回看, as player-runtime.ts: the recording, read from its files.
+      const { parseShiftUrl } = load('recorder/shift'), back = parseShiftUrl(request.url)
+      if (back) {
+        if (back.what !== 'stream') shiftLoads.push({ roomId: back.roomId, what: back.what, t: back.t, part: back.part, bytes: back.what === 'piece' ? back.to - back.from : undefined })
+        return reads.answer(back, request.signal)
+      }
       proxyRequests.set(id, (proxyRequests.get(id) ?? 0) + 1)
       return proxy.handle(request)
     })
@@ -154,7 +265,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       // As index.ts: in option B the main page's page for the overlay's picture becomes a view under the messages.
       pictureView: contents => { watch(contents); return new WebContentsView({ webContents: contents }) } })
     win = createLayeredWindow({ show: showWindow && !behind, width: 1100, height: 820, webPreferences: {
-      preload, contextIsolation: true, sandbox: true, offscreen, backgroundThrottling: false,
+      preload, additionalArguments: ['--kaleido-main-ui'], contextIsolation: true, sandbox: true, offscreen, backgroundThrottling: false,
       disableHtmlFullscreenWindowResize: !desktop,
     } })
     watch(win.webContents)
@@ -213,7 +324,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.equal(views.playbackState().mode, 'multi-mix', 'a new install starts in 多画面 · 多声音')
     await ui.evaluate('window.api.player.setMode("multi-single").then(()=>true)')
     const encoded=await ui.evaluate(generate(fixture))
-    serve = liveFlv(encoded); serveSound = liveFlv(encoded, { picture: false })
+    serve = liveFlv(encoded, { connectionClock }); serveSound = liveFlv(encoded, { picture: false, connectionClock })
     if(roundFixture)mp4=generateMp4(encoded,require(join(built,'mp4-generator.cjs')).default)
     if (hlsFixture) hls = liveHls(encoded, require(join(built, 'mp4-generator.cjs')).default)
     await ui.fill('.join-form input', String(primaryRoomId)); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
@@ -221,7 +332,8 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     if (inDom) {
       const context = { win, views, ui, host: ui, broadcast, rooms, playback, proxy, popout, overlay, overlayWindow: () => overlayWindow, domHost, popoutChild: () => popoutChild,
         roomConnections, sourceReads, proxyRequests, leases, faults, port, fixture, encoded, setMp4: value => { mp4 = value }, upstreamActive: () => active, checks, dir, built,
-        liveReads, hls: hls && { requests: hls.requests, hosts: hlsHosts, log: hlsLog } }
+        liveReads, hls: hls && { requests: hls.requests, hosts: hlsHosts, log: hlsLog },
+        shift, liveTap: read => { tapSource = read } }
       if (autoplay) {
         await ui.click('.player-toggle')
         await until(() => views.uiState(primaryRoomId)?.phase === 'playing', 'real video playing in the page', sourceFactory ? 90000 : 8000)
@@ -243,7 +355,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await until(() => host.evaluate(firstVideoReady).then(Boolean), 'first video frame', sourceFactory ? 90000 : 8000)
     await host.evaluate('window.originalVideo=document.querySelector("video");void 0')
     const id = views.contents.id
-    if (research) { await research({ win, views, ui, host, broadcast, rooms, playback, proxy, roomConnections, sourceReads, overlay, overlayWindow: () => overlayWindow }); return }
+    if (research) { await research({ win, views, ui, host, broadcast, rooms, playback, proxy, roomConnections, sourceReads, overlay, overlayWindow: () => overlayWindow, shift, fixture, encoded, dir, built, port }); return }
     let initial = roomConnections.get(201)
     const same = async label => {
       assert.equal(views.contentsFor(201).id, id, label + ': same renderer')
@@ -343,7 +455,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       win.webContents.sendInputEvent({ type: 'mouseMove', x: 4, y: 4 }); await ui.frames()
       win.webContents.sendInputEvent({ type: 'mouseMove', ...await centre(selector) }); await new Promise(done => setTimeout(done, 500))
       assert.equal(await tipOpen(), false, `no description over the open menu (pointer on ${selector})`)
-      assert.equal(await ui.evaluate(`document.querySelector('${menu}').closest('.enhancement-control').hasAttribute('title')`), false, 'and the browser gets no title to draw its own bubble from')
+      assert.equal(await ui.evaluate(`!!document.querySelector('${menu}').closest('.enhancement-control').getAttribute('title')`), false, 'and the browser gets no title to draw its own bubble from')
     }
     await ui.wait(`document.querySelector('${outer}') && document.querySelector('${inner}')`, 'moving over the items closes nothing')
     await ui.click(`${outer} > [data-enhance-way=anime]`); await ui.wait(`document.querySelector('${inner} [data-enhance="anime:low"]')`)
@@ -648,6 +760,8 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await ui.wait('document.querySelector(".player-transfer-error[role=alert]")?.textContent.includes("模拟小窗打开失败")')
     await same('failed opening leaves playback in column')
     assert.equal(popout.state().open, false)
+    // It does not stay over the picture: gone after five seconds, as the 回看 notices.
+    await ui.wait('!document.querySelector(".player-transfer-error")')
     popoutOpenFails = false
     await ui.click('[aria-label=小窗播放]'); await until(() => views.state().variant === 'popout', 'move into hidden picture')
     await same('popout'); assert.equal(await host.evaluate('document.querySelector("video").volume'), 0.25)
@@ -672,6 +786,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.ok(overlayWindow.contentView.children.indexOf(views.contentsView(201)) < overlayWindow.contentView.children.length - 1, 'picture stays below the messages')
     await ui.wait('document.querySelector(".player-placeholder")?.textContent.includes("置顶弹幕窗")')
     await overlayPage.wait('document.querySelector(".overlay.has-video .live-player.variant-overlay")')
+    assert.equal(await overlayPage.evaluate('["ledger","payments","scReservations","revenue"].some(key=>key in window.api)'), false)
     assert.equal(await overlayPage.evaluate('getComputedStyle(document.querySelector(".overlay")).backgroundColor'), 'rgba(0, 0, 0, 0)')
     await require('./overlay-video-integration.cjs')({ ui: overlayPage, host, win: overlayWindow, views, roomId: 201, same })
     await overlayPage.evaluate('window.api.overlay.setLocked(true)')
@@ -745,7 +860,22 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     assert.equal(views.contentsFor(202).id, secondId)
     assert.equal(await host2.evaluate('document.querySelector("video")===window.originalVideo'), true)
     assert.equal(await host2.evaluate('document.querySelector("video").volume'), secondVolume)
-    await mode(0); await until(() => views.uiState(202)?.phase === 'paused', 'single-picture pauses other rooms')
+    // The arrow keys only move between the modes: from the last one they once went round to 单画面 and chose it.
+    await ui.evaluate(`document.querySelector('.playback-panel:popover-open [role=radio][aria-checked=true]').focus()`)
+    for (const key of ['ArrowDown', 'ArrowDown']) await ui.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true,cancelable:true}));void 0`)
+    assert.ok((await ui.evaluate('document.activeElement.textContent')).startsWith('单画面'), 'the arrow keys move to 单画面')
+    await new Promise(resolve => setTimeout(resolve, 150))
+    assert.equal(views.playbackState().mode, 'multi-single', 'the arrow keys choose nothing')
+    // 单画面 with another picture playing asks first, in the menu.
+    await ui.evaluate(`document.querySelectorAll('.playback-panel:popover-open [role=radio]')[0].click()`)
+    await ui.wait(`document.querySelector('.playback-panel:popover-open .playback-confirm')?.textContent.includes('将暂停其他 1 路画面')`)
+    assert.equal(views.playbackState().mode, 'multi-single', '单画面 waits for 切换')
+    assert.equal(views.uiState(202)?.phase, 'playing')
+    await ui.evaluate(`document.querySelector('.playback-panel:popover-open .playback-confirm .danger').click()`)
+    await ui.wait(`document.querySelectorAll('.playback-panel:popover-open [role=radio]')[0].getAttribute('aria-checked')==='true' && !document.querySelector('.playback-confirm')`)
+    // The question's row is gone and the modes were disabled for a moment: the keyboard is back on the chosen mode.
+    await ui.wait(`document.activeElement===document.querySelectorAll('.playback-panel:popover-open [role=radio]')[0]`)
+    await until(() => views.uiState(202)?.phase === 'paused', 'single-picture pauses other rooms')
     await mode(1); await escapePopover()
     await ui.click(second + ' [aria-label=播放直播画面]')
     await until(() => views.uiState(202)?.phase === 'playing', 'resume second picture')
@@ -856,14 +986,24 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await wallHost.wait('document.querySelector("video").currentTime>0')
     await wallHost.evaluate('window.originalVideo=document.querySelector("video");void 0')
     const wallConnection = roomConnections.get(201)
-    await ui.evaluate('window.wallConfirmCalls=0;window.restoreWallConfirm=window.confirm;window.confirm=()=>{window.wallConfirmCalls++;return false};void 0')
+    // 单画面: the button asks in its own place (it was a window.confirm, which held the whole page until 2026-12-17).
     await ui.click('.wall-trigger')
-    await ui.wait('window.wallConfirmCalls===1')
+    await ui.wait('document.querySelector(".wall-confirm .confirm-actions") && document.activeElement?.textContent==="取消"')
+    assert.equal(await ui.evaluate('document.querySelector(".wall-confirm").textContent.includes("将切换为「多画面 · 单声音」")'), true, 'the question says the mode stays changed')
+    await ui.button('.wall-confirm', '取消')
+    await ui.wait('!document.querySelector(".wall-confirm") && document.querySelector(".wall-trigger")')
+    assert.equal(await ui.evaluate('document.activeElement?.classList.contains("wall-trigger")'), true, '取消 puts focus back on the 监控室 button')
     assert.equal(views.playbackState().mode, 'single', 'cancelling the mode confirmation leaves playback mode unchanged')
     assert.equal(await ui.evaluate('!!document.querySelector(".app.is-wall")'), false, 'cancelling the mode confirmation stays in columns')
+    // Esc answers 取消 as well; Alt+W asks the same question.
+    await ui.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'w',code:'KeyW',altKey:true,metaKey:window.api.platform==='darwin',bubbles:true}));void 0`)
+    await ui.wait('document.activeElement?.closest(".wall-confirm")')
+    await ui.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));void 0`)
+    await ui.wait('!document.querySelector(".wall-confirm") && document.activeElement?.classList.contains("wall-trigger")')
+    assert.equal(views.playbackState().mode, 'single', 'Esc leaves playback mode unchanged')
 
-    await ui.evaluate('window.confirm=()=>{window.wallConfirmCalls++;return true};void 0')
     await ui.click('.wall-trigger')
+    await ui.button('.wall-confirm', '切换并进入')
     await until(() => views.playbackState().mode === 'multi-single' && [201, 202, 203].every(id => views.state(id).variant === 'wall'), 'wall enters after confirmed playback mode change')
     await until(() => [201, 202, 203].every(id => views.uiState(id)?.phase === 'playing') && active === 3, 'wall fills the three available live slots')
     const wallRenderer202 = views.contentsFor(202).id
@@ -971,12 +1111,25 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     await require('./wall-send-integration.cjs')({ win, ui })
     await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,metaKey:window.api.platform==="darwin",bubbles:true,cancelable:true}));void 0')
     await until(async () => await ui.evaluate('!!document.querySelector(".app.is-wall")') && [201,202,203].every(id => views.state(id).variant === 'wall'), 'Alt+W reenters the wall')
+    // Pausing a picture gives its slot to the live tile still waiting (wallAdmission.ts), and the paused tile keeps its
+    // picture with its own 播放. Until 2026-12-17 the paused tile, earlier in the order, took the slot straight back:
+    // 206 kept saying 「请先暂停其他画面」 however many were paused.
+    const tileState = roomId => `(document.querySelector('.wall-tile[data-room-id="${roomId}"] .wall-tile-state')?.textContent ?? '')`
+    await until(() => [201, 202, 203].every(id => views.uiState(id)?.phase === 'playing'), 'the wall plays three pictures again')
+    await ui.wait(`${tileState(206)}.includes('已播放 3 路')`)
+    await ui.evaluate('window.api.player.command({ roomId: 203, action: "pause" }).then(()=>true)')
+    await until(() => views.uiState(203)?.phase === 'paused' && views.uiState(206)?.phase === 'playing', 'the paused slot goes to the waiting tile')
+    await ui.wait(`document.querySelector('.wall-tile[data-room-id="203"] .player-surface') && !${tileState(203)} && !${tileState(206)}`)
+    // Back as it was: 206 paused (it keeps its picture), 203 playing in the slot that frees.
+    await ui.evaluate('window.api.player.command({ roomId: 206, action: "pause" }).then(()=>true)')
+    await until(() => views.uiState(206)?.phase === 'paused', 'the second picture pauses')
+    await ui.evaluate('window.api.player.command({ roomId: 203, action: "play" }).then(()=>true)')
+    await until(() => views.uiState(203)?.phase === 'playing' && views.playbackState().rooms.filter(room => room.playing).length === 3, 'the first one plays again in the freed slot')
     for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
     await ui.wait('!document.querySelector(".app.is-wall")')
     await until(() => views.state(201).variant === 'column' && !views.contentsFor(202) && !views.contentsFor(203) && active === 1, 'wall exit preserves the original picture and stops wall-only pictures')
     assert.equal(views.contentsFor(201).id, wallRenderer)
     assert.equal(await wallHost.evaluate('document.querySelector("video")===window.originalVideo'), true)
-    await ui.evaluate('window.confirm=window.restoreWallConfirm;delete window.restoreWallConfirm;delete window.wallConfirmCalls;void 0')
     for (const roomId of [201, 202, 203, 204, 205, 206]) await ui.click(`.room-slot[data-room-id="${roomId}"] [aria-label="关闭直播间"]`)
     await ui.wait('!document.querySelector(".room-slot")')
     await ui.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))')
@@ -988,8 +1141,12 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     views?.dispose(); popout?.dispose(); overlay?.dispose(); proxy.dispose()
     if (win && !win.isDestroyed()) win.destroy()
     protocol.unhandle('kaleido-stream')
+    // A closing WebContentsView can still release a lease or finish a queued layout. Keep IPC installed until
+    // the renderer has actually gone away. Stop accepting connections before draining the fixture server.
+    const closed = new Promise(resolve => upstream.close(resolve))
     upstream.closeAllConnections()
-    await new Promise(resolve => upstream.close(resolve))
+    await closed
+    await until(() => !renderers.size, 'player renderers closed before IPC teardown')
     for (const channel of channels) ipcMain.removeHandler(channel)
   }
 }

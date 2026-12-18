@@ -1,6 +1,6 @@
 // Tests the actual Electron/Node SQLite runtime, using a throwaway directory.
 const assert = require('node:assert/strict')
-const { writeFileSync, existsSync, readFileSync } = require('node:fs')
+const { writeFileSync, existsSync, readFileSync, readdirSync } = require('node:fs')
 const { join } = require('node:path')
 const liveReminders = { enabled: true, favorites: true, opened: true, system: false, pollSeconds: 60, position: 'top-left' }
 const dynamicReminders = { enabled: false, system: false, pollSeconds: 120, kinds: { video: true, draw: true, word: true, article: true, forward: false } }
@@ -8,7 +8,7 @@ const event = (id, roomId = 1) => ({ kind: 'system', roomId, id: `e${id}`, ts: 1
 
 module.exports = async ({ dir, built }) => {
 const { CookieJar } = require(join(built, 'main/bili/cookies.js'))
-const { ArchiveStore } = require(join(built, 'main/archive.js'))
+const { ArchiveStore, writeExportChunk } = require(join(built, 'main/archive.js'))
 const { SettingsStore } = require(join(built, 'main/settings.js'))
 const { ArchiveClient } = require(join(built, 'main/archive-client.js'))
 const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(built, 'main/buffered-archive.js'))
@@ -71,6 +71,23 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     // The saved rooms' totals are kept as records are saved, and counted in steps for a database from before they
     // existed. At every point the list equals what counting the records themselves gives.
     const Sqlite = require('node:sqlite').DatabaseSync
+    for (const [i, sql] of [
+      "CREATE TABLE other(id INTEGER); INSERT INTO other VALUES (5)",
+      "CREATE TABLE events (seq INTEGER PRIMARY KEY, room INTEGER, id TEXT)",
+      "CREATE TABLE events (seq INTEGER PRIMARY KEY, room INTEGER NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, UNIQUE(room,id)); PRAGMA user_version=9",
+      "CREATE TABLE events (seq INTEGER PRIMARY KEY, room INTEGER NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, UNIQUE(room,id)); CREATE TABLE private(content TEXT)",
+    ].entries()) {
+      const source = join(dir, 'unrecognized-' + i + '.sqlite')
+      const foreign = new Sqlite(source)
+      foreign.exec(sql); foreign.close()
+      const before = readFileSync(source)
+      const target = new ArchiveStore(homeFile, [source])
+      try {
+        assert.match(target.mergeWarning(), /保留原文件/)
+        assert.equal(target.rooms().find(r => r.roomId === 20).count, 4)
+      } finally { target.close() }
+      assert.deepEqual(readFileSync(source), before)
+    }
     const totalsFile = join(dir, 'totals.sqlite')
     const old = new Sqlite(totalsFile)
     old.exec('CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, room INTEGER NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, UNIQUE(room, id)); CREATE INDEX events_room_seq ON events(room, seq);')
@@ -321,12 +338,63 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     const pageTwo = tools.search({ text: '翻页', roomId: 12, before: pageOne.before })
     assert.equal(pageTwo.hits.length, 10); assert.equal(pageTwo.hasMore, false)
     assert.equal(new Set([...pageOne.hits, ...pageTwo.hits].map(item => item.event.id)).size, 60)
+    // A word that is everywhere in other rooms does not hide a small room's records (2026-12-17): room and type are
+    // checked inside SQLite, so 25,000 newer matches elsewhere still give the room's hits in one request (before, the
+    // first 20,000 were looked at in JS and the answer was "nothing found" with 加载更多).
+    tools.append([{ roomId: 30, events: [said('q0', 30, '小房间的哈')] }])
+    tools.append([{ roomId: 31, events: Array.from({ length: 25_000 }, (_, i) => said(`r${i + 2}`, 31, '别处的哈')) }])
+    tools.append([{ roomId: 30, events: [{ ...said('q25005', 30, '小房间的哈'), kind: 'superchat', price: 30 }] }, { roomId: 31, events: [said('r25010', 31, '别处的哈')] }])
+    const small = tools.search({ text: '哈', roomId: 30 })
+    assert.deepEqual(small.hits.map(hit => hit.event.id), ['q25005', 'q0']); assert.equal(small.hasMore, false)
+    assert.deepEqual(tools.search({ text: '哈', roomId: 30, kinds: ['superchat'] }).hits.map(hit => hit.event.id), ['q25005'])
+    assert.equal(tools.search({ text: '哈' }).hits.length, 50)
+    // Out of time, a request says how far it got; carrying on from there reaches the room's records, each once.
+    const found = [], reached = []
+    let cursor, requests = 0
+    do {
+      const step = tools.search({ text: '哈', roomId: 30, ...(cursor ? { before: cursor } : {}) }, 0, 1000)
+      found.push(...step.hits.map(hit => hit.event.id)); requests++
+      if (step.hasMore) { assert.ok(step.before < (cursor ?? Infinity)); reached.push(step.reached) }
+      cursor = step.hasMore ? step.before : undefined
+    } while (cursor && requests < 100)
+    assert.deepEqual(found, ['q25005', 'q0'])
+    assert.ok(requests >= 25, `${requests} requests of 1000 records each`)
+    assert.ok(reached.every((ts, i) => ts > 2_000_000_000_000 && (!i || ts < reached[i - 1])), 'each stop names an older time')
+    // What a shorter keep-for limit would remove, asked before it is saved: per room, and for the rooms that follow
+    // the limit for all (rooms with their own limit left out).
+    const cutoff = 2_000_000_000_000 + 10_000
+    assert.equal(tools.expiredCount(cutoff, [], 30), 1)
+    assert.equal(tools.expiredCount(cutoff, [], 31), 8)
+    const counter = new DatabaseSync(toolsFile, { readOnly: true })
+    const everywhere = Number(counter.prepare("SELECT COUNT(*) AS n FROM events WHERE json_extract(payload, '$.ts') < ?").get(cutoff).n); counter.close()
+    assert.equal(tools.expiredCount(cutoff), everywhere)
+    assert.equal(tools.expiredCount(cutoff, [31, 31, 30]), everywhere - 9)
+    assert.equal(new ArchiveStore(join(dir, 'never-saved.sqlite')).expiredCount(cutoff), 0)
+    assert.equal(existsSync(join(dir, 'never-saved.sqlite')), false, 'counting creates no database')
+    // A damaged record is skipped, also when the type is checked inside SQLite.
+    const damage = new DatabaseSync(toolsFile)
+    damage.prepare("UPDATE events SET payload = '{damaged' WHERE id = 'q0'").run(); damage.close()
+    assert.deepEqual(tools.search({ text: '哈', roomId: 30, kinds: ['danmaku'] }).hits, [])
+    assert.deepEqual(tools.search({ text: '哈', roomId: 30 }).hits.map(hit => hit.event.id), ['q25005'])
+    tools.clear(30); tools.clear(31)
     // Export: atomic, filtered, and nothing left behind when there is nothing to write.
+    const parts = []
+    writeExportChunk(0, '导出😀', (_, bytes, start, length) => {
+      const n = Math.min(length, 2)
+      parts.push(bytes.subarray(start, start + n))
+      return n
+    })
+    assert.equal(Buffer.concat(parts).toString(), '导出😀')
+    assert.throws(() => writeExportChunk(0, 'zero', () => 0), /导出文件写入失败/)
     const exported = join(dir, 'export.csv')
+    writeFileSync(exported + '.part', 'belongs to user')
     assert.equal(await tools.exportFile({ roomId: 10, format: 'csv', kinds: ['danmaku'], includeUid: false }, exported), 3)
     const csv = readFileSync(exported, 'utf8')
     assert.ok(csv.startsWith('﻿时间,类型,昵称')); assert.ok(csv.includes('主播好厉害')); assert.ok(!csv.includes('另一个房间'))
-    assert.equal(existsSync(`${exported}.part`), false)
+    assert.equal(readFileSync(exported + '.part', 'utf8'), 'belongs to user')
+    await assert.rejects(tools.exportFile({ roomId: 1234567, format: 'csv', kinds: ['danmaku'], includeUid: false }, exported))
+    assert.equal(readFileSync(exported + '.part', 'utf8'), 'belongs to user')
+    assert.equal(readFileSync(exported, 'utf8'), csv)
     const missing = join(dir, 'empty.csv')
     await assert.rejects(() => tools.exportFile({ roomId: 10, format: 'csv', kinds: ['guard'], includeUid: true }, missing), /没有符合条件/)
     assert.equal(existsSync(missing), false); assert.equal(existsSync(`${missing}.part`), false)
@@ -347,6 +415,17 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
       assert.equal(lines.length, original.length)
       assert.ok(lines.every((line, index) => line.includes(`快照 ${index}"`)), 'export order matches the original snapshot')
     } finally { await client.close() }
+    // Quitting during a long export: the close does not wait for the export to finish, and no part file is left behind.
+    const quitting = new ArchiveClient(toolsFile, join(built, 'main/archive-worker.js'))
+    try {
+      await quitting.append([{ roomId: 14, events: Array.from({ length: 20_000 }, (_, i) => said(`quit${i}`, 14, `退出 ${i}`)) }])
+      const path = join(dir, 'quitting.jsonl')
+      const exporting = quitting.exportFile({ roomId: 14, format: 'jsonl', kinds: ['danmaku'], includeUid: true }, path)
+      const closed = quitting.close()
+      await assert.rejects(exporting, /退出/)
+      await closed
+      assert.deepEqual(readdirSync(dir).filter(name => name.startsWith('quitting.jsonl')), [], 'neither the export nor its part file is left')
+    } finally { await quitting.terminate() }
     const prepare = DatabaseSync.prototype.prepare
     let scans = 0
     DatabaseSync.prototype.prepare = function (sql) {
@@ -424,6 +503,7 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     const file = join(dir, 'settings.json')
     const settings = new SettingsStore(file)
     await settings.load()
+    assert.equal(settings.get().checkUpdates, true)
     assert.equal(settings.get().saveDanmaku, false)
     await settings.update({ saveDanmaku: true })
     const reopened = new SettingsStore(file)
@@ -433,17 +513,19 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.equal(reopened.get().saveIntervalSeconds, 30)
     assert.equal(reopened.get().liveMessageLimit, 5000)
     await reopened.update({ saveIntervalSeconds: 45 })
-    assert.deepEqual(reopened.get(), { saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 45, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
+    assert.deepEqual(reopened.get(), { saveDanmaku: false, checkUpdates: true, blockLotteryDanmaku: true, saveIntervalSeconds: 45, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
     await Promise.all([reopened.update({ saveDanmaku: true }), reopened.update({ saveIntervalSeconds: 60 })])
-    assert.deepEqual(reopened.get(), { saveDanmaku: true, blockLotteryDanmaku: true, saveIntervalSeconds: 60, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
+    assert.deepEqual(reopened.get(), { saveDanmaku: true, checkUpdates: true, blockLotteryDanmaku: true, saveIntervalSeconds: 60, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
     for (const saveIntervalSeconds of [0, 1.5, 301, '60']) await assert.rejects(reopened.update({ saveIntervalSeconds }))
     writeFileSync(file, JSON.stringify({ saveDanmaku: false }))
     const legacy = new SettingsStore(file); await legacy.load()
-    assert.deepEqual(legacy.get(), { saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
+    assert.deepEqual(legacy.get(), { saveDanmaku: false, checkUpdates: true, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveReminders, dynamicReminders, liveMessageLimit: 5000 })
+    await legacy.update({ checkUpdates: false })
     const customReminders = { ...liveReminders, system: true, pollSeconds: 120 }
     await legacy.update({ liveReminders: customReminders })
     customReminders.pollSeconds = 10
     const notificationReload = new SettingsStore(file); await notificationReload.load()
+    assert.equal(notificationReload.get().checkUpdates, false, 'keep an explicit opt-out across unrelated writes and restarts')
     assert.deepEqual(notificationReload.get().liveReminders, { ...liveReminders, system: true, pollSeconds: 120 })
     const copy = notificationReload.get(); copy.liveReminders.enabled = false
     assert.equal(notificationReload.get().liveReminders.enabled, true)
@@ -532,6 +614,17 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.equal(await forced.boundary(1) > 0, true, 'a later request starts a fresh worker')
     await forced.close()
     await forced.terminate()
+    // Windows session end (session-end.ts): the main thread waits, blocked, while a worker that was not even started yet
+    // writes everything waiting in one go. Nothing on the main thread's event loop may be needed for that.
+    const endingFile = join(dir, 'session-end.sqlite'), ending = new BufferedArchive(new ArchiveClient(endingFile, join(built, 'main/archive-worker.js')))
+    ending.configure(300)
+    ending.enqueue([{ roomId: 3, events: Array.from({ length: 1200 }, (_, i) => event(i, 3)) }])
+    assert.equal(ending.saveNow(10_000), 'saved')
+    assert.equal(ending.saveNow(10_000), 'none', 'nothing is left to hand over')
+    const ended = new ArchiveStore(endingFile)
+    assert.equal(ended.boundary(3), 1201, 'the blocked save wrote every waiting record')
+    ended.close()
+    await ending.close()
     let available = true
     const crypto = { isAsyncEncryptionAvailable: async () => available,
       encryptStringAsync: async text => Buffer.from('test-encrypted:' + Buffer.from(text).toString('base64')),

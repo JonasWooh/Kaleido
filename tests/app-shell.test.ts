@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describeActiveWork } from '../src/main/exit-guard'
 import { readWindowState, restoredBounds } from '../src/main/window-state'
-import { isEcho, rememberSent, sentHistory, waitForEcho } from '../src/renderer/src/sendEcho'
+import { isEcho, rememberSent, sentHistory, watchForEcho } from '../src/renderer/src/sendEcho'
 import { configureSentHistory } from '../src/renderer/src/sentHistory'
 import { errorMessage } from '../src/renderer/src/errorText'
 import { anchoredPosition, besidePosition } from '../src/renderer/src/panelPosition'
@@ -24,7 +24,11 @@ test('leaving is only questioned when something would really be lost, and says w
   expect(describeActiveWork({ reservations: [], paying: false, recordings: 2 })).toEqual(['2 个直播间正在录像，将被停止'])
   expect(describeActiveWork({ reservations: [reservation('superchat', 'sent'), reservation('danmaku', 'cancelled')], paying: false })).toEqual([])
   expect(describeActiveWork({ reservations: [reservation('superchat', 'countdown'), reservation('danmaku', 'waiting'), reservation('danmaku', 'waiting')], paying: true }))
-    .toEqual(['有一笔付款正在提交，中断后可能看不到结果', '1 个预约 SC 会被取消', '2 个预约弹幕会被取消'])
+    .toEqual(['有一笔付款已提交，无法撤回，中断后可能看不到结果', '1 个预约 SC 会被取消', '2 个预约弹幕会被取消'])
+  const sending = reservation('superchat', 'sending')
+  expect(describeActiveWork({ reservations: [sending], paying: true })).toEqual(['有一笔付款已提交，无法撤回，中断后可能看不到结果'])
+  expect(describeActiveWork({ reservations: [sending, reservation('superchat', 'countdown')], paying: true }))
+    .toEqual(['有一笔付款已提交，无法撤回，中断后可能看不到结果', '1 个预约 SC 会被取消'])
 })
 
 test('a panel opens next to the button that opened it, growing away from it', () => {
@@ -55,13 +59,42 @@ test('the window returns to where it was, unless that place no longer exists', (
 const said = (uid: number, text: string, extra: Partial<Extract<ChatEvent, { kind: 'danmaku' }>> = {}): ChatEvent => ({ kind: 'danmaku', id: 'x', roomId: 1, ts: 0, uid, uname: 'u', text, guardLevel: 0, isAdmin: false, ...extra })
 
 test('an echo is the account\'s own copy of what was sent', () => {
-  expect(isEcho(said(5, ' 你好 '), 5, { text: '你好' })).toBe(true)
-  expect(isEcho(said(0, '你好'), 5, { text: '你好' })).toBe(true) // A hidden identity echoes with uid 0.
+  expect(isEcho(said(5, ' 你好 '), 5, { text: '你好' })).toBe('own')
+  // A hidden identity echoes with uid 0, as does anyone else hidden: the same words from one are only 'same'.
+  expect(isEcho(said(0, '你好'), 5, { text: '你好' })).toBe('same')
+  expect(isEcho(said(0, '你好', { uname: '神秘观众' }), 5, { text: '你好' }, '本账号')).toBe('same')
+  expect(isEcho(said(0, '你好', { uname: '本账号' }), 5, { text: '你好' }, '本账号')).toBe('own')
+  expect(isEcho(said(0, '你好', { uname: '' }), 5, { text: '你好' }, '')).toBe('same')
   expect(isEcho(said(6, '你好'), 5, { text: '你好' })).toBe(false)
   expect(isEcho(said(5, '别的'), 5, { text: '你好' })).toBe(false)
-  expect(isEcho(said(5, '笑', { emoteId: 'a' }), 5, { emoteId: 'a' })).toBe(true)
+  expect(isEcho(said(0, '别的'), 5, { text: '你好' })).toBe(false)
+  expect(isEcho(said(5, '笑', { emoteId: 'a' }), 5, { emoteId: 'a' })).toBe('own')
+  expect(isEcho(said(0, '笑', { emoteId: 'a' }), 5, { emoteId: 'a' })).toBe('same')
   expect(isEcho(said(5, '笑', { emoteId: 'b' }), 5, { emoteId: 'a' })).toBe(false)
   expect(isEcho({ kind: 'system', id: 's', roomId: 1, ts: 0, text: '你好' }, 5, { text: '你好' })).toBe(false)
+})
+
+test('a hidden sender\'s same words count only when the account\'s own copy does not follow', async () => {
+  let listener: ((batches: RoomEventBatch[]) => void) | undefined
+  ;(globalThis as { window?: unknown }).window = { api: { rooms: { onEvents: (fn: typeof listener) => { listener = fn; return () => { listener = undefined } } } } }
+  // Someone hidden repeats the line first; the account's own copy comes a moment later: that is the answer.
+  const followed = watchForEcho(1, 5, { text: '+1 内容' })
+  followed.answered(2000)
+  listener!([{ roomId: 1, events: [said(0, '+1 内容')] }])
+  listener!([{ roomId: 1, events: [said(5, '+1 内容')] }])
+  expect(await followed.seen).toBe('own')
+  // Only the hidden copy: the watch ends soon after it, not at the end of the whole wait, and says 'same'.
+  const hidden = watchForEcho(1, 5, { text: '只有隐身的' })
+  listener!([{ roomId: 1, events: [said(0, '只有隐身的')] }])
+  const started = performance.now()
+  hidden.answered(5000)
+  expect(await hidden.seen).toBe('same')
+  expect(performance.now() - started).toBeLessThan(3000)
+  expect(listener).toBeUndefined()
+  // Nothing at all is still false.
+  const none = watchForEcho(1, 5, { text: '没有' })
+  none.answered(5)
+  expect(await none.seen).toBe(false)
 })
 
 const realWindow = (globalThis as { window?: unknown }).window
@@ -70,38 +103,71 @@ afterEach(() => { (globalThis as { window?: unknown }).window = realWindow })
 test('waiting for an echo ends when it arrives or when time runs out, and leaves no listener behind', async () => {
   let listener: ((batches: RoomEventBatch[]) => void) | undefined, subscribed = 0
   ;(globalThis as { window?: unknown }).window = { api: { rooms: { onEvents: (fn: typeof listener) => { listener = fn; subscribed++; return () => { listener = undefined } } } } }
-  const arrived = waitForEcho(1, 5, { text: '你好' }, 1000)
+  const arrived = watchForEcho(1, 5, { text: '你好' })
   listener!([{ roomId: 2, events: [said(5, '你好')] }])
   listener!([{ roomId: 1, events: [said(6, '你好')] }])
   listener!([{ roomId: 1, events: [said(5, '你好')] }])
-  expect(await arrived).toBe(true)
+  arrived.answered(1000)
+  expect(await arrived.seen).toBe('own')
   expect(listener).toBeUndefined()
-  expect(await waitForEcho(1, 5, { text: '没人回' }, 5)).toBe(false)
+  const missing = watchForEcho(1, 5, { text: '没人回' })
+  missing.answered(5)
+  expect(await missing.seen).toBe(false)
   expect(listener).toBeUndefined()
-  expect(subscribed).toBe(2)
+  const failed = watchForEcho(1, 5, { text: '发送失败' })
+  failed.stop()
+  expect(await failed.seen).toBe(false)
+  expect(listener).toBeUndefined()
+  expect(subscribed).toBe(3)
+})
+
+test('the wait for an echo runs from the answer, so a copy that arrives while a slow answer is still on its way counts', async () => {
+  let listener: ((batches: RoomEventBatch[]) => void) | undefined
+  ;(globalThis as { window?: unknown }).window = { api: { rooms: { onEvents: (fn: typeof listener) => { listener = fn; return () => { listener = undefined } } } } }
+  const slow = watchForEcho(1, 5, { text: '慢' })
+  // Longer than the whole wait passes before the answer: still listening.
+  await Bun.sleep(30)
+  expect(listener).toBeDefined()
+  listener!([{ roomId: 1, events: [said(5, '慢')] }])
+  slow.answered(5)
+  expect(await slow.seen).toBe('own')
+  const late = watchForEcho(1, 5, { text: '晚' })
+  late.answered(50)
+  await Bun.sleep(10)
+  listener!([{ roomId: 1, events: [said(5, '晚')] }])
+  expect(await late.seen).toBe('own')
+  expect(listener).toBeUndefined()
 })
 
 test('sent history keeps recent messages per room, without repeats', () => {
   configureSentHistory(30)
-  for (let i = 0; i < 35; i++) rememberSent(77, `第${i}条`)
-  rememberSent(77, '第34条')
-  expect(sentHistory(77)).toHaveLength(30)
-  expect(sentHistory(77).at(-1)).toBe('第34条')
-  rememberSent(77, '第10条')
-  expect(sentHistory(77).filter(item => item === '第10条')).toHaveLength(1)
-  expect(sentHistory(78)).toEqual([])
+  for (let i = 0; i < 35; i++) rememberSent(5, 77, `第${i}条`)
+  rememberSent(5, 77, '第34条')
+  expect(sentHistory(5, 77)).toHaveLength(30)
+  expect(sentHistory(5, 77).at(-1)).toBe('第34条')
+  rememberSent(5, 77, '第10条')
+  expect(sentHistory(5, 77).filter(item => item === '第10条')).toHaveLength(1)
+  expect(sentHistory(5, 78)).toEqual([])
   configureSentHistory(100)
+})
+
+test('sent history is the account\'s own: another account in the same room does not get it', () => {
+  rememberSent(5, 79, '主号说的')
+  expect(sentHistory(6, 79)).toEqual([])
+  rememberSent(6, 79, '小号说的')
+  expect(sentHistory(5, 79)).toEqual(['主号说的'])
+  expect(sentHistory(6, 79)).toEqual(['小号说的'])
 })
 
 test('sent history can grow beyond 30, trims every room immediately, and validates the saved limit', () => {
   configureSentHistory(150)
-  for (let i = 0; i < 160; i++) rememberSent(177, `内容${i}`)
-  rememberSent(178, '独立房间')
-  expect(sentHistory(177)).toHaveLength(150)
-  expect(sentHistory(177)[0]).toBe('内容10')
+  for (let i = 0; i < 160; i++) rememberSent(5, 177, `内容${i}`)
+  rememberSent(5, 178, '独立房间')
+  expect(sentHistory(5, 177)).toHaveLength(150)
+  expect(sentHistory(5, 177)[0]).toBe('内容10')
   configureSentHistory(3)
-  expect(sentHistory(177)).toEqual(['内容157', '内容158', '内容159'])
-  expect(sentHistory(178)).toEqual(['独立房间'])
+  expect(sentHistory(5, 177)).toEqual(['内容157', '内容158', '内容159'])
+  expect(sentHistory(5, 178)).toEqual(['独立房间'])
   expect(normalizeDisplay({}).sentHistoryLimit).toBe(100)
   expect(normalizeDisplay({ sentHistoryLimit: 1000 }).sentHistoryLimit).toBe(1000)
   for (const sentHistoryLimit of [0, 1001, 1.5, NaN]) expect(normalizeDisplay({ sentHistoryLimit }).sentHistoryLimit).toBe(100)
@@ -201,4 +267,19 @@ test('highlight alerts: new, matching, not mine, not hidden, not watched, and on
   const idle = createHighlightAlerter(normalizeDisplay({ highlightMentions: false }), { uid: 9, name: '小明' }, () => now)
   expect(idle({ roomId: 1, events: [say('小明')] }, away)).toBeUndefined()
   expect(normalizeDisplay({}).highlightAlerts).toBe(false)
+})
+
+test('highlight alerts: a change of display settings makes a new alerter but keeps each room quiet', () => {
+  let now = 1_000_000
+  const say = (text: string) => ({ kind: 'danmaku', id: `${text}-${now}`, roomId: 1, ts: now, uid: 5, uname: 'u5', text, guardLevel: 0, isAdmin: false }) as ChatEvent
+  const away = () => false
+  const quiet = new Map<number, number>()
+  const first = createHighlightAlerter(normalizeDisplay({ highlightKeywords: ['抽奖'], highlightAlerts: true }), { uid: 9, name: '小明' }, () => now, quiet)
+  expect(first({ roomId: 1, events: [say('抽奖')] }, away)?.text).toBe('抽奖')
+  // Another room's gift switch, a blocked user, the font size: all make the App build the alerter again.
+  const next = createHighlightAlerter(normalizeDisplay({ highlightKeywords: ['抽奖'], highlightAlerts: true, giftHiddenRooms: [3] }), { uid: 9, name: '小明' }, () => now, quiet)
+  now += 1000
+  expect(next({ roomId: 1, events: [say('抽奖二')] }, away)).toBeUndefined()
+  now += ALERT_COOLDOWN_MS
+  expect(next({ roomId: 1, events: [say('抽奖三')] }, away)?.text).toBe('抽奖三')
 })

@@ -3,12 +3,14 @@ import { expect, test } from 'bun:test'
 import { AutoSendService } from '../src/main/auto-send'
 import { autoSendChunks, autoSendDelay, normalizeAutoSendRequest, splitDanmakuText, type AutoSendRequest, type AutoSendState } from '../src/shared/autoSend'
 import { bubbleTextColor, normalizeDisplay, readDisplay, saveDisplay } from '../src/renderer/src/displayPreferences'
+import { BASIC_DANMAKU_LENGTH, rememberedDanmakuLength } from '../src/renderer/src/danmakuLength'
 import type { LiveEmoticon, SendDanmakuResult } from '../src/shared/types'
+import { UnconfirmedSendError } from '../src/shared/danmaku'
 
 const request = (patch: Partial<AutoSendRequest> = {}): AutoSendRequest => ({ roomId: 456, mode: 'repeat', text: '你好',
   intervalMode: 'fixed', minSeconds: 5, maxSeconds: 10, repeatCount: 3, ...patch })
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
-function fixture(planner?: TextPlanner) {
+function fixture(planner?: TextPlanner, titleUnavailable = false) {
   let now = 10000, uid = 123, opened = true, availableAt = 0, seq = 0, maxLength = 5
   let sending: (text: string, check: () => void) => Promise<SendDanmakuResult> = async () => ({})
   let dictionary: RiskDictionary = { ...DEFAULT_RISK_DICTIONARY, sources: [] }
@@ -18,7 +20,7 @@ function fixture(planner?: TextPlanner) {
     { id: 'inline:[笑]', name: '笑', image: 'https://i0.hdslb.com/smile.png', kind: 'inline', text: '[笑]', allowed: true, width: 20, height: 20 }]
   const stickers: string[] = []
   const timers = new Map<number, { at: number; run: () => void }>(), sends: string[] = [], overrides: (number | undefined)[] = [], updates: AutoSendState[] = []
-  const service = new AutoSendService({ planner, room: () => ({ roomId: 456, shortId: 0, anchorUid: 789, title: '原标题', anchorName: '主播', liveStatus: 0 }), dictionary: () => dictionary, uid: () => uid, hasRoom: () => opened,
+  const service = new AutoSendService({ planner, room: () => ({ roomId: 456, shortId: 0, anchorUid: 789, title: titleUnavailable ? '' : '原标题', titleUnavailable, anchorName: '主播', liveStatus: 0 }), dictionary: () => dictionary, uid: () => uid, hasRoom: () => opened,
     config: async () => { await configGate?.(); return { canSend: uid > 0, maxLength } },
     availableIn: () => Math.max(0, availableAt - now),
     send: async (_id, text, check, customMaxLength) => { check(); const result = await sending(text, check); sends.push(text); overrides.push(customMaxLength); availableAt = now + 1500; return result },
@@ -83,6 +85,12 @@ test('custom lengths validate independently of the detected limit and preserve c
   expect(chunks.every(chunk => [...chunk].length <= 10)).toBe(true)
 })
 
+test('the remembered 每条字数 (shared by 独轮车 and 预约弹幕) falls back to the basic limit when missing or invalid', () => {
+  expect(rememberedDanmakuLength(() => '35')).toBe(35)
+  for (const saved of [null, '', '0', '101', '12.5', 'abc']) expect(rememberedDanmakuLength(() => saved)).toBe(BASIC_DANMAKU_LENGTH)
+  expect(rememberedDanmakuLength(() => { throw new Error('storage unavailable') })).toBe(BASIC_DANMAKU_LENGTH)
+})
+
 test('custom task limit reaches the sender and survives pause/resume when the detected limit is lower', async () => {
   const f = fixture()
   await f.service.start(request({ mode: 'split', text: '一二三四五六七八九十末尾', customMaxLength: 8, minSeconds: 1.5 }))
@@ -143,6 +151,39 @@ test('failed or filtered sends pause without retry; a filtered accepted chunk is
   f.sending(async () => ({}))
   await f.service.control(456, 'resume'); await f.advance(10000)
   expect(f.service.state(456)).toMatchObject({ phase: 'completed', sentCount: 3 })
+})
+
+test('a pause says "may have gone out" only for a send with no answer; a refusal says it was not sent, each once', async () => {
+  const refused = fixture()
+  refused.sending(async () => { throw Error('弹幕太长了（30/20）') })
+  await refused.service.start(request()); await refused.advance(0)
+  expect(refused.service.state(456)).toMatchObject({ phase: 'paused', sentCount: 0, retryCurrent: true, error: '未发送：弹幕太长了（30/20），任务已暂停' })
+
+  const lost = fixture()
+  lost.sending(async () => { throw new UnconfirmedSendError() })
+  await lost.service.start(request()); await lost.advance(0)
+  expect(lost.service.state(456)).toMatchObject({ phase: 'paused', sentCount: 0, retryCurrent: true, error: '本条可能已送达，任务已暂停（继续会重发）' })
+  expect(lost.service.state(456)?.error?.match(/可能已送达/g)).toHaveLength(1)
+
+  // Cancelled in the last check before the POST: nothing left, nothing claimed.
+  const closed = fixture()
+  await closed.service.start(request())
+  closed.opened(false); await closed.advance(0)
+  expect(closed.service.state(456)?.error).toBe('未发送：直播间已关闭或登录账号已变化，任务已暂停')
+  expect(closed.sends).toEqual([])
+
+  // The sender's own "未发送弹幕" is not said a second time.
+  const switched = fixture()
+  switched.sending(async () => { throw Error('登录账号已变化，未发送弹幕') })
+  await switched.service.start(request()); await switched.advance(0)
+  expect(switched.service.state(456)?.error).toBe('未发送：登录账号已变化，任务已暂停')
+
+  // A triggered reply with no answer is not called a failure.
+  const reply = fixture()
+  await reply.service.start(request({ repeatCount: 0, rules: [{ when: 'title', action: 'pause', reply: '收到' }] })); await reply.advance(0)
+  reply.sending(async () => { throw new UnconfirmedSendError() })
+  reply.service.observeStatus(456, 0, '新标题'); await reply.advance(1500)
+  expect(reply.service.state(456)?.reaction).toBe('回复可能已送达，未重试')
 })
 
 test('with skipBlocked a filtered sentence is passed over; other failures and repeat tasks still pause', async () => {
@@ -352,4 +393,25 @@ test('emoticon requests require a usable id; account switches during catalog loa
   f.catalogGate(async () => { f.uid(999) })
   await expect(f.service.start(request({ mode: 'emoticon', text: '', emoticonId: 'owned-sticker' }))).rejects.toThrow('变化')
   expect(f.stickers).toEqual([]); expect(f.service.state(456)).toBeNull()
+})
+
+test('missing titles, status repairs and pushes received before arming cannot send a reply', async () => {
+  const f = fixture(undefined, true)
+  await f.advance(800)
+  await f.service.start(request({ rules: [{ when: 'anchor', action: 'pause' }, { when: 'live', action: 'pause' }, { when: 'title', action: 'pause', reply: '标题' }] }))
+  f.service.observeEvent(anchorEvent(10000), 10100)
+  f.service.observeStatus(456, 0, '首次读到')
+  f.service.observeStatus(456, 1, '补查', false)
+  f.service.observeStatus(456, 1, '补查')
+  expect(f.service.state(456)?.phase).toBe('running')
+  f.service.observeStatus(456, 1, '')
+  f.service.observeStatus(456, 1, '')
+  await f.advance(0)
+  expect(f.sends).toEqual(['标题'])
+  expect(f.service.state(456)?.phase).toBe('paused')
+  await f.service.control(456, 'resume')
+  f.service.observeStatus(456, 0, '')
+  expect(f.service.state(456)?.phase).toBe('running')
+  f.service.observeEvent(anchorEvent(10000), f.now())
+  expect(f.service.state(456)?.phase).toBe('paused')
 })

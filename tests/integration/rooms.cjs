@@ -16,7 +16,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     if (query.kind === 'search') return { ok: true, data: { kind: 'preview', anchors: [], rooms: [{ ...areaRooms[0], name: '搜索结果主播' }] } }
     if (query.kind === 'areas') return { ok: true, data: { kind: 'areas', areas: [{ id: 9, name: '测试分区', children: [{ id: 744, name: '子分区' }] }] } }
     if (query.areaId === 744) return { ok: false, error: '请稍后重试或先登录' }
-    return { ok: true, data: { kind: 'page', page: { page: query.page, cards: [areaRooms[query.page - 1]], hasMore: query.page === 1 } } }
+    return { ok: true, data: { kind: 'page', page: { page: query.page, cards: [areaRooms[Math.min(query.page, 2) - 1]], hasMore: true } } }
   })
   ipcMain.handle('community:cancel-discovery', () => ({ ok: true }))
   try {
@@ -31,6 +31,9 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     await ui.wait('document.querySelector(".live-discovery .following-card")?.textContent.includes("分区房间 1")')
     await ui.button('.discovery-pagination', '下一页')
     await ui.wait('document.querySelector(".live-discovery .following-card")?.textContent.includes("分区房间 2")')
+    await ui.button('.discovery-pagination', '下一页')
+    await ui.wait('document.querySelector(".discovery-notice")?.textContent.includes("没有更多结果")')
+    assert.equal(await ui.evaluate('!!document.querySelector(".discovery-notice svg")'), false)
     assert.equal(await ui.evaluate('document.querySelector(".discovery-pagination button:last-child").disabled'), true)
     await ui.fill('[aria-label=二级直播分区]', '744', 'HTMLSelectElement')
     await ui.wait('document.querySelector(".live-discovery [role=alert]")?.textContent.includes("请稍后重试或先登录")')
@@ -39,6 +42,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     assert.deepEqual(queries, [
       { kind: 'search', mode: 'all', keyword: '测试直播', page: 1 }, { kind: 'areas' },
       { kind: 'area', parentId: 9, areaId: 0, page: 1 }, { kind: 'area', parentId: 9, areaId: 0, page: 2 },
+      { kind: 'area', parentId: 9, areaId: 0, page: 3 },
       { kind: 'area', parentId: 9, areaId: 744, page: 1 },
     ])
     await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));void 0')
@@ -64,6 +68,15 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await switchLayout(1)
   await ui.wait('document.querySelector(".layout-chip-label")?.textContent === "只保留原房间" && !document.querySelector(".player-surface")')
   assert.deepEqual(data.joins, [456], 'same room keeps its chat connection')
+  // Overwriting a layout drops what it held: it asks in place first, as deleting does.
+  await ui.click('[aria-label=布局方案]')
+  await ui.click('[aria-label="用当前布局覆盖「宽栏和画面」"]')
+  await ui.wait('document.querySelector(".layout-tools .confirm-actions")')
+  assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("layouts.v1"))[1].widths[456]'), 720, 'nothing is overwritten before the answer')
+  await ui.button('.layout-tools', '取消')
+  await ui.wait('!document.querySelector(".layout-tools .confirm-actions")')
+  assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("layouts.v1"))[1].widths[456]'), 720)
+  await ui.click('[aria-label=布局方案]'); await ui.wait('!document.querySelector(".layout-popover")')
 
   await resizeColumn('ArrowRight')
   await ui.wait(`${columnWidth(456)} === 540`)
@@ -202,6 +215,22 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal(await ui.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--brand").trim()'), '#b49bff')
   await ui.click('[aria-label=深色]'); await ui.wait('document.documentElement.dataset.theme==="dark"')
   assert.equal(await ui.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--brand").trim()'), '#ff6699')
+  // Storing the next light palette in dark mode should leave the current theme and hover transitions alone.
+  await ui.wait('!document.documentElement.classList.contains("theme-changing")')
+  const changes = await ui.evaluate(`(async () => {
+    const root = document.documentElement, writes = []
+    const observer = new MutationObserver(records => writes.push(...records.map(r => r.attributeName)))
+    observer.observe(root, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-palette'] })
+    document.querySelector('[aria-label=嫩绿]').click()
+    await new Promise(requestAnimationFrame)
+    observer.disconnect()
+    return writes
+  })()`)
+  assert.deepEqual(changes, ['data-palette'])
+  await ui.click('[aria-label=浅色]')
+  await ui.wait('document.documentElement.dataset.theme==="light" && document.documentElement.dataset.palette==="green"')
+  assert.equal(await ui.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--brand").trim()'), '#a3d977')
+  await ui.click('[aria-label=深色]')
   await ui.click('[data-settings-tab=chat]')
   assert.equal(await ui.evaluate('document.querySelector("[aria-label=\\"礼物提示消隐时间（秒）\\"]").value'), '99')
   await ui.fill('[aria-label="礼物提示消隐时间（秒）"]', '2')
@@ -279,7 +308,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   // Each line as it reads: what stands, then (on a line of its own) what to do about it.
   const facts = () => ui.evaluate(`[...document.querySelectorAll('${panelOpen} .record-panel-facts li')].map(li => [li.innerText, li.className])`)
   await ui.wait(`document.querySelectorAll('${panelOpen} .record-panel-facts li').length === 2`)
-  assert.deepEqual(await facts(), [['正在直播，可以开始', 'is-ok'], ['保存位置剩余 256.00 GB', '']])
+  assert.deepEqual(await facts(), [['正在直播，可开始', 'is-ok'], ['保存位置剩余 256.00 GB', '']])
   assert.equal(await ui.evaluate(`(() => { const r = document.querySelector('${panelOpen}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight })()`), true, 'the whole panel is inside the window')
   if (shots) await shots(ui, 'record-video-panel')
   // 取消 closes it and nothing has happened.
@@ -292,10 +321,18 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   const autoSwitch = `${panelOpen} .record-panel-check input`, switched = on => `document.querySelector('${autoSwitch}').checked === ${on} && !document.querySelector('${autoSwitch}').disabled && document.querySelector('${video}').classList.contains('has-auto') === ${on}`
   data.recorder.preview = { liveStatus: 0, freeBytes: 300 * 1048576 }
   await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-facts li.is-warn') && document.querySelector('${panelOpen}').dataset.positioned === ''`)
-  assert.deepEqual(await facts(), [['还没有开播\n点「开播后录像」预约录制下一场', 'is-early'], ['保存位置只剩 300 MB\n剩余空间不足 1 GB，无法录像，请更换位置', 'is-warn']])
+  assert.deepEqual(await facts(), [['未开播\n点「开播后录像」预约录制下一场', 'is-early'], ['保存位置只剩 300 MB\n不足 1 GB，开播时仍不足则不录', 'is-warn']])
   assert.deepEqual(await ui.evaluate(`[!!${panelButton('开播后录像')}, !!${panelButton('开始录像')}]`), [true, false], 'the button says what it will do')
+  // Too little room now does not stop a wait: the start of the broadcast decides (2026-12-17).
+  assert.equal(await ui.evaluate(`${panelButton('开播后录像')}.disabled`), false, 'a wait can still be set up')
   assert.equal(await ui.evaluate(`(() => { const r = document.querySelector('${panelOpen}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight })()`), true, 'the panel still fits with its warnings')
   if (shots) await shots(ui, 'record-video-panel-warnings')
+  // Live with too little room: the start would only come back refused, so it cannot be pressed (2026-12-17).
+  await ui.evaluate(`${panelButton('取消')}.click()`); await ui.wait(`!document.querySelector('${panelOpen}')`)
+  data.recorder.preview = { liveStatus: 1, freeBytes: 300 * 1048576 }
+  await ui.click(video); await ui.wait(`document.querySelector('${panelOpen} .record-panel-facts li.is-warn') && document.querySelector('${panelOpen}').dataset.positioned === ''`)
+  assert.deepEqual(await facts(), [['正在直播，可开始', 'is-ok'], ['保存位置只剩 300 MB\n剩余空间不足 1 GB，无法录像，请更换位置', 'is-warn']])
+  assert.equal(await ui.evaluate(`${panelButton('开始录像')}.disabled`), true, 'a live start with too little room is not offered')
   // A read that fails says so and blocks nothing.
   await ui.evaluate(`${panelButton('取消')}.click()`); await ui.wait(`!document.querySelector('${panelOpen}')`)
   data.recorder.preview = 'fail'
@@ -422,7 +459,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   // main process starts that recording by itself, and the page says so when picture is being saved.
   data.recorder.preview = { liveStatus: 0, freeBytes: 256 * 1073741824 }
   await ui.click(video); await ui.wait(`${panelButton('开播后录像')} && document.querySelector('${panelOpen}').dataset.positioned === ''`)
-  assert.deepEqual(await facts(), [['还没有开播\n已开启自动录像；如需单独指定下一场参数，请点「开播后录像」。', 'is-early'], ['保存位置剩余 256.00 GB', '']], 'a room on the list is recorded anyway: the button is for this one choice')
+  assert.deepEqual(await facts(), [['未开播\n已开启自动录像；如需单独指定下一场参数，请点「开播后录像」。', 'is-early'], ['保存位置剩余 256.00 GB', '']], 'a room on the list is recorded anyway: the button is for this one choice')
   assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, document.querySelector('${panelOpen} [aria-label="这次录像的分段"]').value]`), ['10000', '0'], 'back to the settings once the room was recorded again')
   if (shots) await shots(ui, 'record-video-panel-early')
   const errors = () => ui.evaluate('[...document.querySelectorAll(".toast")].filter(t=>t.textContent.includes("主播456 的录像：")).length'), errorsBefore = await errors()
@@ -488,6 +525,21 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.click('.recorder-add button')
   await ui.wait('document.querySelector(\'[data-recorder-room="7777"] small\')?.textContent === "房间 7777 · 等待开播"')
   assert.equal(await ui.evaluate('document.querySelector(\'[aria-label="要自动录像的房间号"]\').value'), '')
+  // A listed room not being recorded: named by the looks, and why it is not recorded; failing looks are said once, above.
+  const listedRow = '(() => { const row = document.querySelector(\'[data-recorder-room="7777"]\'); return [row.querySelector("strong").textContent, row.querySelector("small").textContent] })()'
+  const liveCheck = 'document.querySelector("[data-recorder-live-check]")?.textContent ?? null'
+  assert.equal(await ui.evaluate(liveCheck), null)
+  data.recorder.watched = [{ roomId: 7777, name: '新主播', state: 'offline' }]; data.recorderPush()
+  await ui.wait('document.querySelector(\'[data-recorder-room="7777"] small\')?.textContent === "房间 7777 · 未开播"')
+  assert.deepEqual(await ui.evaluate(listedRow), ['新主播', '房间 7777 · 未开播'])
+  data.recorder.watched = [{ roomId: 7777, name: '新主播', state: 'stopped' }]; data.recorder.liveCheck = { resumeAt: Date.now() + 8 * 60_000 }; data.recorderPush()
+  await ui.wait('document.querySelector(\'[data-recorder-room="7777"] small\')?.textContent === "房间 7777 · 本场已停止，下一场自动录"')
+  assert.match(await ui.evaluate(liveCheck), /^开播检测暂停至 \d{2}:\d{2}（仅未打开的直播间）$/)
+  data.recorder.watched = [{ roomId: 7777, name: '新主播', state: 'next' }]; data.recorder.liveCheck = {}; data.recorderPush()
+  await ui.wait('document.querySelector(\'[data-recorder-room="7777"] small\')?.textContent === "房间 7777 · 从下一场开始录"')
+  assert.equal(await ui.evaluate(liveCheck), '开播检测失败，重试中（仅未打开的直播间）')
+  delete data.recorder.watched; delete data.recorder.liveCheck; data.recorderPush()
+  await ui.wait('document.querySelector(\'[data-recorder-room="7777"] small\')?.textContent === "房间 7777 · 等待开播" && !document.querySelector("[data-recorder-live-check]")')
   await ui.click('[aria-label="不再自动录像 7777"]')
   await ui.wait('!document.querySelector(\'[data-recorder-room="7777"]\')')
   await ui.click('[aria-label="取消等待 998"]')
@@ -562,7 +614,8 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal((await view.capture({ x: 4, y: 150, width: 1, height: 1 })).toBitmap()[3], 0, 'zero background leaves real transparent pixels')
   await view.fill('[aria-label=背景不透明度]', '0.9')
   await view.wait('document.querySelector(".overlay-background output").textContent==="90%"')
-  assert.equal((await view.capture({ x: 4, y: 150, width: 1, height: 1 })).toBitmap()[3], 230, 'slider changes the rendered alpha')
+  // 0.9 × 255 is 229.5: the compositor rounds it either way from one run to the next.
+  assert.ok([229, 230].includes((await view.capture({ x: 4, y: 150, width: 1, height: 1 })).toBitmap()[3]), 'slider changes the rendered alpha')
   const slider = await view.evaluate('(()=>{const r=document.querySelector("[aria-label=背景不透明度]").getBoundingClientRect();return {x:Math.round(r.left+4),y:Math.round(r.top+r.height/2)}})()')
   for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) picture().webContents.sendInputEvent({ type, ...slider, button: 'left', clickCount: 1 })
   await view.wait('document.querySelector(".overlay-background output").textContent==="0%"')
@@ -571,11 +624,25 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await view.wait('document.querySelectorAll(".overlay-line").length===2')
   overlay.forward([{ roomId: 456, events: [{ roomId: 456, kind: 'superchat-delete', id: 'delete', ts: Date.now(), ids: ['sc-overlay'] }] }])
   await view.wait('document.querySelectorAll(".overlay-line").length===1')
+  // A dropped connection is shown (locked too), never in the way of a click, and goes once connected again.
+  overlay.setLocked(true); await view.wait('!document.querySelector(".overlay-grip")')
+  overlay.observe(456, undefined, 'reconnecting')
+  await view.wait('document.querySelector(".overlay-conn")?.textContent==="重连中"')
+  assert.equal(await view.evaluate('getComputedStyle(document.querySelector(".overlay-conn")).pointerEvents'), 'none')
+  overlay.observe(456, undefined, 'connected')
+  await view.wait('!document.querySelector(".overlay-conn")')
+  overlay.setLocked(false); await view.wait('document.querySelector(".overlay-grip")')
   // The message list's highlight rules mark lines here too: a keyword, and the signed-in account's own name.
   overlay.setDisplay({ blockedUsers: [], blockedKeywords: [], highlightKeywords: ['上舰'], highlightUsers: [], highlightMentions: true })
   overlay.forward([{ roomId: 456, events: [said('mark-word', 3, '今天上舰了'), said('mark-name', 4, '测试账号 你好'), said('mark-none', 5, '路过')] }])
   await view.wait('document.querySelectorAll(".overlay-line").length===4')
   assert.deepEqual(await view.evaluate('[...document.querySelectorAll(".overlay-line.is-highlight .overlay-text")].map(el=>el.textContent)'), ['今天上舰了', '测试账号 你好'])
+  // The account's name follows the login pushed by the main process (expired, another account), not only the first read.
+  picture().webContents.send('auth:changed', { loggedIn: true, user: { uid: 124, uname: '另一个账号', face: '' } })
+  overlay.forward([{ roomId: 456, events: [said('mark-new', 4, '另一个账号 你好'), said('mark-old', 5, '测试账号 再见')] }])
+  await view.wait('document.querySelectorAll(".overlay-line").length===6')
+  assert.deepEqual(await view.evaluate('[...document.querySelectorAll(".overlay-line.is-highlight .overlay-text")].map(el=>el.textContent)'), ['今天上舰了', '测试账号 你好', '另一个账号 你好'])
+  picture().webContents.send('auth:changed', { loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } })
   overlay.setDisplay({ blockedUsers: [{ uid: 1, name: '' }, { uid: 3, name: '' }, { uid: 4, name: '' }, { uid: 5, name: '' }], blockedKeywords: [] }); await view.wait('!document.querySelector(".overlay-line")')
   overlay.setDisplay({ blockedUsers: [{ uid: 1, name: '' }], blockedKeywords: [] })
   const reducedMotion = await view.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
@@ -686,7 +753,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     const point = await ui.evaluate(`(()=>{const r=document.querySelector('${chip}').getBoundingClientRect();return{x:Math.round(${edge === 'left' ? 'r.left+2' : edge === 'right' ? 'r.right-2' : 'r.left+r.width/2'}),y:Math.round(${edge === 'top' ? 'r.top+2' : 'r.top+r.height/2'})}})()`)
     for (const selected of [true, false]) {
       for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, button: 'left', clickCount: 1, ...point })
-      await ui.wait(`document.querySelector('${chip}').getAttribute('aria-pressed')==='${selected}'`)
+      await ui.wait(`document.querySelector('${chip}').getAttribute('aria-expanded')==='${selected}'`)
       // The ring is drawn by a layer above the draining fill, still inside the button so the strip cannot clip it.
       await ui.wait(`getComputedStyle(document.querySelector('${chip}'),'::after').boxShadow.includes('4px inset')===${selected}`)
     }
@@ -701,8 +768,41 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.click(`${column} .sc-history-toggle`)
 
   const favorites = Array.from({ length: 30 }, (_, i) => ({ roomId: 98000 + i, name: '收藏' + i }))
-  await ui.evaluate(`localStorage.setItem('favoriteRooms.v1',${JSON.stringify(JSON.stringify(favorites))});void 0`)
-  await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===30')
+  const withOpened = [{roomId: 456, name: '正在看的直播间', dynamics: false}, ...favorites]
+  const storedFavorites = () => ui.evaluate('JSON.parse(localStorage.getItem("favoriteRooms.v1"))')
+  await ui.evaluate(`localStorage.setItem('favoriteRooms.v1',${JSON.stringify(JSON.stringify(withOpened))});void 0`)
+  await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===31')
+  const removeOpened = '[aria-label="移除收藏 正在看的直播间"]'
+  await ui.settled('.community-panel')
+  await ui.pointerClick(removeOpened)
+  await ui.wait('document.querySelector(".favorite-removal")?.textContent.includes("确认移除") && document.activeElement.textContent==="取消"')
+  assert.equal(await ui.evaluate('!!document.querySelector(".favorite-removal :is(svg,.following-card)")'), false, 'no check or close target in the question')
+  assert.deepEqual(await storedFavorites(), withOpened, 'asking changes neither the favourite nor its reminder')
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'directory-remove')
+  await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));void 0')
+  await ui.wait('!document.querySelector(".favorite-removal") && document.querySelector(".following-card.is-opened")')
+  await ui.click(removeOpened)
+  await ui.button('.favorite-removal', '取消')
+  // An offscreen window changes activeElement without delivering focusout unless focus is emulated.
+  const emulation = win.webContents.debugger
+  emulation.attach()
+  try {
+    await emulation.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await ui.pointerClick(removeOpened)
+    await ui.wait('document.activeElement.closest(".favorite-removal")')
+    await ui.pointerClick('.community-search input')
+    await ui.wait('!document.querySelector(".favorite-removal")')
+    await ui.click('[aria-label="移除收藏 收藏0"]')
+    await ui.fill('.community-search input', '正在看')
+    await ui.fill('.community-search input', '')
+    await ui.wait('!document.querySelector(".favorite-removal")')
+    assert.deepEqual(await storedFavorites(), withOpened)
+    await ui.pointerClick(removeOpened)
+    await ui.pointerClick('.favorite-removal .danger')
+  } finally { emulation.detach() }
+  await ui.wait('document.querySelectorAll(".following-card").length===30 && !document.querySelector(".favorite-removal")')
+  assert.deepEqual(await storedFavorites(), favorites)
+  assert.ok(await ui.evaluate(`!!document.querySelector('${column}')`), 'removing a favourite leaves the open room alone')
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'directory')
   // The directory scrolls the whole drawer. Its 收藏 / B 站关注 row replaces the heading at the top and brings a close
   // button with it; pressing the page you are on goes back to the top, like the footer's button.
@@ -722,11 +822,23 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   ipcMain.handle('community:following', async () => ({ ok: true, data: { fetchedAt: Date.now(), notLiveCount: 22,
     rooms: Array.from({ length: 30 }, (_, i) => ({ roomId: 97000 + i, name: '关注' + i, title: '标题', liveStatus: i === 1 ? 0 : i === 2 ? 2 : 1, area: '分区' })) } }))
   try {
-    await scrollDown(); await ui.wait('document.querySelector(".directory-modes.is-pinned")')
+    await scrollDown()
+    await ui.wait(`${drawer}.scrollTop===400 && document.querySelector(".directory-modes.is-pinned")`)
+    await ui.click('[aria-label="移除收藏 收藏5"]')
+    await ui.wait('document.querySelector(".favorite-removal")')
     await ui.click('.directory-modes [aria-pressed=false]'); await ui.wait('document.querySelector(".following-name")?.textContent==="关注0"')
+    assert.equal(await ui.evaluate('!!document.querySelector(".favorite-removal")'), false)
     assert.deepEqual(await pinnedRow(), [0, true], 'the row stays pinned across the switch')
     assert.deepEqual(await ui.evaluate('[...document.querySelectorAll(".following-name")].map(e=>e.textContent).filter((_,i)=>i<2||i>27)'), ['关注0', '关注3', '关注2', '关注1'],
       '直播中 first in the order given, then 轮播中, then 未开播')
+    await ui.click('[aria-label="收藏 关注0"]')
+    await ui.click('[aria-label="取消收藏 关注0"]')
+    assert.equal((await storedFavorites()).at(-1).roomId, 97000, 'the star also asks before removing')
+    await ui.button('.favorite-removal', '取消')
+    await ui.click('[aria-label="取消收藏 关注0"]')
+    await ui.button('.favorite-removal', '确认移除')
+    await ui.wait('document.querySelector(".favorite-star")?.getAttribute("aria-pressed")==="false"')
+    assert.deepEqual(await storedFavorites(), favorites)
     // 显示未开播 reads the pages of every followed room: the first repeats the live list, so it reads on until 18 new rooms are in.
     const pages = []
     ipcMain.handle('community:following-page', async (_event, page) => { pages.push(page); return { ok: true, data: { page, hasMore: page < 4,
@@ -791,17 +903,18 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await pressCard('收藏1'); await pressCard('收藏2')
   await ui.wait(`document.querySelectorAll(".room-slot").length===${shown.length}`)
   // A room asked for again before it has answered (pressed in the list, then typed in the top bar) is opened once.
-  const drawerClosed = '!document.querySelector(".community-backdrop:not([hidden])")', joinLabel = 'document.querySelector(".join-form [type=submit]").getAttribute("aria-label")'
+  const drawerClosed = '!document.querySelector(".community-backdrop:not([hidden])")', joinBusy = 'document.querySelector(".join-form [type=submit]").getAttribute("aria-busy")==="true"'
   data.joinGate = id => new Promise((resolve, reject) => gates.set(id, { resolve, reject }))
   try {
     await pressCard('收藏4'); await until(() => gates.has(98004), 'the fourth room is asked for')
     await ui.click('.community-heading .icon-btn'); await ui.wait(drawerClosed)
     const asked = data.joins.length
     await ui.fill('[aria-label=直播间号或链接]', 'https://live.bilibili.com/98004'); await ui.evaluate('document.querySelector(".join-form").requestSubmit();void 0')
-    await ui.wait(`${joinLabel}==="正在添加直播间"`)
+    await ui.wait(joinBusy)
+    assert.equal(await ui.evaluate('document.querySelector(".join-form input").value'), '', 'the box is free for the next room at once')
     assert.equal(data.joins.length, asked, 'the room that is already opening is not asked for again')
     assert.deepEqual(await row(), [...shown, '正在打开98004'], 'and gets no second placeholder')
-    gates.get(98004).resolve(); await ui.wait(`${joinLabel}==="添加直播间"`)
+    gates.get(98004).resolve(); await ui.wait(`!(${joinBusy})`)
     assert.deepEqual(await row(), [...shown, '98004'])
     assert.equal(data.joins.length, asked)
     // A room that failed to open with a layout keeps its place; pressing its card tries again there, not in a second column.

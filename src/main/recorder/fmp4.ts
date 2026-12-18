@@ -38,43 +38,89 @@ export function trackTimescales(init: Uint8Array): Map<number, number> {
   return scales
 }
 
+interface FragmentTime { track: number; at: number; wide: boolean; value: bigint }
+/** Every fragment start time (`tfdt`) in a media segment: whose it is, where it is written, and what it says. */
+function fragmentStarts(segment: Uint8Array): FragmentTime[] {
+  const view = new DataView(segment.buffer, segment.byteOffset, segment.byteLength), times: FragmentTime[] = []
+  for (const moof of boxes(segment, 0, segment.length)) {
+    if (moof.type !== 'moof') continue
+    for (const traf of boxes(segment, moof.body, moof.end)) {
+      if (traf.type !== 'traf') continue
+      const tfhd = child(segment, traf, 'tfhd'), tfdt = child(segment, traf, 'tfdt')
+      if (!tfhd || !tfdt || tfhd.end - tfhd.body < 8) continue
+      const wide = segment[tfdt.body] === 1
+      if (tfdt.end - tfdt.body < (wide ? 12 : 8)) continue
+      times.push({ track: view.getUint32(tfhd.body + 4), at: tfdt.body + 4, wide, value: wide ? view.getBigUint64(tfdt.body + 4) : BigInt(view.getUint32(tfdt.body + 4)) })
+    }
+  }
+  return times
+}
+function writeStart(segment: Uint8Array, time: FragmentTime, value: bigint): void {
+  if (value < 0n || value >= (time.wide ? 1n << 64n : 1n << 32n)) throw new RangeError('录像时间戳超出范围')
+  const view = new DataView(segment.buffer, segment.byteOffset, segment.byteLength)
+  if (time.wide) view.setBigUint64(time.at, value)
+  else view.setUint32(time.at, Number(value))
+}
+
+/**
+ * 回看: moves the fragment times of one media segment on by `by` (track id → units of that track), in place. What a
+ * later file of a recording lost more than its first file did is put back this way when it is played again, so the
+ * files of one connection are one stream again: their pictures follow each other with no step between two files.
+ */
+export function advanceFragments(segment: Uint8Array, by: ReadonlyMap<number, bigint>): void {
+  for (const time of fragmentStarts(segment)) { const more = by.get(time.track); if (more && more > 0n) writeStart(segment, time, time.value + more) }
+}
+
+function startsByTrack(times: FragmentTime[]): Map<number, bigint> {
+  const starts = new Map<number, bigint>()
+  for (const time of times) if (!starts.has(time.track)) starts.set(time.track, time.value)
+  return starts
+}
+
 export class Fmp4Rebase {
   /** Track id → what is taken off its fragment times; set by the first segment of a file. */
   private offsets?: Map<number, bigint>
+  private previous?: Map<number, bigint>
   constructor(private readonly scales: ReadonlyMap<number, number>) {}
 
   /** The next segment starts a new file. */
-  reset(): void { this.offsets = undefined }
+  reset(): void { this.offsets = undefined; this.previous = undefined }
+  /** What the current file's fragment times lost, track by track; nothing before its first segment. */
+  get taken(): ReadonlyMap<number, bigint> | undefined { return this.offsets && new Map(this.offsets) }
 
-  /** Moves the fragment times of one media segment, in place. A segment that cannot be read is left as it is. */
-  apply(segment: Uint8Array): void {
-    const view = new DataView(segment.buffer, segment.byteOffset, segment.byteLength)
-    const times: { track: number; at: number; wide: boolean; value: bigint }[] = []
-    for (const moof of boxes(segment, 0, segment.length)) {
-      if (moof.type !== 'moof') continue
-      for (const traf of boxes(segment, moof.body, moof.end)) {
-        if (traf.type !== 'traf') continue
-        const tfhd = child(segment, traf, 'tfhd'), tfdt = child(segment, traf, 'tfdt')
-        if (!tfhd || !tfdt || tfhd.end - tfhd.body < 8) continue
-        const wide = segment[tfdt.body] === 1
-        if (tfdt.end - tfdt.body < (wide ? 12 : 8)) continue
-        times.push({ track: view.getUint32(tfhd.body + 4), at: tfdt.body + 4, wide, value: wide ? view.getBigUint64(tfdt.body + 4) : BigInt(view.getUint32(tfdt.body + 4)) })
-      }
+  /** Compare original decode clocks before rebasing. Missing metadata cannot establish a seamless split. */
+  private continues(next: ReadonlyMap<number, bigint>, previousMs: number): boolean | undefined {
+    const previous = this.previous
+    if (!previous?.size || !next.size) return undefined
+    if (previous.size !== next.size) return false
+    for (const [track, at] of next) {
+      const before = previous.get(track), scale = this.scales.get(track)
+      if (before === undefined || at <= before) return false
+      if (!scale) return undefined
+      // EXTINF and the encoded track can differ by a few audio samples or video frames.
+      if (Math.abs(Number(at - before) * 1000 / scale - previousMs) > 250) return false
     }
-    if (!times.length) return
+    return true
+  }
+
+  /** Inspect and rebase once, before the recorder chooses the output file. A clock reset starts a new file
+   * even where no split was requested. Returns whether the track clocks continued from the previous segment. */
+  apply(segment: Uint8Array, boundary?: { split: boolean; previousMs: number }): boolean | undefined {
+    const times = fragmentStarts(segment), next = startsByTrack(times)
+    const continuous = boundary && this.continues(next, boundary.previousMs)
+    if (boundary?.split || continuous === false) this.offsets = undefined
+    this.previous = next
+    if (!times.length) return undefined
     if (!this.offsets) {
       // The earliest start among the tracks, as one moment; each track loses that moment in its own units. A track
       // whose scale is not known loses its own first time.
       let earliest: { value: bigint; scale: bigint } | undefined
-      const firsts = new Map<number, bigint>()
-      for (const time of times) {
-        if (firsts.has(time.track)) continue
-        firsts.set(time.track, time.value)
-        const scale = this.scales.get(time.track)
-        if (scale && (!earliest || time.value * earliest.scale < earliest.value * BigInt(scale))) earliest = { value: time.value, scale: BigInt(scale) }
+      for (const [track, value] of this.previous) {
+        const scale = this.scales.get(track)
+        if (scale && (!earliest || value * earliest.scale < earliest.value * BigInt(scale))) earliest = { value, scale: BigInt(scale) }
       }
       this.offsets = new Map()
-      for (const [track, first] of firsts) {
+      for (const [track, first] of this.previous) {
         const scale = this.scales.get(track)
         const offset = scale && earliest ? earliest.value * BigInt(scale) / earliest.scale : first
         this.offsets.set(track, offset < first ? offset : first)
@@ -83,10 +129,9 @@ export class Fmp4Rebase {
     for (const time of times) {
       const offset = this.offsets.get(time.track)
       if (offset === undefined) continue
-      const moved = time.value > offset ? time.value - offset : 0n
-      if (time.wide) view.setBigUint64(time.at, moved)
-      else view.setUint32(time.at, Number(moved & 0xffffffffn))
+      writeStart(segment, time, time.value > offset ? time.value - offset : 0n)
     }
+    return continuous
   }
 }
 

@@ -1,6 +1,7 @@
 import type { RiskDictionary } from '../shared/textPlan'
 import { IPC } from '../shared/ipc'
-import type { BiliApi, SessionStorageStatus, IpcResult, RoomEventBatch, RoomStatus, UpdateProgress } from '@shared/types'
+import { pickViewApi, viewPage } from '../shared/ipcAccess'
+import type { AuthStatus, BiliApi, SessionStorageStatus, IpcResult, RoomEventBatch, RoomStatus, UpdateProgress } from '@shared/types'
 import type { LiveRoomSnapshot, LiveStartedNotice } from '@shared/live'
 import type { DynamicNotice, DynamicsState } from '@shared/dynamics'
 import type { AutoSendState } from '@shared/autoSend'
@@ -8,7 +9,7 @@ import type { ScReservation } from '@shared/scReservation'
 import type { LedgerUpdate } from '@shared/ledger'
 import type { OverlayState } from '@shared/overlay'
 import type { LotteryState } from '@shared/lottery'
-import type { RecorderSnapshot } from '@shared/recorder'
+import type { RecorderSnapshot, ShiftTimeline } from '@shared/recorder'
 import type { PlaybackState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerViewState, PopoutState } from '@shared/player'
 import type { ChatEvent } from '@shared/types'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
@@ -49,7 +50,7 @@ const api: BiliApi = {
     onNotice: (listener) => subscribe<DynamicNotice>(IPC.dynamicsNotice, listener),
     onOpen: (listener) => subscribe<void>(IPC.dynamicsOpen, () => listener()),
     read: (uid) => invoke(IPC.dynamicsRead, uid),
-    refresh: () => invoke(IPC.dynamicsRefresh),
+    refresh: (uid) => invoke(IPC.dynamicsRefresh, uid),
     more: () => invoke(IPC.dynamicsMore),
     author: (uid) => invoke(IPC.dynamicsAuthor, uid),
     detail: (id) => invoke(IPC.dynamicsDetail, id),
@@ -67,7 +68,8 @@ const api: BiliApi = {
   community: {
     discover: (scope, intent, query) => invoke(IPC.communityDiscover, scope, intent, query),
     cancelDiscovery: (scope, intent) => invoke(IPC.communityCancelDiscovery, scope, intent),
-    room: (input, refresh) => invoke(IPC.communityRoom, input, refresh),
+    room: (input, refresh, background) => invoke(IPC.communityRoom, input, refresh, background),
+    roomStates: (roomIds, refresh) => invoke(IPC.communityRoomStates, roomIds, refresh),
     following: (refresh) => invoke(IPC.communityFollowing, refresh),
     followingPage: (page) => invoke(IPC.communityFollowingPage, page),
     user: (roomId, uid) => invoke(IPC.communityUser, roomId, uid),
@@ -113,20 +115,24 @@ const api: BiliApi = {
     context: (roomId, seq, around) => invoke(IPC.historyContext, roomId, seq, around),
     sessions: (roomId) => invoke(IPC.historySessions, roomId),
     exportFile: (options) => invoke(IPC.historyExport, options),
+    expiredCount: (days, roomId) => invoke(IPC.historyExpiredCount, days, roomId ?? null),
     onError: (listener) => subscribe<string>(IPC.archiveError, listener),
   },
   clipboard: { copy: (text) => invoke(IPC.clipboardCopy, text), read: () => invoke(IPC.clipboardRead) },
   auth: {
     onStorageChanged: listener => subscribe<SessionStorageStatus>(IPC.authStorageChanged, listener),
+    onChanged: listener => subscribe<AuthStatus>(IPC.authChanged, listener),
     status: () => invoke(IPC.authStatus),
     startQr: () => invoke(IPC.authStartQr),
     pollQr: (key) => invoke(IPC.authPollQr, key),
+    cancelQr: key => invoke(IPC.authCancelQr, key),
     logout: () => invoke(IPC.authLogout),
   },
   rooms: {
     join: (input, wallOnly) => invoke(IPC.roomJoin, input, wallOnly === true),
     setWallOnly: (roomId, on) => invoke(IPC.roomWallOnly, roomId, on),
     leave: (roomId) => invoke(IPC.roomLeave, roomId),
+    reconcile: (keep) => invoke(IPC.roomReconcile, keep),
     refresh: (roomId) => invoke(IPC.roomRefresh, roomId),
     sendConfig: (roomId) => invoke(IPC.roomSendConfig, roomId),
     sendDanmaku: (roomId, text) => invoke(IPC.roomSendDanmaku, roomId, text),
@@ -136,19 +142,22 @@ const api: BiliApi = {
     onStatus: (listener) => subscribe<RoomStatus>(IPC.roomStatus, listener),
   },
   assets: {
-    get: () => invoke(IPC.assetsGet),
+    get: retry => invoke(IPC.assetsGet, retry === true),
   },
   revenue: {
     catalog: (roomId, source, fresh) => invoke(IPC.revenueCatalog, roomId, source, fresh),
     prepare: (request) => invoke(IPC.revenuePrepare, request),
-    confirm: (quoteId, amountText) => invoke(IPC.revenueConfirm, quoteId, amountText),
+    confirm: (quoteId, amountText, direct) => invoke(IPC.revenueConfirm, quoteId, amountText, direct),
     cancel: (quoteId) => invoke(IPC.revenueCancel, quoteId),
   },
   payments: {
     get: (uid) => invoke(IPC.paymentsGet, uid),
     set: (uid, on) => invoke(IPC.paymentsSet, uid, on),
+    confirmations: (uid) => invoke(IPC.paymentsConfirmations, uid),
+    setConfirmations: (uid, value) => invoke(IPC.paymentsSetConfirmations, uid, value),
   },
   scReservations: {
+    visible: (ids) => invoke(IPC.scReservationVisible, ids),
     list: () => invoke(IPC.scReservationList),
     create: (request) => invoke(IPC.scReservationCreate, request),
     cancel: (id) => invoke(IPC.scReservationCancel, id),
@@ -160,7 +169,7 @@ const api: BiliApi = {
     get: () => invoke(IPC.ledgerGet),
     preferences: (patch) => invoke(IPC.ledgerPreferences, patch),
     mark: (id, verdict, note) => invoke(IPC.ledgerMark, id, verdict, note),
-    clear: () => invoke(IPC.ledgerClear),
+    clear: (uid) => invoke(IPC.ledgerClear, uid),
     exportCsv: (filter) => invoke(IPC.ledgerExport, filter),
     onError: (listener) => subscribe<string>(IPC.ledgerError, listener),
   },
@@ -183,15 +192,22 @@ const api: BiliApi = {
     playbackState: () => invoke(IPC.playbackState),
     setMode: mode => invoke(IPC.playbackMode, mode),
     setLimit: limit => invoke(IPC.playbackLimit, limit),
+    muteAll: () => invoke(IPC.playbackMuteAll),
     onPlaybackChanged: listener => subscribe<PlaybackState>(IPC.playbackChanged, listener),
     info: (roomId, qn, decoders, options) => invoke(IPC.playerInfo, roomId, qn, decoders, options),
     diagnostics: (roomId, knownRevision) => invoke(IPC.playerDiagnostics, roomId, knownRevision),
     signal: (roomId, owner, kind) => invoke(IPC.playerSignal, roomId, owner, kind),
+    shift: (roomId, owner, at, tape) => invoke(IPC.playerShift, roomId, owner, at, tape),
+    shiftNext: (roomId, owner, tape, startMs) => invoke(IPC.playerShiftNext, roomId, owner, tape, startMs),
+    timelines: () => invoke(IPC.playerTimelines),
+    onTimelinesChanged: listener => subscribe<ShiftTimeline[]>(IPC.playerTimelinesChanged, listener),
+    shiftFrame: (roomId, at, tape) => invoke(IPC.playerShiftFrame, roomId, at, tape),
     declareHost: inDom => invoke(IPC.playerHost, inDom),
   },
   appWindow: {
     onVisibility: listener => subscribe<boolean>(IPC.windowVisibility, listener),
-    fullscreen: (on) => invoke(IPC.windowFullscreen, on),
+    fullscreen: (on) => on === undefined ? invoke(IPC.windowFullscreen) : invoke(IPC.windowFullscreen, on),
+    onFullscreen: listener => subscribe<boolean>(IPC.windowFullscreenChanged, listener),
     openRoomPage: (roomId) => invoke(IPC.openRoomPage, roomId),
     openLiveSearch: keyword => invoke(IPC.openLiveSearch, keyword),
     info: () => invoke(IPC.appInfo),
@@ -230,4 +246,12 @@ const api: BiliApi = {
   },
 }
 
-contextBridge.exposeInMainWorld('api', api)
+// The overlay, the picture window and the legacy picture page share this bundle but get only what they use
+// (shared/ipcAccess.ts); the main process refuses them the rest too (ipc-handler.ts).
+if (process.isMainFrame && process.argv.includes('--kaleido-main-ui')) {
+  contextBridge.exposeInMainWorld('api', api)
+} else {
+  const page = viewPage((globalThis as { location?: { hash: string } }).location?.hash ?? '')
+  // The platform's name is a value, not a call: these pages name keys and read the keyboard by it (shared/keys.ts).
+  contextBridge.exposeInMainWorld('api', page ? { platform: api.platform, ...pickViewApi(api, page) } : pickViewApi(api, page))
+}

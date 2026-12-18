@@ -7,7 +7,8 @@ import { POPOUT_WINDOW_NAME } from '../src/shared/player'
 // Every test file shares one process and one module record for `electron`: the names it exports are fixed by whichever
 // file is loaded first, and that order follows the file system (alphabetical on NTFS, not on APFS). So this stand-in
 // lists `ipcMain` as well, which only ipc-handler.test.ts uses; loaded after this file, it could not add the name.
-mock.module('electron', () => ({ app: {}, Menu: {}, BaseWindow: { getAllWindows: () => [] }, BrowserWindow: class {}, WebContentsView: class {},
+// The window list is shared with the other test files that mock Electron (player-view-commands.test.ts), whichever loads first.
+mock.module('electron', () => ({ app: {}, Menu: {}, BaseWindow: { getAllWindows: () => (globalThis as { __kaleidoTestWindows?: unknown[] }).__kaleidoTestWindows ?? [] }, BrowserWindow: class {}, WebContentsView: class {},
   ipcMain: { handle: () => {} } }))
 let createDomPlayerHost: typeof import('../src/main/player-dom').createDomPlayerHost
 beforeAll(async () => { ({ createDomPlayerHost } = await import('../src/main/player-dom')) })
@@ -77,7 +78,7 @@ function setup() {
 describe('pictures in the page: the main process side (player-dom.ts)', () => {
   test('only the main window may declare a mode, and declaring B sets up the round', () => {
     const { host, contents, log } = setup()
-    expect(() => host.declare(new Contents(8) as never, true)).toThrow('只有主窗口')
+    expect(() => host.declare(new Contents(8) as never, true)).toThrow('仅主窗口')
     expect(host.declare(contents as never, true)).toEqual({ inDom: true, hidden: false })
     expect(host.host as unknown).toBe(contents)
     expect(contents.throttling).toBe(false)

@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, posix, resolve } from 'node:path'
 import { RUNTIME_ID } from '../src/main/code-bundle'
-import { BOOT_SOURCES, hostRuntimePlatform, runtimeId, runtimeParts } from '../scripts/runtime-id.mts'
+import { BOOT_SOURCES, electronVersion, hostRuntimePlatform, runtimeId, runtimeParts } from '../scripts/runtime-id.mts'
 
 const root = resolve(import.meta.dir, '..')
 
@@ -70,4 +71,19 @@ test('the start-up entry is what the package starts, and the release script sign
   // An Ed25519 public key in SPKI DER is 44 bytes; nothing private is in the repository.
   expect(Buffer.from(key ?? '', 'base64')).toHaveLength(44)
   for (const file of ['src/main/update-key.ts', 'scripts/update-key.mjs', 'scripts/release-code.mjs']) expect(readFileSync(join(root, file), 'utf8')).not.toContain('PRIVATE KEY-----')
+})
+
+test('the id names the Electron binary that gets packaged, not only the version the package manager installed', () => {
+  expect(electronVersion(root)).toBe(runtimeParts(root).electron)
+  const dir = mkdtempSync(join(tmpdir(), 'kaleido-runtime-'))
+  try {
+    mkdirSync(join(dir, 'node_modules/electron/dist'), { recursive: true })
+    writeFileSync(join(dir, 'node_modules/electron/package.json'), JSON.stringify({ version: '46.0.0' }))
+    expect(() => electronVersion(dir)).toThrow('binary is missing')
+    // Upgraded in package.json, the binary download did not happen.
+    writeFileSync(join(dir, 'node_modules/electron/dist/version'), '45.0.0')
+    expect(() => electronVersion(dir)).toThrow('install.js')
+    writeFileSync(join(dir, 'node_modules/electron/dist/version'), 'v46.0.0\n')
+    expect(electronVersion(dir)).toBe('46.0.0')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })

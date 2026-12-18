@@ -33,7 +33,7 @@ export function UserCardDialog({ open, roomId, uid, preferences, onClose, onBloc
         {!user.mystery && <div className="profile-actions"><a className="primary" href={`https://space.bilibili.com/${user.uid}`} target="_blank" rel="noreferrer">个人空间<ArrowUpRight size={16}/></a>
           <button type="button" className={blocked?'is-blocked':''} aria-pressed={blocked} disabled={full} title={full?'屏蔽列表已满（200 人）':'只在本机隐藏，不会影响 B 站'} onClick={()=>onBlock(uid,user.name)}><ShieldOff size={16}/>{blocked?'取消屏蔽':'屏蔽'}</button></div>}
         {full && <p className="community-caption">屏蔽列表已满（200 人），可在「设置 → 屏蔽与高亮」中清理。</p>}
-        {blocked && <p className="community-caption">已屏蔽，这个用户的消息和进场提示不再显示。</p>}
+        {blocked && <p className="community-caption">已屏蔽，该用户的消息和进场提示不再显示。</p>}
       </>}
     </div>
   </CommunityOverlay>

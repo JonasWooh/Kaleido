@@ -85,6 +85,8 @@ export const DEFAULT_DYNAMIC_REMINDERS: DynamicReminderSettings = {
 }
 export const MIN_DYNAMIC_POLL_SECONDS = 60
 export const MAX_DYNAMIC_POLL_SECONDS = 600
+/** The check interval as said on the 动态 tab: whole minutes as minutes, anything else in seconds. */
+export const pollInterval = (seconds: number): string => seconds % 60 === 0 ? `${seconds / 60} 分钟` : `${seconds} 秒`
 
 const validPoll = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) &&
   value >= MIN_DYNAMIC_POLL_SECONDS && value <= MAX_DYNAMIC_POLL_SECONDS
@@ -112,6 +114,8 @@ export function validDynamicReminders(value: unknown): value is DynamicReminderS
 export const copyDynamicReminders = (value: DynamicReminderSettings): DynamicReminderSettings => ({ ...value, kinds: { ...value.kinds } })
 
 export interface DynamicAuthor {
+  /** Last successful direct author check in this run, independent of the follow feed. */
+  checkedAt?: number
   roomId: number
   uid: number
   name: string
@@ -124,6 +128,8 @@ export interface DynamicAuthor {
   /** The favorite's 动态提醒 is off: no reminders, no unread count, still listed. */
   muted: boolean
   unread: number
+  /** 立即检查 for this author does nothing before this time (the ten seconds between two reads); absent once passed. */
+  refreshAt?: number
 }
 export type DynamicsStatus = 'off' | 'login-required' | 'ok' | 'paused'
 export interface DynamicsState {
@@ -131,6 +137,12 @@ export interface DynamicsState {
   pausedUntil?: number
   /** The last successful check, kept across restarts. */
   checkedAt?: number
+  /** The last check failed (not risk control, not an expired login) at this time, after `checkedAt`; cleared by the next success. */
+  failedAt?: number
+  /** Why it failed, with `failedAt`. */
+  error?: string
+  /** 立即检查 does nothing before this time (one manual check per ten seconds); absent once passed. */
+  refreshAt?: number
   /** A check is running right now. */
   checking?: boolean
   /** Favorites whose uid is known, in the favorites' order. */
@@ -253,6 +265,27 @@ export const REPLY_PAGE_SIZE = 20
 export const REPLY_CHILD_PAGE_SIZE = 10
 export const MAX_REPLY_LENGTH = 1000
 export interface DynamicLikeResult { liked: boolean; count?: number }
+
+/**
+ * Deep equality of plain data (what goes through IPC or into dynamics.json): the same keys with equal values. The main
+ * process uses it to keep a cached item whose re-read brought nothing new, the window to keep the objects it already
+ * rendered.
+ */
+export function samePlain(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+    for (let index = 0; index < a.length; index++) if (!samePlain(a[index], b[index])) return false
+    return true
+  }
+  if (Array.isArray(b)) return false
+  const x = a as Record<string, unknown>, y = b as Record<string, unknown>
+  const keys = Object.keys(x)
+  if (keys.length !== Object.keys(y).length) return false
+  for (const key of keys) if (!Object.hasOwn(y, key) || !samePlain(x[key], y[key])) return false
+  return true
+}
 
 /** The read mark that applies to one author's items. */
 export const readMarkFor = (state: Pick<DynamicsState, 'readMark' | 'authorRead'>, uid: number): string | undefined =>

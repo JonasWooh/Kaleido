@@ -67,7 +67,7 @@ export function SettingsTransfer({ onBusy, onApplied }: { onBusy: (busy: boolean
         const path = await window.api.preferences.exportFile(selectGroups(local.file, exportGroups))
         if (!path) return
         const notes = [left.length ? `${labels(left)}数据异常，未包含` : '', exportGroups.includes('player') && local.omittedRooms ? `${local.omittedRooms} 个房间的播放偏好超过上限，未包含` : ''].filter(Boolean)
-        toast(notes.length ? `设置已导出。${notes.join('；')}。` : '设置已导出', 'info')
+        toast(notes.length ? `设置已导出；${notes.join('；')}` : '设置已导出', 'info')
       })}>导出到文件…</button>
     </section>
     <section className="settings-group settings-transfer">

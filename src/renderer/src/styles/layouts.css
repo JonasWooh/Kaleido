@@ -16,10 +16,9 @@
 .layout-badge { padding: 0 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 600; }
 .layout-tools { display: flex; flex: none; align-items: center; gap: 2px; }
 .layout-tools .icon-btn { width: 28px; height: 28px; }
-.layout-tools > button:not(.icon-btn) { min-height: 26px; padding: 2px 10px; font-size: 12px; }
 .layout-rename { display: flex; flex: 1; gap: 4px; padding: 2px; }
 .layout-rename input, .layout-save input { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); }
-.layout-rename button { min-height: 28px; padding: 2px 10px; font-size: 12px; }
+.layout-rename button { min-height: 30px; padding: 0 10px; font-size: 12px; }
 .layout-empty { margin: 8px 2px; color: var(--text-3); font-size: 13px; }
 .layout-save { display: flex; gap: 6px; margin-top: 10px; }
 .layout-save button { min-height: 30px; padding: 4px 12px; font-size: 12px; white-space: nowrap; }

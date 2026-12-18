@@ -1,16 +1,20 @@
-import { expect, mock, test } from 'bun:test'
-import type { ChatEvent, RoomEventBatch } from '../src/shared/types'
+import { expect, jest, mock, spyOn, test } from 'bun:test'
+import type { ChatEvent, RoomEventBatch, RoomStatus } from '../src/shared/types'
 import type { LotteryUpdate } from '../src/shared/lottery'
+import { SessionRankService } from '../src/main/session-rank'
 import { BufferedArchive, type AsyncArchive } from '../src/main/buffered-archive'
 const pending: { resolve: (conf: { address: string; key: string }) => void; reject: (err: Error) => void }[] = []
 const keys: string[] = []
 const sockets: FakeWS[] = []
 class FakeWS {
   private handlers = new Map<string, (event: {data: unknown}) => void>()
+  closes = 0
+  closeSynchronously = false
   constructor(_roomId: number, options: { key: string }) { keys.push(options.key);sockets.push(this) }
   addEventListener(name: string, handler: (event: {data: unknown}) => void) { this.handlers.set(name, handler) }
   emit(data: unknown) { this.handlers.get('msg')?.({data}) }
-  close() {}
+  signal(name: 'live' | 'heartbeat' | 'close') { this.handlers.get(name)?.({ data: 42 }) }
+  close() { this.closes++; if (this.closeSynchronously) this.signal('close') }
 }
 mock.module('@laplace.live/ws', () => ({ LiveWS: FakeWS }))
 mock.module('../src/main/bili/room', () => ({ getDanmuConf: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) }))
@@ -80,6 +84,7 @@ test('open columns and reservations reuse one socket and release only their own 
   try {
     const stop=manager.watch(info,s=>watched.push(s),()=>{})
     manager.join(info);await Bun.sleep(5)
+    expect(watched.some(status => 'title' in status || 'liveStatus' in status)).toBe(false)
     expect(pending.length).toBe(pendingAt+1)
     pending[pendingAt].resolve({address:'wss://example.invalid',key:'shared'});await Bun.sleep(5)
     expect(sockets.length).toBe(socketsAt+1)
@@ -87,6 +92,22 @@ test('open columns and reservations reuse one socket and release only their own 
     sockets.at(-1)!.emit({cmd:'LIVE',data:{}})
     expect(watched.length).toBeGreaterThan(watchCount);expect(statuses.length).toBe(mainCount);expect(manager.has(999)).toBe(false)
     stop();const finished=watched.length;sockets.at(-1)!.emit({cmd:'LIVE',data:{}});expect(watched.length).toBe(finished)
+  } finally {manager.dispose()}
+})
+
+test('a room asked for again (a reloaded page) answers with the state it is in; openRooms lists the page\'s rooms', async () => {
+  const manager=new RoomManager({ensureChecked:async()=>{},uid:123} as any,{get:()=>''} as any,()=>{},()=>{})
+  const pendingAt=pending.length
+  try {
+    manager.join({roomId:1234,shortId:0,anchorUid:1,anchorName:'主播',title:'',liveStatus:0})
+    await Bun.sleep(5)
+    pending[pendingAt].resolve({address:'wss://example.invalid',key:'k'});await Bun.sleep(5)
+    const again={roomId:1234,shortId:0,anchorUid:1,anchorName:'主播',title:'',liveStatus:0 as const}
+    manager.join(again)
+    expect(again.connectionState).toBe(manager.connectionStatus(1234).state)
+    expect(manager.openRooms()).toEqual([1234])
+    manager.leave(1234)
+    expect(manager.openRooms()).toEqual([])
   } finally {manager.dispose()}
 })
 
@@ -192,6 +213,84 @@ const pushOf = (id: string, text = id) => { const meta: unknown[] = Array(16).fi
 const recentOf = (id: string): ChatEvent => ({ kind: 'danmaku', id: `dm-${id}`, roomId: 456, ts: Date.now() - 5000, uid: 7, uname: '观众', text: id, guardLevel: 0, isAdmin: false, recent: true })
 const roomInfo = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '主播', title: '', liveStatus: 1 as const }
 
+test('a silent first handshake reconnects without a close event and ignores all late events from the old socket', async () => {
+  jest.useFakeTimers()
+  const warn = spyOn(console, 'warn').mockImplementation(() => {})
+  const statuses: RoomStatus[] = [], messages: string[] = []
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 0 } as any, { get: () => '' } as any,
+    () => {}, status => statuses.push(status), event => messages.push(event.id))
+  const start = pending.length
+  try {
+    manager.join({ ...roomInfo })
+    await Promise.resolve()
+    pending[start].resolve({ address: 'wss://example.invalid', key: 'silent' })
+    await Promise.resolve()
+    const old = sockets.at(-1)!
+    jest.advanceTimersByTime(74_999)
+    expect(old.closes).toBe(0)
+    jest.advanceTimersByTime(1)
+    expect(old.closes).toBe(1)
+    expect(statuses.at(-1)).toMatchObject({ state: 'reconnecting', message: expect.stringContaining('超时') })
+    const late = () => { old.signal('live'); old.signal('heartbeat'); old.emit(pushOf('old-socket')); old.signal('close') }
+    const beforeRetry = statuses.length
+    late()
+    expect(statuses).toHaveLength(beforeRetry)
+    jest.advanceTimersByTime(1300) // first retry: 1 s with up to 30% jitter
+    await Promise.resolve()
+    expect(pending).toHaveLength(start + 2)
+    pending[start + 1].resolve({ address: 'wss://example.invalid', key: 'recovered' })
+    await Promise.resolve()
+    const next = sockets.at(-1)!
+    expect(next).not.toBe(old)
+    next.signal('live')
+    const connected = statuses.length
+    late()
+    next.emit(pushOf('new-socket'))
+    expect(statuses).toHaveLength(connected)
+    expect(manager.connectionStatus(456).state).toBe('connected')
+    expect(messages).toEqual(['dm-new-socket'])
+    next.closeSynchronously = true
+    manager.leave(456)
+    expect(next.closes).toBe(1)
+    next.signal('live'); next.emit(pushOf('after-leave'))
+    jest.advanceTimersByTime(120_000)
+    await Promise.resolve()
+    expect(next.closes).toBe(1)
+    expect(pending).toHaveLength(start + 2)
+    expect(messages).toEqual(['dm-new-socket'])
+  } finally { manager.dispose(); warn.mockRestore(); jest.useRealTimers() }
+})
+
+test('live, heartbeat and messages reset the deadline, a synchronous close retries once and leaving cancels that retry', async () => {
+  jest.useFakeTimers()
+  const warn = spyOn(console, 'warn').mockImplementation(() => {})
+  const statuses: RoomStatus[] = []
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 0 } as any, { get: () => '' } as any,
+    () => {}, status => statuses.push(status))
+  const start = pending.length
+  try {
+    manager.join({ ...roomInfo })
+    await Promise.resolve()
+    pending[start].resolve({ address: 'wss://example.invalid', key: 'active' })
+    await Promise.resolve()
+    const ws = sockets.at(-1)!
+    ws.closeSynchronously = true
+    jest.advanceTimersByTime(60_000); ws.signal('live')
+    jest.advanceTimersByTime(60_000); ws.signal('heartbeat')
+    jest.advanceTimersByTime(60_000); ws.emit(pushOf('still-active'))
+    jest.advanceTimersByTime(74_999)
+    expect(ws.closes).toBe(0)
+    jest.advanceTimersByTime(1)
+    expect(ws.closes).toBe(1)
+    expect(statuses.filter(item => item.state === 'reconnecting')).toHaveLength(1)
+    manager.leave(456)
+    jest.advanceTimersByTime(120_000)
+    await Promise.resolve()
+    expect(pending).toHaveLength(start + 1)
+    expect(ws.closes).toBe(1)
+  } finally { manager.dispose(); warn.mockRestore(); jest.useRealTimers() }
+})
+
 test('recent danmaku go out before what the new connection pushes, nothing is shown twice, and only pushes reach live listeners', async () => {
   const batches: RoomEventBatch[] = [], live: ChatEvent[] = []
   let answer!: (events: ChatEvent[]) => void, reads = 0
@@ -207,6 +306,8 @@ test('recent danmaku go out before what the new connection pushes, nothing is sh
     const ws = sockets.at(-1)!
     // Pushed while the list is still on its way: held back.
     ws.emit(pushOf('aaaaaaaa03')); ws.emit(pushOf('aaaaaaaa04'))
+    const entered = Date.now(), observed: (number | undefined)[] = []
+    manager.watch({ ...roomInfo }, () => {}, (_event, receivedAt) => observed.push(receivedAt))
     expect(shown()).toEqual([])
     expect(live).toEqual([])
     // The list holds two older ones and one that was pushed meanwhile.
@@ -214,6 +315,8 @@ test('recent danmaku go out before what the new connection pushes, nothing is sh
     await Bun.sleep(0)
     expect(shown()).toEqual(['dm-aaaaaaaa01 recent', 'dm-aaaaaaaa02 recent', 'dm-aaaaaaaa03', 'dm-aaaaaaaa04'])
     expect(live.map(event => event.id)).toEqual(['dm-aaaaaaaa03', 'dm-aaaaaaaa04'])
+    expect(observed).toHaveLength(2)
+    expect(observed.every(at => at !== undefined && at <= entered)).toBe(true)
     // From here pushes go straight out; one the server repeats is dropped.
     ws.emit(pushOf('aaaaaaaa05')); ws.emit(pushOf('aaaaaaaa05')); ws.emit(pushOf('aaaaaaaa02'))
     expect(shown().slice(4)).toEqual(['dm-aaaaaaaa05'])
@@ -292,4 +395,263 @@ test('after a reconnect the recent list only adds what was sent while disconnect
     await Bun.sleep(0)
     expect(shown()).toEqual(['dm-cccccccc02', 'dm-cccccccc03'])
   } finally { Date.now = realNow; manager.dispose() }
+})
+
+test('a pending history request cannot discard pushes or charge them to the following broadcast', async () => {
+  for (const action of ['restart', 'account', 'leave', 'quit', 'broadcast']) {
+    let release!: (events: ChatEvent[]) => void
+    const batches: RoomEventBatch[] = [], automated: string[] = [], totals: number[] = []
+    const rank = new SessionRankService()
+    rank.open(456, 1)
+    const manager = new RoomManager({ ensureChecked: async () => {}, uid: 123 } as any, { get: () => '' } as any,
+      value => batches.push(...value), status => {
+        rank.status(status)
+        if (status.liveStatus !== undefined) totals.push(rank.state(456).totalGold)
+      }, (event, at, retiring) => {
+        if (event.kind === 'danmaku' && !retiring && at) automated.push(event.id)
+        rank.observe(event)
+      }, undefined, undefined, () => new Promise(resolve => { release = resolve }))
+    try {
+      const next = pending.length
+      manager.join({ ...roomInfo })
+      await Bun.sleep(0); pending[next].resolve({ address: 'wss://example.invalid', key: 'held' }); await Bun.sleep(0)
+      const ws = sockets.at(-1)!
+      ws.emit(pushOf('bbbbbbbb07')); ws.emit(pushOf('bbbbbbbb07'))
+      ws.emit({ cmd: 'SEND_GIFT', data: { uid: 1, uname: 'A', coin_type: 'gold', total_coin: 1000, giftName: '花', num: 1 } })
+      ws.emit({ cmd: 'SUPER_CHAT_MESSAGE', data: { id: 100, uid: 1, price: 30, message: 'hi', time: 60, user_info: { uname: 'A' } } })
+      ws.emit({ cmd: 'USER_TOAST_MSG_V2', data: { sender_uinfo: { uid: 1 }, pay_info: { price: 1000 } } })
+      if (action === 'restart') manager.restart(456)
+      if (action === 'account') manager.restartAll()
+      if (action === 'leave') manager.leave(456)
+      if (action === 'quit') manager.dispose()
+      if (action === 'broadcast') { ws.emit({ cmd: 'PREPARING' }); ws.emit({ cmd: 'LIVE' }) }
+      release([recentOf('aaaaaaaa01')]); await Bun.sleep(0); manager.flushPending()
+      expect(batches.flatMap(b => b.events).filter(e => e.kind !== 'system').map(e => e.kind)).toEqual(['danmaku', 'gift', 'superchat', 'guard'])
+      expect(automated).toEqual(action === 'broadcast' ? ['dm-bbbbbbbb07'] : [])
+      if (action === 'broadcast') expect(totals).toEqual([32000, 0])
+    } finally { manager.dispose() }
+  }
+})
+
+test('a column reopened on a connection a reservation kept takes what it just read, not what the connection was opened with', async () => {
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 123 } as any, { get: () => '' } as any, () => {}, () => {})
+  const sc = (id: string) => ({ kind: 'superchat', id, roomId: 4321 }) as any
+  const at = pending.length
+  try {
+    // The reservation's own read of the room; then the first column, its close, and an open hours later.
+    const reserved = { roomId: 4321, shortId: 0, anchorUid: 789, anchorName: '主播', title: '旧标题', liveStatus: 0 as const, areaId: 1 }
+    const stop = manager.watch(reserved, () => {}, () => {})
+    const first = { ...reserved, historyBefore: 1, superChats: [sc('sc-old')], superChatCapability: 'enabled' as const }
+    manager.join(first)
+    expect(first).toMatchObject({ historyBefore: 1, superChats: [sc('sc-old')], areaId: 1 })
+    expect(manager.info(4321)).toBe(reserved)
+    manager.leave(4321)
+    const again = { roomId: 4321, shortId: 0, anchorUid: 789, anchorName: '主播', title: '新标题', liveStatus: 1 as const, historyBefore: 777, superChats: [sc('sc-new')] }
+    manager.join(again)
+    expect(again.historyBefore).toBe(777)
+    expect(again.superChats).toEqual([sc('sc-new')])
+    expect(again).toMatchObject({ title: '新标题', liveStatus: 1, connectionState: 'connecting' })
+    // The connection's object is the one services read, and holds nothing of the older read either.
+    const held = manager.info(4321)!
+    expect(held).toBe(reserved)
+    expect(held).toMatchObject({ historyBefore: 777, superChats: [sc('sc-new')], title: '新标题', liveStatus: 1 })
+    expect('areaId' in held || 'superChatCapability' in held).toBe(false)
+    // A fallback read (no name, no title): what the connection knows stays.
+    manager.leave(4321)
+    const fallback = { roomId: 4321, shortId: 0, anchorUid: 789, anchorName: '', title: '', titleUnavailable: true, liveStatus: 1 as const }
+    manager.join(fallback)
+    expect(fallback).toMatchObject({ anchorName: '主播', title: '新标题' })
+    expect(fallback.titleUnavailable).toBeUndefined()
+    expect(manager.info(4321)!.titleUnavailable).toBeUndefined()
+    await Bun.sleep(0)
+    expect(pending.length).toBe(at + 1)
+    stop()
+  } finally { manager.dispose() }
+})
+
+test('a refusal says once when the room tries again; a network failure is said in words', async () => {
+  const { BiliApiError, BiliNetworkError } = await import('../src/main/bili/http')
+  const statuses: RoomStatus[] = []
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 0 } as any, { get: () => '' } as any, () => {}, status => statuses.push(status))
+  jest.useFakeTimers()
+  const at = pending.length
+  try {
+    manager.join({ ...roomInfo, roomId: 4322 })
+    await Promise.resolve(); await Promise.resolve()
+    pending[at].reject(new BiliApiError(-352, '触发风控 [-352]，请稍后重试或先登录', { brief: '触发风控 [-352]' }))
+    await Promise.resolve(); await Promise.resolve()
+    const refused = statuses.at(-1)!.message!
+    expect(refused).toMatch(/^触发风控 \[-352\]，\d+ 分钟后重试$/)
+    expect(refused.split('重试')).toHaveLength(2)
+    jest.advanceTimersByTime(200_000)
+    await Promise.resolve(); await Promise.resolve()
+    pending[at + 1].reject(new BiliNetworkError('offline', new TypeError('fetch failed')))
+    await Promise.resolve(); await Promise.resolve()
+    expect(statuses.at(-1)!.message).toMatch(/^网络连接失败，\d+ 秒后重试$/)
+  } finally { manager.dispose(); jest.useRealTimers() }
+})
+test('a repeated LIVE or PREPARING push shows its line once; a start or end not yet announced is still shown', async () => {
+  const batches: RoomEventBatch[] = []
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 0 } as any, { get: () => 'buvid' } as any, value => batches.push(...value), () => {})
+  const lines = () => { manager.flushPending(); return batches.flatMap(batch => batch.events).filter(event => event.kind === 'system').map(event => 'text' in event ? event.text : '') }
+  const at = pending.length
+  try {
+    manager.join({ ...roomInfo, roomId: 4401, liveStatus: 0 })
+    manager.join({ ...roomInfo, roomId: 4402, liveStatus: 1 })
+    await Promise.resolve(); await Promise.resolve()
+    pending[at].resolve({ address: 'wss://example.invalid', key: 'offline' })
+    pending[at + 1].resolve({ address: 'wss://example.invalid', key: 'live' })
+    await Promise.resolve(); await Promise.resolve()
+    const [offline, live] = sockets.slice(-2)
+    // The server's usual pair at a start, then the end said twice.
+    offline.emit({ cmd: 'LIVE' }); offline.emit({ cmd: 'LIVE', live_time: 1 })
+    offline.emit({ cmd: 'PREPARING' }); offline.emit({ cmd: 'PREPARING' })
+    expect(lines()).toEqual(['直播开始了', '直播结束了'])
+    expect(manager.info(4401)!.liveStatus).toBe(0)
+    // Opened while live: the streamer's upload reconnecting sends LIVE again.
+    live.emit({ cmd: 'LIVE' })
+    expect(lines()).toEqual(['直播开始了', '直播结束了'])
+    // The live check over HTTP saw the next start before the push did: the push still says it.
+    manager.patchInfo(4401, { liveStatus: 1 })
+    offline.emit({ cmd: 'LIVE' })
+    expect(lines()).toEqual(['直播开始了', '直播结束了', '直播开始了'])
+    // An end the push never said (read over HTTP): the next start is shown.
+    manager.patchInfo(4402, { liveStatus: 0 })
+    live.emit({ cmd: 'LIVE' })
+    expect(lines()).toEqual(['直播开始了', '直播结束了', '直播开始了', '直播开始了'])
+  } finally { manager.dispose() }
+})
+
+test('a connection closed right after its welcome keeps lengthening the wait; one that stayed up starts it over', async () => {
+  jest.useFakeTimers()
+  const random = spyOn(Math, 'random').mockReturnValue(0.5)
+  const statuses: RoomStatus[] = []
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 0 } as any, { get: () => 'buvid' } as any, () => {}, status => statuses.push(status))
+  const waits: string[] = []
+  const round = async (stayMs: number) => {
+    await Promise.resolve(); await Promise.resolve()
+    pending.at(-1)!.resolve({ address: 'wss://example.invalid', key: 'welcome' })
+    await Promise.resolve(); await Promise.resolve()
+    const ws = sockets.at(-1)!
+    ws.signal('live')
+    jest.advanceTimersByTime(stayMs)
+    if (stayMs) ws.signal('heartbeat')
+    ws.signal('close')
+    waits.push(statuses.at(-1)!.message!)
+    jest.advanceTimersByTime(60_000)
+  }
+  try {
+    manager.join({ ...roomInfo, roomId: 4403 })
+    await round(0); await round(0); await round(0)
+    expect(waits).toEqual(['连接已断开，1 秒后重试', '连接已断开，2 秒后重试', '连接已断开，4 秒后重试'])
+    await round(10_000)
+    expect(waits.at(-1)).toBe('连接已断开，1 秒后重试')
+  } finally { manager.dispose(); random.mockRestore(); jest.useRealTimers() }
+})
+
+test('a wait after a refusal counts down in minutes, a manual refresh during it does not ask again, a login change does', async () => {
+  const { BiliApiError } = await import('../src/main/bili/http')
+  jest.useFakeTimers()
+  const random = spyOn(Math, 'random').mockReturnValue(0.5)
+  const statuses: RoomStatus[] = [], batches: RoomEventBatch[] = []
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 0 } as any, { get: () => 'buvid' } as any, value => batches.push(...value), status => statuses.push(status))
+  const messages = () => statuses.flatMap(status => status.message ? [status.message] : [])
+  const refuse = async () => {
+    await Promise.resolve(); await Promise.resolve()
+    pending.at(-1)!.reject(new BiliApiError(-352, '触发风控 [-352]，请稍后重试或先登录', { brief: '触发风控 [-352]' }))
+    await Promise.resolve(); await Promise.resolve()
+  }
+  const at = pending.length
+  try {
+    manager.join({ ...roomInfo, roomId: 4404 })
+    await refuse()
+    expect(messages()).toEqual(['触发风控 [-352]，2 分钟后重试'])
+    jest.advanceTimersByTime(60_100)
+    expect(messages().at(-1)).toBe('触发风控 [-352]，1 分钟后重试')
+    // 刷新 during the wait: the wait is said again, nothing is asked and no note goes into the chat.
+    expect(manager.restart(4404)).toBe(false)
+    await Promise.resolve()
+    expect(pending.length).toBe(at + 1)
+    expect(messages().at(-1)).toBe('触发风控 [-352]，1 分钟后重试')
+    manager.flushPending()
+    expect(batches.flatMap(batch => batch.events)).toEqual([])
+    // The wait ends and the room asks again; refused again, the wait doubles.
+    jest.advanceTimersByTime(60_000)
+    await Promise.resolve(); await Promise.resolve()
+    expect(pending.length).toBe(at + 2)
+    await refuse()
+    expect(messages().at(-1)).toBe('触发风控 [-352]，4 分钟后重试')
+    // A login or logout reconnects every room at once, wait or not.
+    manager.restartAll()
+    await Promise.resolve(); await Promise.resolve()
+    expect(pending.length).toBe(at + 3)
+    // A short wait (the network) is said once, in seconds, and 刷新 reconnects at once.
+    pending.at(-1)!.reject(new Error('网络连接失败'))
+    await Promise.resolve(); await Promise.resolve()
+    expect(messages().at(-1)).toBe('网络连接失败，1 秒后重试')
+    expect(manager.restart(4404)).toBe(true)
+    await Promise.resolve(); await Promise.resolve()
+    expect(pending.length).toBe(at + 4)
+    // Left during a wait: no countdown or retry runs on.
+    await refuse()
+    const said = statuses.length
+    manager.leave(4404)
+    jest.advanceTimersByTime(600_000)
+    expect(pending.length).toBe(at + 4)
+    expect(statuses.length).toBe(said)
+  } finally { manager.dispose(); random.mockRestore(); jest.useRealTimers() }
+})
+
+test('a manual refresh outside the refusal wait keeps the count of refusals', async () => {
+  const { BiliApiError } = await import('../src/main/bili/http')
+  jest.useFakeTimers()
+  const random = spyOn(Math, 'random').mockReturnValue(0.5)
+  const statuses: RoomStatus[] = []
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 0 } as any, { get: () => 'buvid' } as any, () => {}, status => statuses.push(status))
+  const messages = () => statuses.flatMap(status => status.message ? [status.message] : [])
+  const settle = async () => { await Promise.resolve(); await Promise.resolve() }
+  const refuse = async () => {
+    await settle()
+    pending.at(-1)!.reject(new BiliApiError(-352, '触发风控 [-352]，请稍后重试或先登录', { brief: '触发风控 [-352]' }))
+    await settle()
+  }
+  const at = pending.length
+  try {
+    manager.join({ ...roomInfo, roomId: 4406 })
+    await refuse()
+    expect(messages().at(-1)).toBe('触发风控 [-352]，2 分钟后重试')
+    // The wait ends; the next try fails on the network, and 刷新 during that short wait reconnects at once.
+    jest.advanceTimersByTime(120_000)
+    await settle()
+    expect(pending.length).toBe(at + 2)
+    pending.at(-1)!.reject(new Error('网络连接失败'))
+    await settle()
+    expect(manager.restart(4406)).toBe(true)
+    await settle()
+    expect(pending.length).toBe(at + 3)
+    // Refused again: the wait still doubles instead of starting over at 2 minutes.
+    await refuse()
+    expect(messages().at(-1)).toBe('触发风控 [-352]，4 分钟后重试')
+  } finally { manager.dispose(); random.mockRestore(); jest.useRealTimers() }
+})
+
+test('a missing device id is asked for alongside the token and its failure does not hold the connection', async () => {
+  let asked = 0, buvid = ''
+  const auth = { ensureChecked: async () => {}, uid: 0, ensureBuvid: () => { asked++; return Promise.reject(new Error('fetch failed')) } }
+  const manager = new RoomManager(auth as any, { get: (name: string) => name === 'buvid3' ? buvid : '' } as any, () => {}, () => {})
+  const at = pending.length
+  try {
+    manager.join({ ...roomInfo, roomId: 4405 })
+    await Promise.resolve(); await Promise.resolve()
+    expect(asked).toBe(1)
+    expect(pending.length).toBe(at + 1)
+    pending.at(-1)!.resolve({ address: 'wss://example.invalid', key: 'no-buvid' })
+    await Promise.resolve(); await Promise.resolve()
+    expect(keys.at(-1)).toBe('no-buvid')
+    // Once there, it is not asked for again.
+    buvid = 'fixture'
+    manager.restart(4405)
+    await Promise.resolve(); await Promise.resolve()
+    expect(asked).toBe(1)
+  } finally { manager.dispose() }
 })

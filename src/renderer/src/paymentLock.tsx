@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { PAYMENT_UNLOCK } from '@shared/payments'
+import { PAYMENT_UNLOCK, type PaymentConfirmations } from '@shared/payments'
 import { LockKeyhole } from '@icons'
 import { Modal, type ModalHandle } from './Modal'
 import { errorMessage, toast } from './toasts'
@@ -13,17 +13,22 @@ export interface PaymentLock {
   uid: number
   /** This account's state has been read. */
   known: boolean
+  readFailed: boolean
+  reload(): void
   /** Payments are on for this account. False until its state has been read. */
   enabled: boolean
   /** When they were switched on. */
   enabledAt: number | null
+  /** Undefined until this account's choices have been read. Never assume an opt-out. */
+  confirmations?: PaymentConfirmations
+  setConfirmations(value: PaymentConfirmations): Promise<void>
   /** Asks with the risk confirmation; resolves true once payments are on (at once if they already are). */
   requestUnlock(): Promise<boolean>
   /** Switches payments off for this account; its reserved SCs are cancelled. */
   lock(): Promise<void>
 }
 
-const LOCKED: PaymentLock = { uid: 0, known: true, enabled: false, enabledAt: null, requestUnlock: async () => false, lock: async () => {} }
+const LOCKED: PaymentLock = { uid: 0, known: true, readFailed: false, reload: () => {}, enabled: false, enabledAt: null, requestUnlock: async () => false, lock: async () => {}, setConfirmations: async () => {} }
 const PaymentLockContext = createContext<PaymentLock>(LOCKED)
 export const usePaymentLock = (): PaymentLock => useContext(PaymentLockContext)
 /**
@@ -38,24 +43,51 @@ export const paymentsOpen = (lock: PaymentLock, uid: number): boolean => uid !==
 interface Asking { id: number; uid: number; resolve: (on: boolean) => void; promise: Promise<boolean> }
 
 export function PaymentLockProvider({ uid, children }: { uid: number; children: ReactNode }) {
-  const [state, setState] = useState<{ uid: number; at: number | null }>()
-  const known = !uid || state?.uid === uid
-  const enabledAt = uid && state?.uid === uid ? state.at : null
+  const [state, setState] = useState<{ uid: number; at?: number | null; confirmations?: PaymentConfirmations }>()
+  const readFailed = state?.uid === uid && state.at === undefined
+  const known = !uid || (state?.uid === uid && !readFailed)
+  const enabledAt = uid && state?.uid === uid ? state.at ?? null : null
   const [asking, setAsking] = useState<Asking>()
   const latest = useRef({ uid, known, enabledAt, asking })
   latest.current = { uid, known, enabledAt, asking }
-  const reading = useRef<{ uid: number; at: Promise<number | null> }>(undefined)
+  const reading = useRef<{ uid: number; at: Promise<number | null | undefined> }>(undefined)
   const opens = useRef(0)
 
+  // null is an authoritative "off". No answer is a separate state and must never look like a successful lock.
+  const read = useCallback((account: number) => {
+    if (reading.current?.uid === account) return reading.current.at
+    setState(undefined)
+    const at = window.api.payments.get(account).catch(err => {
+      if (reading.current?.at === at) toast(`读取付款设置失败：${errorMessage(err)}`)
+      return undefined
+    })
+    reading.current = { uid: account, at }
+    void at.then(value => {
+      if (reading.current?.at !== at) return
+      reading.current = undefined
+      setState({ uid: account, at: value })
+    })
+    return at
+  }, [])
   useEffect(() => {
+    if (uid) void read(uid)
+    else setState(undefined)
+    return () => { reading.current = undefined }
+  }, [uid, read])
+  const confirmations = enabledAt !== null ? state?.confirmations : undefined
+  useEffect(() => {
+    if (enabledAt === null || confirmations) return
     let live = true
-    reading.current = undefined
-    if (!uid) return
-    const at = window.api.payments.get(uid).catch(err => { toast(`读取付款设置失败：${errorMessage(err)}`); return null })
-    reading.current = { uid, at }
-    void at.then(value => { if (live) setState({ uid, at: value }) })
+    void window.api.payments.confirmations(uid).then(value => {
+      if (live) setState(current => current?.uid === uid && current.at === enabledAt ? { ...current, confirmations: value } : current)
+    }).catch(err => { if (live) toast(`读取付款设置失败：${errorMessage(err)}`) })
     return () => { live = false }
-  }, [uid])
+  }, [uid, enabledAt, confirmations])
+  const setConfirmations = useCallback(async (next: PaymentConfirmations) => {
+    if (enabledAt === null || !confirmations) return
+    const saved = await window.api.payments.setConfirmations(uid, next)
+    setState(current => current?.uid === uid && current.at === enabledAt ? { ...current, confirmations: saved } : current)
+  }, [uid, enabledAt, confirmations])
   // A question asked for the previous account is no longer one to answer.
   useEffect(() => {
     if (!asking || asking.uid === uid) return
@@ -66,8 +98,8 @@ export function PaymentLockProvider({ uid, children }: { uid: number; children: 
   const requestUnlock = useCallback(async (): Promise<boolean> => {
     const account = latest.current.uid
     if (!account) return false
-    const at = latest.current.known ? latest.current.enabledAt : reading.current?.uid === account ? await reading.current.at : null
-    if (latest.current.uid !== account) return false
+    const at = latest.current.known ? latest.current.enabledAt : await read(account)
+    if (latest.current.uid !== account || at === undefined) return false
     if (at !== null) return true
     const open = latest.current.asking
     if (open) return open.promise
@@ -77,21 +109,27 @@ export function PaymentLockProvider({ uid, children }: { uid: number; children: 
     latest.current.asking = next
     setAsking(next)
     return promise
-  }, [])
+  }, [read])
   const lock = useCallback(async (): Promise<void> => {
-    const account = latest.current.uid
-    if (!account) return
-    try { await window.api.payments.set(account, false) }
-    // The main process locks before it saves, so even a failed save leaves this run locked.
-    finally { setState(current => current?.uid === account ? { uid: account, at: null } : current) }
-  }, [])
+    if (!uid || latest.current.uid !== uid) return
+    try {
+      const at = await window.api.payments.set(uid, false)
+      if (at !== null) throw new Error('付款未关闭，请重试。')
+      if (latest.current.uid === uid) setState({ uid, at })
+    } catch (err) {
+      // A rejected IPC call may precede the change, or follow a successful in-memory lock but failed disk write.
+      if (latest.current.uid === uid) await read(uid)
+      throw err
+    }
+  }, [uid, read])
   const finish = useCallback((ask: Asking, at: number | null) => {
     ask.resolve(at !== null)
     setAsking(current => current === ask ? undefined : current)
   }, [])
 
-  const value = useMemo<PaymentLock>(() => ({ uid, known, enabled: enabledAt !== null, enabledAt, requestUnlock, lock }),
-    [uid, known, enabledAt, requestUnlock, lock])
+  const value = useMemo<PaymentLock>(() => ({ uid, known, readFailed, reload: () => { if (uid) void read(uid) },
+    enabled: enabledAt !== null, enabledAt, confirmations, setConfirmations, requestUnlock, lock }),
+    [uid, known, readFailed, read, enabledAt, confirmations, setConfirmations, requestUnlock, lock])
   return <PaymentLockContext.Provider value={value}>
     {children}
     {asking && asking.uid === uid && <PaymentUnlockDialog key={asking.id} uid={asking.uid}

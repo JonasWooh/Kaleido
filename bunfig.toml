@@ -1,0 +1,3 @@
+[test]
+# Other checkouts under the project can contain their own copies of the suite.
+root = "./tests"

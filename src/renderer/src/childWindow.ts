@@ -5,24 +5,55 @@
  */
 export interface ChildDocument { window: Window; mount: HTMLElement; dispose(): void }
 
-/** The child's document gets this page's styles, and keeps getting them (development replaces style elements on edit). */
-function mirrorStyles(target: Document): () => void {
-  const copy = (): void => {
-    for (const old of target.head.querySelectorAll('[data-mirrored]')) old.remove()
-    for (const node of document.head.querySelectorAll<HTMLElement>('style, link[rel="stylesheet"]')) {
-      const clone = target.importNode(node, true)
-      clone.dataset.mirrored = ''
-      target.head.append(clone)
-    }
+/** A style sheet of this page's head that child pages get; `data-main-only` marks ones that serve this page alone (the focus and wall transitions). */
+const mirrors = (node: Node, head: Node): node is HTMLElement => {
+  if (node.nodeType !== 1 || node.parentNode !== head) return false
+  const element = node as HTMLElement
+  const tag = element.tagName.toUpperCase()
+  return (tag === 'STYLE' || tag === 'LINK' && element.getAttribute('rel') === 'stylesheet') && !('mainOnly' in element.dataset)
+}
+
+/**
+ * The child's document gets this page's styles, and keeps getting them (development replaces style elements on edit).
+ * Only what changed is copied: a sheet added or removed, the text of one style, an attribute of a link. Copying them all
+ * again made each child parse the whole bundle on every change, and a copied link could go unstyled for a frame.
+ * Exported for tests/overlay-page.test.ts.
+ */
+export function mirrorStyles(target: Document, source: Document = document, Observer: typeof MutationObserver = MutationObserver): () => void {
+  const head = source.head
+  const clones = new Map<Node, HTMLElement>()
+  const add = (node: HTMLElement): void => {
+    if (clones.has(node)) return
+    const clone = target.importNode(node, true)
+    clone.dataset.mirrored = ''
+    // In this page's order, which the cascade depends on: before the copy of the next mirrored sheet, else last.
+    let before: HTMLElement | null = null
+    for (let next = node.nextElementSibling; next && !before; next = next.nextElementSibling) before = clones.get(next) ?? null
+    target.head.insertBefore(clone, before)
+    clones.set(node, clone)
   }
-  copy()
-  let queued = false
-  const observer = new MutationObserver(() => {
-    if (queued) return
-    queued = true
-    queueMicrotask(() => { queued = false; try { copy() } catch { /* the window is closing */ } })
+  const drop = (node: Node): void => { clones.get(node)?.remove(); clones.delete(node) }
+  for (const node of head.children) if (mirrors(node, head)) add(node)
+  const observer = new Observer(records => {
+    try {
+      for (const record of records) {
+        if (record.type === 'childList' && record.target === head) {
+          for (const node of record.removedNodes) drop(node)
+          for (const node of record.addedNodes) if (mirrors(node, head)) add(node)
+          continue
+        }
+        // Inside a sheet: its text (a style's text node or its children replaced), or one of its attributes.
+        const owner = record.type === 'characterData' ? record.target.parentNode : record.target
+        const clone = owner && clones.get(owner)
+        if (!clone) continue
+        if (record.type === 'attributes') {
+          const name = record.attributeName!, value = (owner as HTMLElement).getAttribute(name)
+          if (value === null) clone.removeAttribute(name); else clone.setAttribute(name, value)
+        } else clone.textContent = owner.textContent
+      }
+    } catch { /* the window is closing */ }
   })
-  observer.observe(document.head, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'media', 'disabled'] })
+  observer.observe(head, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'media', 'disabled'] })
   return () => observer.disconnect()
 }
 

@@ -1,3 +1,4 @@
+import { trapTab } from './focusTrap'
 import { usePlayerPresentation } from './playerPresentation'
 import { X } from '@icons'
 import { type ReactNode, useEffect, useRef } from 'react'
@@ -25,12 +26,7 @@ export function CommunityOverlay({ open, title, header, kind = 'drawer', side='r
     <aside className={`community-panel ${kind}-panel${scrollHeading ? ' scrolls-heading' : ''}`} role="dialog" aria-modal="true" aria-label={title} ref={panel}
       onKeyDown={e => {
         if (e.key === 'Escape') { e.stopPropagation(); onClose() }
-        if (e.key !== 'Tab') return
-        const elements = [...(panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),a[href]') ?? [])]
-          .filter(item => item.getClientRects().length > 0 && !item.closest('[hidden]'))
-        const first = elements[0], last = elements.at(-1)
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus() }
-        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus() }
+        trapTab(e, panel.current)
       }}>
       <header className={`community-heading ${header ? 'has-tabs' : ''}`}>{header ?? <h2>{title}</h2>}
         <button type="button" className="icon-btn" ref={close} onClick={onClose} aria-label="关闭" title="关闭（Esc）"><X size={18} /></button>

@@ -113,7 +113,8 @@ app.whenReady().then(async () => {
 
     // The services RoomManager's callbacks feed in the real main process.
     const archiveFile = join(dir, 'history.sqlite')
-    archive = new (load('buffered-archive').BufferedArchive)(new (load('archive-client').ArchiveClient)(archiveFile, join(built, 'main/archive-worker.js')), error => problem('archive error', error?.stack || error))
+    const client = new (load('archive-client').ArchiveClient)(archiveFile, join(built, 'main/archive-worker.js'))
+    archive = new (load('buffered-archive').BufferedArchive)(client, error => problem('archive error', error?.stack || error))
     archive.configure(options.saveSeconds)
     const sessionRank = new (load('session-rank').SessionRankService)()
     const handle = (channel, fn) => { ipcMain.removeHandler(channel); ipcMain.handle(channel, async (_event, ...list) => { try { return { ok: true, data: await fn(...list) } } catch (error) { return { ok: false, error: error.message } } }) }
@@ -219,8 +220,8 @@ app.whenReady().then(async () => {
 
     // ---- Checks that should hold at any moment -------------------------------------------------------------------
     const invariants = async label => {
-      const columns = await ui.evaluate(`[...document.querySelectorAll('.room-slot')].map(slot=>{const ids=[...slot.querySelectorAll('.event-list [data-event-id]')].map(el=>el.dataset.eventId);
-        let outOfOrder=0,duplicates=0,prev=-1;const seen=new Set();for(const id of ids){if(seen.has(id))duplicates++;seen.add(id);const m=/^s\\d+-(\\d+)$/.exec(id);if(!m)continue;const n=+m[1];if(n<prev)outOfOrder++;prev=n}
+      const columns = await ui.evaluate(`[...document.querySelectorAll('.room-slot')].map(slot=>{const ids=[...slot.querySelectorAll('.event-list [data-event-id]')].map(el=>el.dataset);
+        let outOfOrder=0,duplicates=0,prev=-1;const seen=new Set();for(const {eventId:id,comboEnd} of ids){if(seen.has(id))duplicates++;seen.add(id);const m=/^s\\d+-(\\d+)$/.exec(comboEnd||id);if(!m)continue;const n=+m[1];if(n<prev)outOfOrder++;prev=n}
         return{room:+slot.dataset.roomId,rows:ids.length,outOfOrder,duplicates,last:prev,reading:!!slot.querySelector('.jump-latest:not(.is-leaving)')}})`)
       report.invariants.push({ t: Math.round((performance.now() - started) / 1000), phase, label, columns })
       for (const column of columns) {
@@ -275,7 +276,8 @@ app.whenReady().then(async () => {
       },
       async plusOne(id) {
         // The +1 button exists for the row the pointer is on (MessageActions.tsx): point at the newest danmaku first.
-        if (!await ui.evaluate(`(async()=>{const row=[...document.querySelectorAll('${slot(id)} .event-list .ev-danmaku[data-event-id]')].at(-1);if(!row)return false
+        // The account's own rows (the send step's echoes) have no +1.
+        if (!await ui.evaluate(`(async()=>{const row=[...document.querySelectorAll('${slot(id)} .event-list .ev-danmaku[data-event-id]:not(.self)')].at(-1);if(!row)return false
           row.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
           const b=row.querySelector('[aria-label=加一发送相同弹幕]');if(!b)return false;b.click();return true})()`)) throw Error('no row offers +1')
         await ui.wait(`document.querySelector('${slot(id)} .send-feedback')`)
@@ -289,14 +291,13 @@ app.whenReady().then(async () => {
         await ui.click(`${slot(id)} .jump-latest:not(.is-leaving)`); await ui.wait(`!document.querySelector('${slot(id)} .jump-latest:not(.is-leaving)')`)
         if (frozen !== still) throw Error(`the reading window moved while reading: ${frozen} -> ${still}`)
       },
-      async fold(id) {
-        await ui.click(`${slot(id)} .room-fold-toggle`); await ui.wait(`document.querySelector('${slot(id)} .room-fold-toggle').getAttribute('aria-expanded')==='true'`); await delay(500)
-        await ui.click(`${slot(id)} .room-fold-toggle`); await ui.wait(`document.querySelector('${slot(id)} .room-fold-toggle').getAttribute('aria-expanded')==='false'`)
-      },
       async rank(id) {
-        const toggle = `${slot(id)} .room-fold-toggle`
-        await ui.click(toggle); await ui.wait(`document.querySelector('${toggle}').getAttribute('aria-expanded')==='true' && document.querySelector('${slot(id)} .room-fold-panel')`); await delay(700)
-        await ui.click(toggle); await ui.wait(`document.querySelector('${toggle}').getAttribute('aria-expanded')==='false'`)
+        const toggle = `[...document.querySelectorAll('${slot(id)} .room-fold-toggle')].find(el=>el.textContent.trim()==='本场排行')`
+        await ui.evaluate(`${toggle}.click()`)
+        await ui.wait(`${toggle}.getAttribute('aria-expanded')==='true' && document.querySelector('${slot(id)} .room-fold-panel .session-rank [role=tab][aria-selected=true]')`)
+        await delay(500)
+        await ui.evaluate(`${toggle}.click()`)
+        await ui.wait(`${toggle}.getAttribute('aria-expanded')==='false' && document.querySelector('${slot(id)} .room-fold-drawer').inert`)
       },
       async resize(id) {
         const width = () => ui.evaluate(`Math.round(document.querySelector('${slot(id)}').getBoundingClientRect().width)`), before = await width()
@@ -336,6 +337,23 @@ app.whenReady().then(async () => {
         const room = roomOf(id)
         await ui.click(`${slot(id)} .room-actions .icon-btn.danger`); await ui.wait(`!document.querySelector('${slot(id)}')`); room.open = false; await delay(300)
         await f.join(id); room.open = true
+        // A newly appended column can be asleep outside the viewport. Check receipt and storage independently of paint.
+        const marker = nextEvent(room, `reopenprobe${++probeNumber}`)
+        const record = { room: id, phase, id: marker.id, initiallyVisible: (await visibleRooms()).includes(id) }
+        ;(report.reopens ??= []).push(record)
+        await ui.evaluate(`(()=>{window.__received=false;const off=window.api.rooms.onEvents(batches=>{
+          if(batches.some(b=>b.roomId===${id}&&b.events.some(e=>e.id==='${marker.id}'))){window.__received=true;off()}
+        })})()`)
+        deliver([{ roomId: id, events: [marker] }])
+        await ui.wait('window.__received')
+        record.received = true
+        await archive.sync()
+        record.stored = (await client.search({ roomId: id, text: marker.text })).hits.some(hit => hit.event.id === marker.id)
+        if (!record.stored) throw Error(`missing saved probe ${marker.id}`)
+        if (!record.initiallyVisible) await ui.evaluate(`[...document.querySelectorAll('.room-chip')].find(c=>c.querySelector('.room-chip-name').textContent==='主播${id}').click()`)
+        await until(async () => (await visibleRooms()).includes(id), `reopened room ${id} scrolled into view`)
+        await ui.wait(`document.querySelector('${slot(id)} .event-list [data-event-id="${marker.id}"]')`)
+        record.rendered = true
         if (await probe(id, 'after reopening') < 0) throw Error(`room ${id} did not show a new message after reopening`)
       },
       async theme() { for (let i = 0; i < 3; i++) { await ui.click('.theme-toggle'); await delay(250) } },
@@ -388,7 +406,7 @@ app.whenReady().then(async () => {
     // Rooms open, nothing arriving: what the hidden software-rendered window costs by itself.
     phase = 'idle'; await delay(11000)
     phase = 'warm-up'; rate = 200; await delay(6000); rate = 0; await delay(1500); await collected('after warm-up (full live windows)')
-    const everything = ['focus', 'menu', 'send', 'read', 'fold', 'wake', 'plusOne', 'resize', 'settings', 'rank', 'ticker', 'reorder', 'picker', 'theme', 'reopen']
+    const everything = ['focus', 'menu', 'send', 'read', 'wake', 'plusOne', 'resize', 'settings', 'rank', 'ticker', 'reorder', 'picker', 'theme', 'reopen']
     await runPhase('burst', options.burstSeconds, options.burstRate, 500, ['focus', 'read', 'menu', 'wake'])
     await runPhase('sustained', options.sustainSeconds, options.rate, 1200, everything)
     await runPhase('soak', options.soakSeconds, options.soakRate, 15000, everything)

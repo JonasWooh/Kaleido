@@ -18,6 +18,8 @@ export interface HistorySearchResult {
   hits: HistorySearchHit[]
   before?: number
   hasMore: boolean
+  /** With more to look through: the time of the oldest record already looked through. */
+  reached?: number
   /** Older records are still being indexed, so results may be incomplete for now. */
   indexing: boolean
 }
@@ -79,6 +81,11 @@ export const MAX_SESSIONS = 30
 export const MAX_SESSION_POINTS = 120
 /** Silence this long starts a new session even when no live-start message was saved. */
 export const SESSION_GAP_MS = 30 * 60_000
+/**
+ * A room that never goes quiet for that long (a 24/7 room) would otherwise be one session for weeks: its curve says
+ * nothing and the sets of senders and minutes kept for it only grow. A session is cut a day after its first record.
+ */
+export const MAX_SESSION_MS = 24 * 60 * 60_000
 const MAX_TRACKED_WORDS = 20_000
 const TOP_PAYERS = 10
 const TOP_WORDS = 20
@@ -152,6 +159,8 @@ type SenderKey = number | string
 const senderKey = (uid: number, name: string): SenderKey => uid > 0 ? uid : String(name)
 
 interface Building {
+  /** The time of its first record in arrival order (`startedAt` may be earlier: records can come out of order). */
+  openedAt: number
   startedAt: number; endedAt: number; danmaku: number; superChats: number; gifts: number; guards: number
   giftGold: number; superChatGold: number; guardGold: number
   senders: Set<SenderKey>; minutes: Map<number, number>; minuteSeq: Map<number, number>; payers: Map<SenderKey, HistoryStatsPayer>; words: Map<string, number>
@@ -168,8 +177,8 @@ export class SessionBuilder {
   add(event: ChatEvent, seq = 0): void {
     if (event.kind === 'system') { if (event.text === '直播开始了') this.close(); return }
     if (event.kind === 'superchat-delete' || !Number.isFinite(event.ts)) return
-    if (this.current && event.ts - this.current.endedAt >= SESSION_GAP_MS) this.close()
-    const s = this.current ??= { startedAt: event.ts, endedAt: event.ts, danmaku: 0, superChats: 0, gifts: 0, guards: 0, giftGold: 0, superChatGold: 0, guardGold: 0,
+    if (this.current && (event.ts - this.current.endedAt >= SESSION_GAP_MS || event.ts - this.current.openedAt >= MAX_SESSION_MS)) this.close()
+    const s = this.current ??= { openedAt: event.ts, startedAt: event.ts, endedAt: event.ts, danmaku: 0, superChats: 0, gifts: 0, guards: 0, giftGold: 0, superChatGold: 0, guardGold: 0,
       senders: new Set(), minutes: new Map(), minuteSeq: new Map(), payers: new Map(), words: new Map() }
     s.startedAt = Math.min(s.startedAt, event.ts)
     s.endedAt = Math.max(s.endedAt, event.ts)

@@ -1,4 +1,5 @@
 import { autoSendChunks, autoSendDelay, autoSendMaxLength, MAX_BLOCKED_STREAK, normalizeAutoSendRequest, type AutoSendAction, type AutoSendRequest, type AutoSendState } from '../shared/autoSend'
+import { UnconfirmedSendError } from '../shared/danmaku'
 import type { EmoticonCatalog, LiveEmoticon, RoomSendConfig, SendDanmakuResult } from '../shared/types'
 import type { ChatEvent, RoomInfo } from '../shared/types'
 import { DEFAULT_RISK_DICTIONARY, loadRiskLexicons, maskRiskWords, planText, type RiskDictionary, type TextPlanner, type TextPlan } from '../shared/textPlan'
@@ -157,7 +158,10 @@ export class AutoSendService {
       if (!(error instanceof Cancelled) && task.state.phase !== 'stopped') {
         task.state.phase = 'paused'
         task.state.retryCurrent = true
-        task.state.error = `${error instanceof Error ? error.message : String(error)}。任务已暂停（本条可能已送达，继续会重发）`
+        // Only a request that reached B 站 without an answer may have gone out; a refusal or a failure before it did not.
+        // The sender's own "未发送弹幕" (account changed, room closed) is said once, by the prefix.
+        task.state.error = error instanceof UnconfirmedSendError ? '本条可能已送达，任务已暂停（继续会重发）'
+          : `未发送：${(error instanceof Error ? error.message : String(error)).replace(/，?未发送弹幕$/, '')}，任务已暂停`
       }
     } finally {
       task.state.sending = false
@@ -263,17 +267,17 @@ export class AutoSendService {
     task.reactionTimer = undefined
     if (task.state.reaction === '等待回复') task.state.reaction = '回复已取消'
   }
-  observeEvent(event: ChatEvent): void {
+  observeEvent(event: ChatEvent, receivedAt = this.now()): void {
     const task = this.tasks.get(event.roomId)
-    if (event.kind === 'danmaku' && task?.baseline?.anchorUid && event.uid === task.baseline.anchorUid && event.ts >= Math.floor(task.armedAt / 1000) * 1000 && event.ts >= this.now() - 30_000 && event.ts <= this.now() + 10_000) this.trigger(task, 'anchor')
+    if (event.kind === 'danmaku' && task?.baseline?.anchorUid && event.uid === task.baseline.anchorUid && receivedAt >= task.armedAt && event.ts >= Math.floor(task.armedAt / 1000) * 1000 && event.ts >= this.now() - 30_000 && event.ts <= this.now() + 10_000) this.trigger(task, 'anchor')
   }
-  observeStatus(roomId: number, liveStatus?: number, title?: string): void {
+  observeStatus(roomId: number, liveStatus?: number, title?: string, trigger = true): void {
     const task = this.tasks.get(roomId)
     if (!task?.baseline) return
     const baseline = task.baseline
-    if (title !== undefined && title !== baseline.title) this.trigger(task, 'title')
-    if (liveStatus === 1 && baseline.liveStatus !== 1) this.trigger(task, 'live')
-    if (title !== undefined) baseline.title = title
+    if (trigger && !baseline.titleUnavailable && title !== undefined && title !== baseline.title) this.trigger(task, 'title')
+    if (trigger && liveStatus === 1 && baseline.liveStatus !== 1) this.trigger(task, 'live')
+    if (title !== undefined) { baseline.title = title; baseline.titleUnavailable = false }
     if (liveStatus === 0 || liveStatus === 1 || liveStatus === 2) baseline.liveStatus = liveStatus
   }
   private trigger(task: Task, when: 'anchor' | 'title' | 'live'): void {
@@ -298,7 +302,10 @@ export class AutoSendService {
           task.reactionSending = true; task.state.reaction = '正在回复'; this.publish(task)
           const result = await this.deps.send(task.request.roomId, text, check, task.request.customMaxLength)
           task.state.reaction = result.warning ? `回复已提交：${result.warning}` : '已回复一次'
-        } catch (error) { task.state.reaction = error instanceof Cancelled ? '回复已取消' : `回复失败，未重试：${error instanceof Error ? error.message : String(error)}` }
+        } catch (error) {
+          task.state.reaction = error instanceof Cancelled ? '回复已取消' : error instanceof UnconfirmedSendError ? '回复可能已送达，未重试'
+            : `回复失败，未重试：${error instanceof Error ? error.message : String(error)}`
+        }
         finally { task.reactionSending = false; if (this.tasks.get(task.request.roomId) === task) this.publish(task) }
       }
       task.reactionTimer = (this.deps.setTimer ?? setTimeout)(() => void run(), 0)

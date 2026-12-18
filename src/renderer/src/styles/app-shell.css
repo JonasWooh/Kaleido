@@ -53,7 +53,7 @@
 .wall-trigger svg { flex: none; }
 .account-hint { color: var(--text-3); font-size: 12px; }
 /* Logging in or out swaps these in place. */
-.account-chip, .account-hint, .account-hint + .primary { animation: fade-in var(--dur) var(--ease-out); }
+.account-chip, .account-hint, .account-hint ~ button { animation: fade-in var(--dur) var(--ease-out); }
 .account-chip {
   display: flex;
   align-items: center;
@@ -68,6 +68,20 @@
 /* A face that did not load is a letter on a plain disc, here and on every other list: the accent is for what is chosen. */
 .avatar-fallback { display: grid; place-items: center; background: var(--control-hover); color: var(--text-2); font-weight: 600; }
 .account-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 13px; }
+/* Logging out with something running asks in place of the name (App.tsx); the full question is its title. The bar has
+   no room for it beside the other controls (with an 独轮车 and a reservation running their chips are shown too, and a
+   1300 px window at 125 % ran 160 px past its edge): they give way until it is answered. */
+.account.is-confirming > :not(.account-chip) { display: none; }
+/* 单画面 entering the wall asks about the playback mode in place of the 监控室 button, in the same way. */
+.account.is-asking > :not(.wall-confirm) { display: none; }
+.wall-confirm { display: flex; align-items: center; gap: 8px; }
+.account-confirm { max-width: 360px; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); font-size: 12px; animation: fade-in var(--dur) var(--ease-out); }
+@media (max-width: 980px) { .account-confirm { max-width: 200px; } }
+/* A stored login not confirmed yet keeps 重试 to its icon in the narrowest windows, beside the QR icon. */
+@media (max-width: 760px) {
+  .account-retry { width: var(--bar-control); padding: 0; }
+  .account-retry > span { display: none; }
+}
 
 /* App-wide notices; live-start notices can use any corner (toasts.tsx). */
 .toast-stack { position: fixed; right: 16px; bottom: 16px; z-index: 30; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: min(380px, calc(100vw - 32px)); pointer-events: none; }
@@ -91,10 +105,10 @@
 }
 .toast > svg { flex-shrink: 0; margin-top: 2px; }
 .toast > span { flex: 1; min-width: 0; padding-top: 1px; }
-.toast .icon-btn { width: 24px; height: 24px; min-height: 24px; }
+.toast .icon-btn { width: 26px; height: 26px; min-height: 26px; }
 .toast-error { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
-.toast-error > svg { color: var(--danger); }
-.toast-ok > svg { color: var(--ok); }
+.toast-error > svg { color: var(--danger-text); }
+.toast-ok > svg { color: var(--ok-text); }
 .toast-info > svg { color: var(--text-2); }
 .toast .toast-action { display: block; min-height: 24px; padding: 2px 0; margin-top: 4px; border: 0; background: transparent; color: var(--accent); font-size: 11px; }
 .toast.is-leaving { animation: toast-out 160ms var(--ease-out) forwards; }

@@ -10,6 +10,7 @@ import { MAX_CUSTOM_DANMAKU_LENGTH } from '@shared/danmaku'
 import type { EmoticonCatalog, RoomSendConfig } from '@shared/types'
 import { Modal, type ModalHandle } from './Modal'
 import { markSent } from './sendCooldown'
+import { rememberDanmakuLength, rememberedDanmakuLength, validDanmakuLength } from './danmakuLength'
 import { errorMessage } from './toasts'
 
 const phaseLabel = { running: '运行中', paused: '已暂停', stopped: '已停止', completed: '已完成' }
@@ -66,21 +67,9 @@ export function AutoSendControl({ roomId, uid, extra, onStateChange }: { roomId:
   </>
 }
 
-/**
- * How long one danmaku may be is the user's to say. The number the API reports for an account was 80 in every room
- * checked on 2026-12-02 for an account whose real limit is far lower, and the real one depends on the account's level,
- * so nothing here is detected. The basic limit every account has is the starting value; the last one typed is kept
- * for the next room.
- */
-const BASIC_DANMAKU_LENGTH = 20
-const LENGTH_KEY = 'autoSendLength.v1'
-const validLength = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= MAX_CUSTOM_DANMAKU_LENGTH
-function rememberedLength(): number {
-  try { const saved = Number(localStorage.getItem(LENGTH_KEY)); return validLength(saved) ? saved : BASIC_DANMAKU_LENGTH } catch { return BASIC_DANMAKU_LENGTH }
-}
-
+// The per-danmaku length is the user's own (see danmakuLength.ts); the last one typed is kept for the next room.
 function readDraft(roomId: number): AutoSendRequest {
-  const initial: AutoSendRequest = { roomId, mode: 'repeat', text: '', intervalMode: 'fixed', minSeconds: 5, maxSeconds: 10, repeatCount: 0, customMaxLength: rememberedLength() }
+  const initial: AutoSendRequest = { roomId, mode: 'repeat', text: '', intervalMode: 'fixed', minSeconds: 5, maxSeconds: 10, repeatCount: 0, customMaxLength: rememberedDanmakuLength() }
   try {
     const saved = JSON.parse(localStorage.getItem(`autoSendDraft.v1:${roomId}`) || 'null')
     if (saved && typeof saved.text === 'string') return { ...initial, text: saved.text,
@@ -91,7 +80,7 @@ function readDraft(roomId: number): AutoSendRequest {
       skipBlocked: saved.skipBlocked === true,
       repeatCount: typeof saved.repeatCount === 'number' ? saved.repeatCount : initial.repeatCount,
       // A draft from before 2026-12-02 could say "automatic" by leaving this out.
-      customMaxLength: validLength(saved.customMaxLength) ? saved.customMaxLength : initial.customMaxLength }
+      customMaxLength: validDanmakuLength(saved.customMaxLength) ? saved.customMaxLength : initial.customMaxLength }
   } catch { /* An optional local draft never starts a task on its own. */ }
   return initial
 }
@@ -214,7 +203,7 @@ function AutoSendDialog({ roomId, state, onState, onClose }: {
                 onChange={e => {
                   const value = e.target.value === '' ? Number.NaN : Number(e.target.value)
                   update({ customMaxLength: value })
-                  if (validLength(value)) try { localStorage.setItem(LENGTH_KEY, String(value)) } catch { /* optional */ }
+                  rememberDanmakuLength(value)
                 }}/><span>字</span></label>
             </div>
             <p className="hint">按账号实际字数上限填写，超限会被 B 站拒绝并暂停任务。</p>

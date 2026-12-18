@@ -1,7 +1,8 @@
 {
   "name": "kaleido",
-  "version": "1.2.7",
+  "version": "1.3.3",
   "private": true,
+  "license": "GPL-3.0-only",
   "description": "Kaleido — Bilibili live chat, playback and interaction desktop app",
   "main": "./out/main/boot.js",
   "scripts": {
@@ -10,13 +11,13 @@
     "package": "bun run package:win",
     "package:mac": "bun run build && bun scripts/package-mac.cjs",
     "package:code:mac": "bun run build && bun scripts/package-mac.cjs --code",
-    "package:win": "bun run build && electron-builder --win --x64 && bun scripts/release-code.mjs",
+    "package:win": "bun run build && electron-builder --win --x64 && bun scripts/release-code.mjs --whole",
     "package:code": "bun run build && electron-builder --win --x64 --dir && bun scripts/release-code.mjs",
     "update:key": "bun scripts/update-key.mjs",
     "package:portable": "bun run build && electron-builder --win portable --x64",
     "package:internal": "bun scripts/package-internal.mjs",
     "preview": "electron-vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.tools.json",
     "test": "node tests/run-tests.cjs quick",
     "test:all": "node tests/run-tests.cjs all",
     "test:integration": "node tests/run-tests.cjs integration",
@@ -36,8 +37,10 @@
     },
     "files": [
       "out/**/*",
+      "!out/**/*.map",
       "third-party/risk-lexicons/**/*",
       "third-party/video-enhancement/**/*",
+      "LICENSE",
       "package.json"
     ],
     "electronDist": "node_modules/electron/dist",

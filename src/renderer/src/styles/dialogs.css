@@ -59,7 +59,7 @@
 /* The payment lock's risk confirmation (paymentLock.tsx): read line by line, so left-aligned and roomy. */
 .modal.payment-unlock { width: 460px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow-y: auto; text-align: left; }
 .payment-unlock h2 { display: flex; align-items: center; gap: 10px; }
-.payment-unlock-icon { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.payment-unlock-icon { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--warn-text); background: color-mix(in srgb, var(--warn) 16%, transparent); }
 .payment-unlock p { margin: 0 0 8px; line-height: 1.6; }
 .payment-unlock-points { display: grid; gap: 6px; margin: 0 0 14px; padding-left: 1.3em; color: var(--text-2); line-height: 1.6; }
 .payment-unlock-agree { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface-2); font-weight: 600; line-height: 1.5; cursor: pointer; }
@@ -82,7 +82,7 @@
 .qr-expired { opacity: 0.12; filter: blur(1px); }
 .qr-placeholder { width: 100%; height: 100%; border-radius: var(--radius-sm); background: linear-gradient(90deg, #eee 25%, #f6f6f6 37%, #eee 63%); background-size: 400% 100%; animation: shimmer 1.4s ease infinite; }
 .qr-state { margin: 14px 0 4px; font-weight: 600; }
-.qr-state.error { color: var(--danger); }
+.qr-state.error { color: var(--danger-text); }
 
 /* Floating, non-modal windows: the page behind stays usable; the title bar drags them. */
 .floating-panel {

@@ -1,4 +1,4 @@
-import { DEFAULT_QN, NO_EXTRA_DECODERS, type StreamCodec, type StreamInfo, type StreamQuality, type VideoDecoders } from '../../shared/player'
+import { DEFAULT_QN, NO_EXTRA_DECODERS, type StreamCodec, type StreamInfo, type StreamQuality, type StreamStopReason, type VideoDecoders } from '../../shared/player'
 import type { LiveStatus } from '@shared/types'
 import { biliData } from './http'
 
@@ -14,13 +14,68 @@ interface PlayCodec {
 interface PlayInfoData {
   room_id?: number
   live_status?: number
+  is_locked?: boolean
+  is_hidden?: boolean
+  encrypted?: boolean
+  risk_with_delay?: number
+  /** When the broadcast began, in seconds. */
+  live_time?: number
   playurl_info?: {
+    expected_quality?: { qn?: number }
     playurl?: {
       stream?: { protocol_name?: string; format?: { format_name?: string; codec?: PlayCodec[] }[] }[]
       /** `media_base_desc.detail_desc.desc` is the name with the picture's height, `1080P 原画`; not every quality has one. */
       g_qn_desc?: { qn?: number; desc?: string; media_base_desc?: { detail_desc?: { desc?: string } | null } | null }[]
-    }
+    } | null
   } | null
+}
+
+/** Only fixed labels and a checked quality may leave the response. Never retain the raw data or signed URLs. */
+export class EmptyLiveStreamError extends Error {
+  readonly missing: 'playurl_info' | 'playurl' | 'stream' | 'empty-array'
+  readonly expectedQn?: number
+
+  constructor(info: PlayInfoData['playurl_info']) {
+    super('暂未收到直播流')
+    this.missing = !info ? 'playurl_info' : !info.playurl ? 'playurl' : !info.playurl.stream ? 'stream' : 'empty-array'
+    const qn = info?.expected_quality?.qn
+    if (qn !== undefined && Number.isSafeInteger(qn) && qn > 0 && qn <= 100_000) this.expectedQn = qn
+  }
+}
+
+/**
+ * The room has nothing this app can play, and asking again soon will not change that: no broadcast, a stream this
+ * computer cannot decode, or a room closed to viewers. The player says so and stops retrying (`StreamStop`). Told apart
+ * by its type and `reason`, never by its wording.
+ */
+export class StreamUnplayableError extends Error {
+  constructor(readonly reason: StreamStopReason, message: string) { super(message) }
+}
+
+/**
+ * The site answered the stream read with `live_status: 0`: the room has no broadcast. Told apart from other failures by
+ * its type, so a recording can take it as the room's own answer instead of asking the shared status read again.
+ */
+export class StreamOfflineError extends StreamUnplayableError {
+  readonly liveStatus = 0 as const
+  constructor() { super('offline', '主播未开播') }
+}
+
+/**
+ * The room is live, but none of the streams it offers is one this app can take: a format not known here or codecs this
+ * computer cannot decode. The player stops on it (`unsupported`); a recording gives up after a minute of such answers
+ * instead of asking again every 15 seconds for as long as the broadcast lasts (2026-12-17).
+ */
+export class UnsupportedStreamError extends StreamUnplayableError {
+  constructor(message: string) { super('unsupported', message) }
+}
+
+/**
+ * The room is live and its streams are ones this app can take, but none has an address it may use. The player retries
+ * it like any failure; a recording counts it with `UnsupportedStreamError` (2026-12-17).
+ */
+export class NoStreamAddressError extends Error {
+  constructor() { super('没有可用的直播流地址') }
 }
 
 /** Stream info plus the CDN addresses to try in order. */
@@ -32,6 +87,8 @@ interface StreamVariant {
 }
 export interface StreamSource extends StreamInfo {
   urls: string[]
+  /** When this broadcast began, as the site says it (seconds): what tells one broadcast of a room from its next. */
+  liveTime?: number
   /** The stream of each codec at this quality, the chosen one included. */
   alternatives?: StreamVariant[]
   /**
@@ -82,7 +139,18 @@ const CODEC_NAMES: Record<string, string> = { avc: 'H.264', hevc: 'H.265', av1: 
 export function parsePlayInfo(roomId: number, data: PlayInfoData, decoders: VideoDecoders = NO_EXTRA_DECODERS, wanted = DEFAULT_QN): StreamSource {
   const liveStatus = (data.live_status === 1 || data.live_status === 2 ? data.live_status : 0) as LiveStatus
   const playurl = data.playurl_info?.playurl
-  if (!playurl?.stream?.length) throw new Error(liveStatus === 0 ? '主播未开播' : '没有取到直播流，请稍后重试')
+  if (!playurl?.stream?.length) {
+    // A room can be live before the server lists its streams. Never accelerate a restricted or refused request.
+    if (liveStatus === 1 && !data.is_locked && !data.is_hidden && !data.encrypted && !data.risk_with_delay &&
+      (playurl?.stream == null || Array.isArray(playurl.stream))) throw new EmptyLiveStreamError(data.playurl_info)
+    // Only a stated 0 is an answer: a reply without the field says nothing about the broadcast.
+    if (data.live_status === 0) throw new StreamOfflineError()
+    if (liveStatus === 0) throw new StreamUnplayableError('offline', '主播未开播')
+    // A room with a password or closed by the site gives no stream however often it is asked.
+    if (liveStatus === 1 && data.encrypted) throw new StreamUnplayableError('restricted', '直播间已加密')
+    if (liveStatus === 1 && data.is_locked) throw new StreamUnplayableError('restricted', '直播间已锁定')
+    throw new Error('没有取到直播流，请稍后重试')
+  }
   const offered: { kind: Kind; order: number; codec: PlayCodec; urls: string[] }[] = []
   const unknown: string[] = []
   for (const stream of playurl.stream) for (const format of stream.format ?? []) for (const codec of format.codec ?? []) {
@@ -93,11 +161,11 @@ export function parsePlayInfo(roomId: number, data: PlayInfoData, decoders: Vide
   const playable = offered.filter(o => o.kind.codec === 'avc' || decoders[o.kind.codec])
   if (!playable.length) {
     const needs = [...new Set(offered.map(o => CODEC_NAMES[o.kind.codec]))].join(' / ')
-    throw new Error(needs ? `直播间仅提供 ${needs} 画面，当前显卡不支持解码`
+    throw new UnsupportedStreamError(needs ? `直播间仅提供 ${needs} 画面，当前显卡不支持解码`
       : `暂不支持该直播间的流格式（${[...new Set(unknown)].join('、') || '未知格式'}）`)
   }
   const reachable = playable.filter(o => o.urls.length)
-  if (!reachable.length) throw new Error('没有可用的直播流地址')
+  if (!reachable.length) throw new NoStreamAddressError()
   const qnOf = (o: { codec: PlayCodec }) => Number.isSafeInteger(o.codec.current_qn) ? o.codec.current_qn! : 0
   const band = (qn: number) => qn === wanted ? 0 : qn < wanted ? 1 : 2
   reachable.sort((a, b) => {
@@ -120,6 +188,7 @@ export function parsePlayInfo(roomId: number, data: PlayInfoData, decoders: Vide
   }
   const chosen = choices.get(best.kind.codec)!
   return { roomId: data.room_id ?? roomId, liveStatus, qn, qualities, ...chosen, alternatives: [...choices.values()],
+    ...(typeof data.live_time === 'number' && data.live_time > 0 ? { liveTime: data.live_time } : {}),
     ...(chosen.format !== 'hls' && segmented.length ? { segmented } : {}) }
 }
 

@@ -6,7 +6,7 @@ const { LIVE_RENDER_LIMIT, WALL_ONLY_MESSAGE_LIMIT } = require('./support/limits
 /**
  * The wall's own list (App's wallHidden plus useRooms' wall-only rooms). Runs inside the player scenario in the
  * columns, rooms 201–206 open, transitions off. Checked: taking a room off the wall keeps its column and stops its
- * wall-only decoder; a room added in the wall gets no column and is joined as wall-only; the wall keeps its changes
+ * wall-only decoder; Alt+W with the layout menu open closes it on the way in; a room added in the wall gets no column and is joined as wall-only; the wall keeps its changes
  * across leaving and coming back; 按房间栏重置 restores the columns' rooms and closes wall-only ones; 加入房间栏 gives a
  * wall-only room a column. Leaves rooms 201–206 open as columns, 206 last.
  */
@@ -37,8 +37,13 @@ module.exports = async ({ win, views, ui, joinFlags, wallOnlyCalls, leaveCalls }
     // 206 is closed first, so the wall can open it on its own.
     await ui.click('.room-slot[data-room-id="206"] [aria-label="关闭直播间"]')
     await ui.wait('!document.querySelector(\'.room-slot[data-room-id="206"]\')')
+    // Entered with a pop-up open: it closes on the way. Closing is a state change, so clearing the pop-ups must not
+    // wait for each to leave the list (that loop froze the window).
+    await ui.click('.layout-chip')
+    await ui.wait('document.querySelector(".layout-popover")')
     await altW()
     await inWall([201, 202, 203, 204, 205], 'the wall starts from the columns')
+    await ui.wait('!document.querySelector(".layout-chip[aria-expanded=true]")')
 
     // Off the wall with its button: the column stays.
     await ui.click('.wall-tile[data-room-id="205"] [aria-label="从监控室移除"]')

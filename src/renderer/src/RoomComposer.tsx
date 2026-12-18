@@ -7,6 +7,8 @@ export interface ComposerInputState {
   hasDraft: boolean
   sending: boolean
   feedback?: { tone: 'error' | 'warn' | 'ok' | 'pending'; text: string }
+  /** The send config came back saying no (logged out, not allowed here), or could not be read: nothing can be typed. */
+  blocked?: boolean
 }
 export interface ComposerControls {
   collapsed: boolean

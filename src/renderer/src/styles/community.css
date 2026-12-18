@@ -43,9 +43,10 @@
 .community-search input::placeholder { color: var(--text-3); }
 .community-caption { font-size: 11px; line-height: 1.7; color: var(--text-3); margin: 12px 0; }
 .following-list { display: flex; flex-direction: column; gap: 10px; }
-.following-card { --directory-status: var(--room-offline); width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px; border: 1px solid transparent; border-radius: var(--radius-lg); background: var(--surface-2); }
-.following-card[data-live-status='1'] { --directory-status: var(--room-live); }
-.following-card[data-live-status='2'] { --directory-status: var(--room-round); }
+.following-card { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px; border: 1px solid transparent; border-radius: var(--radius-lg); background: var(--surface-2); }
+:is(.following-card, .favorite-removal) { --directory-status: var(--room-offline); }
+:is(.following-card, .favorite-removal)[data-live-status='1'] { --directory-status: var(--room-live); }
+:is(.following-card, .favorite-removal)[data-live-status='2'] { --directory-status: var(--room-round); }
 .following-card:hover:not(:disabled) { box-shadow: var(--shadow-sm); transform: translateY(-2px); background: var(--surface-3); }
 .following-card:disabled { opacity: 0.72; cursor: default; }
 .following-avatar { flex-shrink: 0; position: relative; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--control-hover); color: var(--text-2); font-size: 18px; font-weight: 600; }
@@ -65,7 +66,7 @@
 /* An opened room: the card is a toggle, and says so only once the pointer is on it. */
 .following-enter.is-toggle { grid-template-areas: 'only'; }
 .following-enter.is-toggle > span { grid-area: only; display: grid; justify-items: center; gap: 4px; transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
-.following-enter.is-toggle .when-hover { color: var(--danger); opacity: 0; transform: scale(0.85); }
+.following-enter.is-toggle .when-hover { color: var(--danger-text); opacity: 0; transform: scale(0.85); }
 .following-enter.is-preview .when-hover { color: var(--accent); }
 .following-card.is-opened:hover .when-idle, .following-card.is-opened:focus-visible .when-idle { opacity: 0; transform: scale(0.85); }
 .following-card.is-opened:hover .when-hover, .following-card.is-opened:focus-visible .when-hover { opacity: 1; transform: none; }
@@ -86,7 +87,7 @@
 .community-empty p { max-width: 270px; margin: 0; color: var(--text-3); font-size: 11px; line-height: 1.8; }
 .community-login { display: flex; gap: 8px; margin: 0 auto; }
 .community-loading { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 130px; color: var(--text-3); font-size: 12px; }
-.community-error { padding: 12px; margin-top: 12px; border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent); background: var(--danger-soft); border-radius: var(--radius); color: var(--danger); font-size: 12px; overflow-wrap: anywhere; }
+.community-error { padding: 12px; margin-top: 12px; border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent); background: var(--danger-soft); border-radius: var(--radius); color: var(--danger-text); font-size: 12px; overflow-wrap: anywhere; }
 .community-error p { margin: 0 0 8px; }
 .community-error button { min-height: 26px; padding: 4px 10px; font-size: 11px; }
 .community-feedback { display: flex; align-items: center; gap: 6px; padding: 10px 12px; margin-top: 14px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent); font-size: 12px; animation: fade-up var(--dur) var(--ease-out); }
@@ -364,7 +365,7 @@ button.rank-name:hover { color: var(--accent); }
 .discovery-hint p { max-width: 280px; margin: 6px 0 0; color: var(--text-3); font-size: 11px; line-height: 1.8; }
 .discovery-error { display: flex; align-items: center; gap: 10px; margin-top: 0; }
 .discovery-error > span { flex: 1; min-width: 0; }
-.discovery-error > button { flex: none; gap: 4px; border-color: color-mix(in srgb, var(--danger) 30%, transparent); background: transparent; color: var(--danger); }
+.discovery-error > button { flex: none; gap: 4px; border-color: color-mix(in srgb, var(--danger) 30%, transparent); background: transparent; color: var(--danger-text); }
 .discovery-notice { margin-top: 0; }
 .discovery-pagination { justify-content: center; gap: 4px; margin-top: 2px; }
 .discovery-pagination > button { gap: 2px; min-height: 28px; padding: 4px 10px; border-color: transparent; background: transparent; color: var(--text-2); font-size: 12px; }

@@ -32,6 +32,48 @@
 .live-player-bar .icon-btn:hover:not(:disabled) { background: rgb(255 255 255 / 16%); }
 .live-player-bar .icon-btn:disabled { color: rgb(255 255 255 / 35%); }
 .live-player-bar .icon-btn[aria-pressed='true'] { background: color-mix(in srgb, var(--brand) 35%, transparent); color: #fff; }
+/* 回看: what can be looked back into, in the bar's own fade above its controls (PlayerSeek.tsx). The row is the place
+   to press; the line in it is 4 px, 6 under the pointer. Saved picture is drawn as stretches with breaks between them,
+   once dim and once white: the white ones are cut off at the thumb. White on the scrim like the rest of the bar. */
+.live-player-bar.has-seek { padding-top: 20px; }
+.live-player-seek { position: absolute; top: 0; right: 8px; left: 8px; height: 20px; cursor: pointer; touch-action: none; outline: none; }
+.live-player-seek-track { position: absolute; inset: 0; }
+.live-player-seek-track > i:not([class]), .live-player-seek-track > i.is-mark, .live-player-seek-played > i { position: absolute; top: 50%; height: 4px; translate: 0 -50%; border-radius: 999px; background: rgb(255 255 255 / 30%);
+  transition: height 120ms var(--ease-out); }
+.live-player-seek:hover .live-player-seek-track > i:not([class]), .live-player-seek:hover .live-player-seek-track > i.is-mark, .live-player-seek:hover .live-player-seek-played > i,
+.live-player-seek.is-dragging .live-player-seek-track > i:not([class]), .live-player-seek.is-dragging .live-player-seek-track > i.is-mark, .live-player-seek.is-dragging .live-player-seek-played > i { height: 6px; }
+.live-player-seek-played { position: absolute; inset: 0; }
+.live-player-seek-played > i { background: #fff; }
+.live-player-seek-track > b { position: absolute; top: 2px; width: 1px; height: 4px; background: rgb(255 255 255 / 50%); opacity: 0; transition: opacity 120ms var(--ease-out); }
+.live-player-seek-track > b.is-major { top: 0; height: 6px; }
+.live-player-seek:hover .live-player-seek-track > b, .live-player-seek.is-dragging .live-player-seek-track > b { opacity: 1; }
+.live-player-seek-thumb, .live-player-seek-ghost { position: absolute; top: 50%; left: 0; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #fff; pointer-events: none; }
+.live-player-seek-thumb { box-shadow: 0 1px 4px rgb(0 0 0 / 40%); }
+.live-player-seek-ghost { background: rgb(255 255 255 / 50%); }
+.live-player-seek:focus-visible .live-player-seek-thumb { outline: 2px solid #fff; outline-offset: 2px; }
+/* On its way to a place: a ring round the thumb, once the wait is long enough to be one. */
+.live-player-seek-thumb.is-jumping::after { content: ''; position: absolute; inset: -4px; border: 2px solid rgb(255 255 255 / 85%); border-top-color: transparent; border-radius: 50%; opacity: 0;
+  animation: fade-in 120ms 150ms forwards, player-seek-turn 1s 150ms linear infinite; }
+@keyframes player-seek-turn { to { rotate: 360deg; } }
+.live-player-seek-tip { position: absolute; bottom: 100%; left: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 8px; border-radius: var(--radius-sm); background: rgb(24 24 28 / 94%); color: #fff;
+  font: 600 12px var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.live-player-seek-tip[hidden], .live-player-seek-tip canvas[hidden] { display: none; }
+.live-player-seek-tip p { display: flex; gap: 8px; margin: 0; line-height: 16px; }
+/* The small picture of the place pointed at: flush with the tip's top and sides but for a hair of its colour. */
+.live-player-seek-tip canvas { display: block; margin: 0 -4px; border-radius: var(--radius-xs); background: #000; }
+.live-player-seek-tip span:empty { display: none; }
+.live-player-seek-tip span + span { font-weight: 400; opacity: 0.7; }
+.live-player-tag.shift-tag { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+/* The way back to the live picture: drawn as the bar's other boxed controls (对比, the lists). Too narrow for its words, the icon alone. */
+.live-player-bar .shift-live { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 8px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
+.live-player-bar .shift-live:hover { border-color: rgb(255 255 255 / 55%); background: rgb(0 0 0 / 60%); }
+@container (max-width: 380px) { .live-player-bar .shift-live span { display: none; } .live-player-bar .shift-live { padding: 2px 6px; } }
+/* 后退 10 秒: the arrow and the seconds read as one sign; in a narrow bar the arrow alone. */
+.live-player-bar .shift-back { display: inline-flex; align-items: center; justify-content: center; gap: 2px; width: auto; padding: 0 6px; font: 600 12px var(--font-num); font-variant-numeric: tabular-nums; }
+@container (max-width: 380px) { .live-player-bar .shift-back { width: 28px; padding: 0; } .live-player-bar .shift-back span { display: none; } }
+/* A place being gone to is there in well under a second: the words come only when it is not. */
+.live-player-overlay.is-late { animation: fade-in 160ms 1s var(--ease-out) backwards; }
+@media (prefers-reduced-motion: reduce) { .live-player-seek-thumb.is-jumping::after { animation: fade-in 1ms 150ms forwards; } }
 .live-player-volume { width: 64px; min-width: 40px; }
 .live-player-spacer { flex: 1; }
 .live-player-buffer { padding: 0 4px; color: rgb(255 255 255 / 75%); font: 11px var(--font-num); font-variant-numeric: tabular-nums; }
@@ -71,6 +113,9 @@
 .room-slot.is-focused .room-identity, .room-slot.is-focused .room-column .revenue-actions { display: none; }
 .focus-toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
 .focus-stage { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; background: var(--surface-1); animation: fade-in var(--dur) var(--ease-out); }
+/* The stage failed to draw (ErrorBoundary.tsx): one line and the way back, where the picture was. */
+.focus-stage-error { align-items: center; justify-content: center; gap: 12px; color: var(--text-2); font-size: 14px; }
+.focus-stage-error p { margin: 0; }
 .focus-bar { display: flex; flex: none; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
 .focus-avatar { display: grid; flex: none; place-items: center; width: 38px; height: 38px; overflow: hidden; border-radius: 50%; background: var(--surface-3);
   object-fit: cover; font-weight: 600; }
@@ -235,6 +280,8 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
    of taking a line of their own. */
 .focus-chat-preview .ev-danmaku .message-end { display: none; }
 .focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-end { position: absolute; right: 6px; bottom: 4px; display: inline-flex; float: none; margin: 0; padding: 0 6px; border-radius: var(--radius-sm); background: var(--surface-3); }
+.focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-end { gap: 8px; }
+.focus-chat-preview .ev-danmaku .message-actions { position: static; margin: 0; background: none; transform: none; }
 .focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-actions { opacity: 1; pointer-events: auto; }
 .focus-preview-latest { position: absolute; bottom: 10px; left: 50%; display: flex; align-items: center; gap: 4px; transform: translateX(-50%); background: var(--surface-3); box-shadow: var(--shadow-lg); font-size: 12px; }
 .focus-preview-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; margin: 0 8px 8px; padding: 24px; border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--text-3); text-align: center; }
@@ -294,6 +341,7 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .playback-modes button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 10px; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; text-align: left; color: var(--text-2); transition: background 160ms, color 160ms, border-color 160ms; }
 .playback-modes button > span { display: grid; flex: 1; gap: 2px; font-size: 12px; }
 .playback-modes button[aria-checked='true'] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 28%, transparent); background: var(--accent-soft); }
+.playback-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 2px; color: var(--text-2); font-size: 11px; }
 .playback-limit { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 8px 2px; color: var(--text-2); font-size: 11px; }
 .playback-limit select { width: 90px; height: 30px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text); font-size: 11px; }
 .playback-custom-limit { display: flex; align-items: center; gap: 8px; padding: 8px 8px 2px; }
@@ -350,7 +398,8 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .player-transfer-error { position: absolute; z-index: 3; left: 8px; right: 8px; bottom: 40px; margin: 0;
   padding: 4px 8px; border-radius: var(--radius-xs); background: #682535; color: #fff; font-size: 12px; }
 .player-placeholder { flex-wrap: wrap; }
-.player-placeholder .error { flex-basis: 100%; text-align: center; }
+/* The player surface stays black in every theme, so its error keeps one light red (as .wall-send). */
+.player-placeholder .error { flex-basis: 100%; color: #ff8f99; text-align: center; }
 
 /* Real-time picture danmaku stays beneath controls and occupies only the fitted video. */
 .picture-danmaku { position: absolute; overflow: hidden; pointer-events: none; color: #fff; contain: layout paint; }
@@ -373,6 +422,7 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .player-more-panel .menu-switch input[type='checkbox']::after { width: 12px; height: 12px; }
 .player-more-panel .menu-switch input[type='checkbox']:checked::after { transform: translateX(12px); }
 .picture-danmaku-options { display: grid; gap: 4px; margin: 2px 4px 6px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-1); animation: fade-up 140ms var(--ease-out); }
+.picture-danmaku-note { margin: 0; color: var(--text-3); font-size: 12px; }
 .picture-danmaku-options > label, .picture-danmaku-density { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) 3.1em; align-items: center; gap: 8px; min-height: 26px; color: var(--text-2); }
 /* Drawn here: the native track picks its own grey against the accent color and comes out near-black on a light theme. */
 .picture-danmaku-options input[type='range'] { appearance: none; width: 100%; min-width: 0; height: 18px; margin: 0; background: transparent; cursor: grab; }
@@ -414,6 +464,7 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .player-diagnostics-content li { display: flex; align-items: center; gap: 8px; }
 .player-diagnostics-content li::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--border-strong); }
 .player-diagnostics-content li:first-child::before { background: var(--accent); }
+.player-diagnostics-content li[data-kind='empty-live']::before { background: var(--warn); }
 .player-diagnostics-content li[data-kind='failed']::before, .player-diagnostics-content li[data-kind='unavailable']::before, .player-diagnostics-content li[data-kind='media-error']::before { background: var(--danger); }
 .player-diagnostics-content time { color: var(--text-3); font: 11px var(--font-num); font-variant-numeric: tabular-nums; }
 .player-diagnostics-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
@@ -421,16 +472,16 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 .player-diagnostics-actions label { flex: 1 1 auto; display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--text-3); font-size: 12px; }
 .live-player-bar .player-more-panel select { min-height: 28px; padding: 4px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font-size: 11px; }
 .player-diagnostics-content > p { display: flex; align-items: center; gap: 4px; color: var(--accent); font-size: 12px; }
-.player-diagnostics-content > p[data-tone='error'] { color: var(--danger); }
+.player-diagnostics-content > p[data-tone='error'] { color: var(--danger-text); }
 .player-more-panel .player-diagnostics-copy { justify-content: center; gap: 4px; min-height: 28px; padding: 4px 8px; background: var(--surface-2); color: var(--text-2); font-size: 11px; }
 .player-more-panel .player-diagnostics-copy:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
 
 /* 录像: the room header's chip, and its section in 设置 → 直播画面. */
 .room-meta .video-record-toggle { margin-left: 0; padding-inline: 6px; gap: 4px; }
 .room-meta .video-record-toggle:not([aria-pressed='true']) { color: var(--text-3); }
-.video-record-toggle[aria-pressed='true'] { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: var(--danger-soft); }
+.video-record-toggle[aria-pressed='true'] { color: var(--danger-text); border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: var(--danger-soft); }
 button.video-record-toggle[aria-pressed='true']:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); }
-.room-meta .video-record-toggle.is-error { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+.room-meta .video-record-toggle.is-error { color: var(--danger-text); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
 .video-record-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--danger); }
 .video-record-toggle.is-recording .video-record-dot { animation: video-record-pulse 1.6s ease-in-out infinite; }
 .app-idle .video-record-toggle.is-recording .video-record-dot { animation-play-state: paused; }
@@ -458,7 +509,7 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 /* The head: a badge in the colour of what is going on (as in the 抽奖 details), what it is, and what that means. */
 .record-panel-head { --phase: var(--text-2); display: flex; align-items: center; gap: 10px; min-width: 0; }
 .record-panel-head.is-waiting { --phase: var(--warn); }
-.record-panel-head:is(.is-recording, .is-connecting, .is-reconnecting) { --phase: var(--danger); }
+.record-panel-head:is(.is-recording, .is-connecting, .is-reconnecting) { --phase: var(--danger-text); }
 .record-panel-head > div { flex: 1; display: grid; gap: 1px; min-width: 0; }
 .record-panel-head strong { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .record-panel-badge { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--phase) 15%, transparent); color: var(--phase); }
@@ -481,7 +532,7 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 .record-panel-dot { flex: none; width: 7px; height: 7px; margin: 4px 4px 0; border-radius: 50%; background: var(--fact); box-shadow: 0 0 0 3px color-mix(in srgb, var(--fact) 22%, transparent); }
 .record-panel-facts li.is-ok { --fact: var(--ok); color: var(--text); }
 .record-panel-facts li.is-early { --fact: var(--room-offline); }
-.record-panel-facts li.is-warn { --fact: var(--danger); color: var(--danger); }
+.record-panel-facts li.is-warn { --fact: var(--danger); color: var(--danger-text); }
 .record-panel-facts li.is-warn b { color: inherit; }
 .record-panel-facts li.is-warn small { color: var(--text-2); }
 .record-panel-facts li.is-reading { color: var(--text-3); }
@@ -492,10 +543,10 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 /* A line that needs a look: the last recording's end, a failure, a stream without picture, a recording that started by itself. */
 .record-panel .record-panel-note, .record-panel-error, .record-panel-last { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 6px 8px; margin: 0; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--border); color: var(--text-2); font-size: 12px; line-height: 1.5; }
 .record-panel-note > svg, .record-panel-error > svg, .record-panel-last > svg { margin-top: 2px; }
-.record-panel-error { background: var(--danger-soft); box-shadow: none; color: var(--danger); }
+.record-panel-error { background: var(--danger-soft); box-shadow: none; color: var(--danger-text); }
 .record-panel .record-panel-note.is-warn { background: var(--warn-soft); box-shadow: none; color: var(--record-pending); }
 .record-panel-last { background: color-mix(in srgb, var(--ok) 9%, transparent); box-shadow: none; font-variant-numeric: tabular-nums; }
-.record-panel-last > svg { color: var(--ok); }
+.record-panel-last > svg { color: var(--ok-text); }
 .record-panel-last b { color: var(--text); font-weight: 600; }
 .record-panel-last small { display: block; color: var(--text-2); font-size: 11px; }
 .record-panel-last button { grid-column: 2; justify-self: start; gap: 4px; min-height: 24px; padding: 2px 8px; font-size: 11px; }
@@ -516,7 +567,7 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 .record-panel-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .record-panel-actions button { flex: none; gap: 4px; min-height: 30px; padding: 4px 12px; font-size: 12px; }
 .record-panel-actions button.primary { padding-inline: 14px; }
-.record-panel-actions button.is-danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.record-panel-actions button.is-danger { color: var(--danger-text); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
 .record-panel-actions button.is-danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); }
 /* The automatic list: the app's own switch (as in the 更多 menu), on a footer of its own, applied the moment it moves. */
 .record-panel-auto { display: grid; gap: 4px; padding: 12px 14px 12px; border-top: 1px solid var(--border); background: var(--surface-2); }
@@ -542,6 +593,6 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 .recorder-room > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .recorder-room strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recorder-room small { color: var(--text-3); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recorder-room.is-recording small { color: var(--danger); }
-.recorder-room.is-error small { color: var(--danger); white-space: normal; }
+.recorder-room.is-recording small { color: var(--danger-text); }
+.recorder-room.is-error small { color: var(--danger-text); white-space: normal; }
 .recorder-room > button:not(.icon-btn) { flex: none; gap: 4px; min-height: 28px; padding: 4px 10px; font-size: 11px; }

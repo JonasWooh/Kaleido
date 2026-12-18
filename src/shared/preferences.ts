@@ -60,8 +60,34 @@ const roomId = (value: unknown): value is number => integer(value, 1, Number.MAX
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && value.length <= max
 const own = (value: object, key: string): boolean => Object.hasOwn(value, key)
 const pick = <T extends object>(value: T, keys: readonly string[]): Partial<T> => Object.fromEntries(keys.filter(key => own(value, key)).map(key => [key, value[key as keyof T]])) as Partial<T>
+/**
+ * Which settings travel with settings transfer. Every key of AppSettings is listed, so a new one does not compile until
+ * this is decided (docs/settings-transfer.md lists what stays behind and why). This drives import (`settingsPatch`);
+ * export and the group types in renderer/preferencesTransfer.ts are written out by hand, and tests/preferences.test.ts
+ * fails when they carry a different set.
+ */
+export const SETTINGS_TRANSFER: { readonly [K in keyof AppSettings]-?: boolean } = {
+  saveDanmaku: true,
+  blockLotteryDanmaku: true,
+  saveIntervalSeconds: true,
+  liveMessageLimit: true,
+  liveReminders: true,
+  dynamicReminders: true,
+  playbackMode: true,
+  playbackLimit: true,
+  // Per room, and tied to the rooms on this computer.
+  recordRooms: false,
+  // Importing a shorter limit would delete older records, which cannot be undone.
+  historyKeepDays: false,
+  historyKeepRooms: false,
+  // Properties of this computer and its network.
+  backgroundFullSpeed: false,
+  checkUpdates: false,
+  updateSource: false,
+}
+const TRANSFERRED_SETTINGS = (Object.keys(SETTINGS_TRANSFER) as (keyof AppSettings)[]).filter(key => SETTINGS_TRANSFER[key])
 export function settingsPatch(value: unknown): Partial<AppSettings> {
-  const v = record(value), out = pick(v, ['saveDanmaku', 'blockLotteryDanmaku', 'saveIntervalSeconds', 'liveMessageLimit', 'liveReminders', 'dynamicReminders', 'playbackMode', 'playbackLimit'])
+  const v = record(value), out = pick(v, TRANSFERRED_SETTINGS)
   if (own(out, 'saveDanmaku')) check(typeof out.saveDanmaku === 'boolean', '本地记录')
   if (own(out, 'blockLotteryDanmaku')) check(typeof out.blockLotteryDanmaku === 'boolean', '屏蔽抽奖弹幕')
   if (own(out, 'saveIntervalSeconds')) check(integer(out.saveIntervalSeconds, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS), '保存间隔')

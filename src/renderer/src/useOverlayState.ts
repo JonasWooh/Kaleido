@@ -15,6 +15,32 @@ function start(): void {
   window.api.overlay.state().then((next) => { if (!pushed) { state = next; emit() } }).catch(() => {})
 }
 
+/** What the main window's buttons and picture slots show of the overlay. */
+export interface OverlaySummary { open: boolean; roomId?: number; locked: boolean; showVideo: boolean }
+
+export const overlaySummary = (value: OverlayState | undefined, previous?: OverlaySummary): OverlaySummary | undefined => {
+  if (!value) return undefined
+  const next = { open: value.open, roomId: value.roomId, locked: value.locked, showVideo: value.preferences.showVideo }
+  return previous && previous.open === next.open && previous.roomId === next.roomId && previous.locked === next.locked &&
+    previous.showVideo === next.showVideo ? previous : next
+}
+
+/**
+ * Only the summary: a column's button re-renders when the window opens, moves to another room, locks or takes the
+ * picture, not for every step of a drag in it (a full state each time) or a change of its look.
+ */
+export function useOverlaySummary(): OverlaySummary | undefined {
+  const [value, setValue] = useState(() => overlaySummary(state))
+  useEffect(() => {
+    start()
+    const listener = (next: OverlayState | undefined): void => setValue(previous => overlaySummary(next, previous))
+    listeners.add(listener)
+    listener(state)
+    return () => { listeners.delete(listener) }
+  }, [])
+  return value
+}
+
 export function useOverlayState(enabled = true): OverlayState | undefined {
   const [value, setValue] = useState(state)
   useEffect(() => {

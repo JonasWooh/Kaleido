@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import { clock, megabytes, savedQuality, type RecordOptions, type RecorderSnapshot, type RecordingState } from '@shared/recorder'
+import { clock, megabytes, savedQuality, type RecordOptions, type RecorderSnapshot, type ShiftTimeline } from '@shared/recorder'
+import { RecorderRoomViews, type RecorderRoomView } from './recorderRoom'
 import { errorMessage, toast } from './toasts'
 
 /**
@@ -53,21 +54,54 @@ function accept(next: RecorderSnapshot): void {
   for (const roomId of [...failed.keys()]) if (!next.recordings.some(item => item.roomId === roomId)) failed.delete(roomId)
   for (const roomId of [...awaited]) if (!next.recordings.some(item => item.roomId === roomId)) awaited.delete(roomId)
   snapshot = next
+  acceptTimelines(next.shifts ?? [])
+}
+
+// Compare once per push. Reading a timeline during a render or from the decoder is a map lookup.
+const shiftCache = new Map<number, { key: string; value: ShiftTimeline }>()
+function acceptTimelines(next: ShiftTimeline[]): void {
+  const present = new Set<number>()
+  for (const value of next) {
+    present.add(value.roomId)
+    const key = JSON.stringify(value)
+    if (shiftCache.get(value.roomId)?.key !== key) shiftCache.set(value.roomId, { key, value })
+  }
+  for (const id of shiftCache.keys()) if (!present.has(id)) shiftCache.delete(id)
   for (const listener of listeners) listener()
+}
+
+function listen<T>(onChange: (fn: (value: T) => void) => () => void, get: () => Promise<T>, receive: (value: T) => void): void {
+  let pushed = false
+  onChange(next => { pushed = true; receive(next) })
+  // A delayed initial read must not overwrite a change of broadcast that has already arrived.
+  void get().then(initial => { if (!pushed) receive(initial) }).catch(() => { /* Future pushes still apply. */ })
 }
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   if (!started) {
     started = true
-    window.api.recorder.onChanged(accept)
-    window.api.recorder.get().then(accept).catch(() => { started = false })
+    if (['#player', '#popout', '#overlay'].includes(location.hash))
+      listen(window.api.player.onTimelinesChanged, window.api.player.timelines, acceptTimelines)
+    else listen(window.api.recorder.onChanged, window.api.recorder.get, accept)
   }
   return () => { listeners.delete(listener) }
 }
 
 export function useRecorder(): RecorderSnapshot | undefined { return useSyncExternalStore(subscribe, () => snapshot) }
-export function useRecording(roomId: number): RecordingState | undefined { return useRecorder()?.recordings.find(item => item.roomId === roomId) }
+const roomViews = new RecorderRoomViews()
+/** One room's part of the state, drawn again only when that part changed (see `RecorderRoomViews`). */
+export function useRecorderRoom(roomId: number): RecorderRoomView { return useSyncExternalStore(subscribe, () => roomViews.get(snapshot, roomId)) }
+/**
+ * 回看: what of the room's broadcast a picture can look back into; nothing while there is none. Taken by room and
+ * compared by what it holds (every push from the main process is a new object), so that the pictures of other rooms
+ * are not drawn again each second some room is recorded.
+ */
+export function shiftTimeline(roomId: number): ShiftTimeline | undefined {
+  return shiftCache.get(roomId)?.value
+}
+export function useShiftTape(roomId: number): string | undefined { return useSyncExternalStore(subscribe, () => shiftTimeline(roomId)?.tape) }
+export function useShiftTimeline(roomId: number): ShiftTimeline | undefined { return useSyncExternalStore(subscribe, () => shiftTimeline(roomId)) }
 /** The quality and splitting the last recording of this room was asked to use, if it stopped with an error (see `retry`). */
 export const retryOptions = (roomId: number): RecordOptions | undefined => retry.get(roomId)
 

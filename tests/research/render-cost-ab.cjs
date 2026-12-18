@@ -106,6 +106,16 @@ const cases = {
       const room = rooms[roomId - 456]
       return { ok: true, data: { ...room, anchorName: room.name, title: refresh ? '刷新后 · ' + room.title : room.title } }
     })
+    // The favorites page reads states twenty rooms at a time, as the 开播提醒 does (community.md).
+    ipcMain.removeHandler('community:room-states')
+    ipcMain.handle('community:room-states', async (_event, ids) => {
+      await delay(5 + ids.length % 7)
+      const fetchedAt = Date.now()
+      return { ok: true, data: { rooms: ids.map(roomId => {
+        const room = rooms[roomId - 456]
+        return { roomId, anchorName: room.name, title: refresh ? '刷新后 · ' + room.title : room.title, liveStatus: room.liveStatus, fetchedAt }
+      }), failed: [] } }
+    })
     await ui.click('.follow-trigger')
     const loaded = 'document.querySelectorAll(".following-card[data-live-status]").length === 100 && !document.querySelector(".directory-modes [aria-label=刷新直播列表]").disabled'
     await ui.wait(loaded)

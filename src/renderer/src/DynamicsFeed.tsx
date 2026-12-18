@@ -1,4 +1,4 @@
-import { compareDynamicIds, newerId, type DynamicAuthor, type DynamicItem, type DynamicsState } from '@shared/dynamics'
+import { compareDynamicIds, newerId, pollInterval, type DynamicAuthor, type DynamicItem, type DynamicsState } from '@shared/dynamics'
 import type { LiveRoomSnapshot } from '@shared/live'
 import { Bell, Newspaper, QrCode, RefreshCw, Settings } from '@icons'
 import { type CSSProperties, Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -41,6 +41,19 @@ function Skeleton() {
   </div>
 }
 
+/** 立即检查. Between two checks (ten seconds, counted by the main process) it is greyed out and says how long is left. */
+function RefreshButton({ until, disabled, spinning, onClick }: { until?: number; disabled: boolean; spinning: boolean; onClick: () => void }) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (until === undefined || until <= Date.now()) return
+    const timer = setInterval(() => { tick(value => value + 1); if (Date.now() >= until) clearInterval(timer) }, 1000)
+    return () => clearInterval(timer)
+  }, [until])
+  const wait = until === undefined ? 0 : Math.ceil((until - Date.now()) / 1000)
+  return <button type="button" className="icon-btn" aria-label="立即检查" title={wait > 0 ? `${wait} 秒后可再次检查` : '立即检查'} disabled={disabled || wait > 0} onClick={onClick}>
+    <RefreshCw size={16} className={spinning ? 'spin' : undefined}/></button>
+}
+
 function AuthorButton({ author, face, selected, onSelect }: { author: DynamicAuthor; face?: string; selected: boolean; onSelect: (uid: number) => void }) {
   const notes = [author.unread ? `${author.unread} 条新动态` : '', author.followed === false ? '未关注' : '', author.muted ? '已关闭提醒' : ''].filter(Boolean)
   const title = author.followed === false ? `${author.name} · 未关注` : author.muted ? `${author.name} · 已关闭提醒` : author.name
@@ -55,9 +68,11 @@ function AuthorButton({ author, face, selected, onSelect }: { author: DynamicAut
  * The 动态 tab of the 直播列表 drawer: favorites' dynamics, with likes and comments. The list itself only reads; a
  * like or a comment is sent only when the user clicks.
  */
-export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOpenSettings, onEnable, onClose }: {
+export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, onLogin, onOpenSettings, onEnable, onClose }: {
   /** The logged-in account; 0 when nobody is. */
   uid: number
+  /** The check interval in the settings, kept while the feature is off: the introduction says it. */
+  pollSeconds: number
   /** Whether a favorite is live right now, from the live monitor. */
   liveRooms: Record<number, LiveRoomSnapshot>
   onOpenRoom: (roomId: number) => Promise<void>
@@ -144,13 +159,18 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
     }
   }
 
-  // Picking someone with only a few cached items reads their own dynamics once (the main process limits it further).
+  // A long history says nothing about freshness. Skip avatars passed over in rapid succession.
   useEffect(() => {
-    if (author === undefined || state?.status !== 'ok' || state.items.filter(item => item.uid === author).length >= 5) return
+    if (author === undefined || state?.status !== 'ok') { setReading(undefined); return }
+    let active = true
     setReading(author)
-    window.api.dynamics.author(author).catch(e => { if (alive.current) setError(errorMessage(e)) })
-      .finally(() => { if (alive.current) setReading(current => current === author ? undefined : current) })
-  }, [author])
+    setError(undefined)
+    const timer = setTimeout(() => {
+      window.api.dynamics.author(author).catch(e => { if (active) setError(errorMessage(e)) })
+        .finally(() => { if (active) setReading(undefined) })
+    }, 180)
+    return () => { active = false; clearTimeout(timer) }
+  }, [author, state?.status, uid])
 
   // Read: the top of the list stays in view for 1.5 s. A kind filter leaves the rest of the list unread, so it waits.
   const top = useRef<HTMLDivElement>(null)
@@ -178,7 +198,7 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
 
   // The cards on screen ask for current counts (older cards were cached before counts were kept). The main process
   // reads each at most every 10 minutes, one at a time; this only says which cards are in view.
-  const shownKey = items.slice(0, limit).map(item => item.id).join(',')
+  const shownKey = useMemo(() => items.slice(0, limit).map(item => item.id).join(','), [items, limit])
   useEffect(() => {
     const list = root.current?.querySelector('.dynamic-list')
     if (!list || detail || state?.status !== 'ok') return
@@ -214,7 +234,7 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
   }
   const more = () => run('more', async () => {
     const result = await window.api.dynamics.more()
-    if (alive.current) setMessage(result.added ? `又加载了 ${result.added} 条` : result.full ? '最多保留最近 300 条动态' : result.hasMore ? '这几页没有收藏主播的动态，可以再试一次' : '没有更早的动态了')
+    if (alive.current) setMessage(result.added ? `又加载了 ${result.added} 条` : result.full ? '最多保留最近 300 条动态' : result.hasMore ? '这几页没有收藏主播的动态，可再试一次' : '没有更早的动态了')
   })
   const openRoom = useCallback((roomId: number) => {
     onOpenRoom(roomId).then(onClose).catch(e => { if (alive.current) setError(`打开直播间失败：${errorMessage(e)}`) })
@@ -227,7 +247,7 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
     <h3>收藏主播的动态</h3>
     <p>收藏的主播发新视频、图文或专栏时弹出提醒。</p>
     <ul>
-      <li>使用当前账号每 2 分钟检查一次新动态</li>
+      <li>使用当前账号每 {pollInterval(pollSeconds)}检查一次新动态</li>
       <li>支持直接点赞和评论</li>
       <li>仅支持已在 B 站关注的收藏主播</li>
       <li>转发默认不提醒，可在设置里调整</li>
@@ -251,6 +271,11 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
   const reached = items.length <= limit
   const shownDetail = detail ?? lastDetail.current
   const detailAuthor = shownDetail && byUid.get(shownDetail.uid)
+  const checking = selected ? reading === selected.uid || busy === 'refresh' : state.checking
+  const checkedAt = selected ? selected.checkedAt : state.checkedAt
+  // The last round failed (network, a changed response): said until the next one succeeds. A person's own read says
+  // its failure below the list instead.
+  const failedAt = !selected && !checking ? state.failedAt : undefined
   return <div className="dynamics-feed" ref={root}>
     {detailPresence.mounted && shownDetail && panel && createPortal(<DynamicDetail key={shownDetail.id} item={shownDetail}
       cached={state.items.find(item => item.id === shownDetail.id)} uid={uid} now={now} leaving={detailPresence.closing}
@@ -259,9 +284,14 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
     <div className="dynamic-status">
       {state.status === 'paused' && state.pausedUntil
         ? <span role="status" className="dynamic-paused">B 站暂时限制了查询，{clock(state.pausedUntil)} 后重试</span>
-        : <small>{state.checking ? '正在检查…' : state.checkedAt ? `上次检查 ${clock(state.checkedAt)}` : state.resolving ? '正在读取收藏的主播…' : '正在读取动态…'}</small>}
-      <button type="button" className="icon-btn" aria-label="立即检查" title="立即检查" disabled={busy !== undefined || state.status === 'paused'} onClick={() => void run('refresh', () => window.api.dynamics.refresh())}>
-        <RefreshCw size={16} className={busy === 'refresh' || state.checking ? 'spin' : undefined}/></button>
+        : failedAt !== undefined ? <span role="status" className="dynamic-failed">检查失败 {clock(failedAt)}{state.error ? `：${state.error}` : ''}</span>
+        : <small>{checking ? '正在检查…' : checkedAt ? `上次检查 ${clock(checkedAt)}` : selected ? '尚未检查' : state.resolving ? '正在读取收藏的主播…' : '正在读取动态…'}</small>}
+      <RefreshButton until={selected ? selected.refreshAt : state.refreshAt} disabled={busy !== undefined || state.status === 'paused'} spinning={busy === 'refresh' || !!checking}
+        onClick={() => void run('refresh', async () => {
+          if (author !== undefined) return window.api.dynamics.refresh(author)
+          // A failed check is on the status line (it comes with the state); not said a second time below the list.
+          await window.api.dynamics.refresh().catch(() => {})
+        })}/>
       <button type="button" className="icon-btn" aria-label="提醒设置" title="提醒设置" onClick={onOpenSettings}><Settings size={16}/></button>
     </div>
     {authors.length > 0 && <div className="dynamic-authors" role="group" aria-label="按主播筛选">
@@ -289,7 +319,8 @@ export default function DynamicsFeed({ uid, liveRooms, onOpenRoom, onLogin, onOp
       })}
       {!reached && <div ref={end} className="dynamic-end" aria-hidden/>}
     </div>
-      : !authors.length && !state.resolving ? <Empty title="还没有收藏的主播" detail="在「直播列表 → 我的收藏」添加主播后，即可在这里看动态。"/>
+      : !authors.length && !state.resolving ? <Empty title="暂无收藏的主播" detail="在「直播列表 → 我的收藏」添加主播后，即可在这里看动态。"/>
+      : !state.checkedAt && failedAt !== undefined ? <Empty title="读取动态失败"/>
       : !state.checkedAt || reading !== undefined ? <Skeleton/>
       : followedNone && author === undefined ? <Empty title="收藏的主播都未关注" detail="在 B 站关注对应主播后才能看到动态。"/>
       : <Empty title={filter !== 'all' || author !== undefined ? '没有符合条件的动态' : '暂时没有动态'}/>}

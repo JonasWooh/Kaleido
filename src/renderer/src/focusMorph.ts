@@ -148,7 +148,7 @@ function measured(origin?: { x: number; y: number }, chatShift = 0): void {
     chatShift && `html.focus-morphing::view-transition-old(focus-chat) { object-position: left calc(100% + ${chatShift}px); }`,
   ].filter(Boolean).join('\n')
   if (!rules && !text) return
-  if (!rules) { rules = document.createElement('style'); rules.dataset.focusMorph = ''; document.head.append(rules) }
+  if (!rules) { rules = document.createElement('style'); rules.dataset.focusMorph = ''; rules.dataset.mainOnly = ''; document.head.append(rules) }
   if (rules.textContent !== text) rules.textContent = text
 }
 

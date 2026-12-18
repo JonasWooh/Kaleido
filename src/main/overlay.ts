@@ -1,19 +1,38 @@
 import { DEFAULT_DISPLAY, displayFilter, normalizeDisplay } from '../shared/display'
 import type { DisplayPreferences } from '../shared/community'
 import { readFile } from 'node:fs/promises'
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
 import type { Rectangle, WebContents, WebContentsView } from 'electron'
 import type { UiWindow } from './layered-window'
+import { replaceSmallFileSync } from './atomic-file'
 import {
   normalizeOverlayPreferences, overlayShowsEvent, OVERLAY_MIN_SIZE, OVERLAY_SHORTCUT, type OverlayPreferences, type OverlayState, type OverlayVideoPosition, validOverlayPatch, validOverlayVideoPosition,
 } from '../shared/overlay'
 import { IPC } from '../shared/ipc'
-import type { ChatEvent, LiveStatus, RoomEventBatch } from '../shared/types'
+import type { ChatEvent, ConnState, LiveStatus, RoomEventBatch } from '../shared/types'
 
 /** How much of a saved window must still be on some display, otherwise it is placed again. */
 const MIN_VISIBLE = 80
 const SAVE_DELAY_MS = 500
+/** A page that goes again this soon after being reloaded is not reloaded a second time: its window is closed. */
+const CRASH_REPEAT_MS = 60_000
+
+/**
+ * The page of an always-on-top window of ours went (out of memory, a GPU reset). Left alone, the window would stay on
+ * top showing nothing, and the main window would still list it as open. Reloaded once; closed (`giveUp`) if it goes
+ * again within a minute.
+ */
+export function reloadAfterCrash(win: UiWindow, { giveUp, reloading }: { giveUp: () => void; reloading?: () => void }, now: () => number = Date.now): void {
+  let reloadedAt = -Infinity
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (details?.reason === 'clean-exit' || win.isDestroyed()) return
+    const at = now()
+    if (at - reloadedAt < CRASH_REPEAT_MS) { giveUp(); return }
+    reloadedAt = at
+    reloading?.()
+    // diagnostics.ts already logs the page going, with its reason.
+    win.webContents.reload()
+  })
+}
 
 /**
  * Keeps the saved position when it is still on a display (monitors change); otherwise bottom-right of the primary one.
@@ -56,6 +75,13 @@ export class OverlayService {
   private roomId?: number
   private roomName?: string
   private liveStatus?: LiveStatus
+  /** The shown room's connection to B 站, so a quiet window can be told apart from a dropped one. */
+  private connection?: ConnState
+  /**
+   * The picture went to the picture window of the same room (`yieldPicture`). Only for this opening: the saved choice
+   * stays on, and the picture comes back when the window opens again or switches rooms.
+   */
+  private yielded = false
   private locked = false
   private shortcutRegistered = false
   private prefs: OverlayPreferences = normalizeOverlayPreferences(undefined)
@@ -141,17 +167,20 @@ export class OverlayService {
   }
 
   state(): OverlayState {
-    return { open: !!this.win, roomId: this.roomId, roomName: this.roomName, liveStatus: this.liveStatus, locked: this.locked,
+    return { open: !!this.win, roomId: this.roomId, roomName: this.roomName, liveStatus: this.liveStatus, ...(this.connection ? { connection: this.connection } : {}), locked: this.locked,
       display: this.display, preferences: { ...this.prefs, videoPosition: { ...this.prefs.videoPosition } },
       ...(this.hosted ? { pagePicture: true } : {}), videoPositionPreview: this.videoPositionPreview && { ...this.videoPositionPreview }, shortcut: OVERLAY_SHORTCUT, shortcutRegistered: this.shortcutRegistered }
   }
 
   /** Opens the window for a room, or switches it to that room. It starts unlocked so it can be placed. */
-  open(roomId: number, roomName: string, liveStatus?: LiveStatus): OverlayState {
+  open(roomId: number, roomName: string, liveStatus?: LiveStatus, connection?: ConnState): OverlayState {
     this.videoPositionPreview = undefined
+    // Another room: the picture yielded to the old room's picture window comes back.
+    if (roomId !== this.roomId) this.endYield()
     this.roomId = roomId
     this.roomName = roomName
     this.liveStatus = liveStatus
+    this.connection = connection
     if (!this.win) {
       const { workAreas, primary } = this.deps.displays()
       const win = this.deps.createWindow(fitBounds(this.bounds, workAreas, primary))
@@ -172,9 +201,18 @@ export class OverlayService {
         this.roomId = undefined
         this.roomName = undefined
         this.liveStatus = undefined
+        this.connection = undefined
+        this.endYield()
         this.dropPicture()
         this.unregister()
         this.publish()
+      })
+      // The page reloads and reads the state again; the window keeps its place, room and lock.
+      reloadAfterCrash(win, {
+        // Destroyed: a page that is gone cannot answer a close.
+        giveUp: () => { if (this.win === win && !win.isDestroyed()) win.destroy() },
+        // A drag in progress went with the page.
+        reloading: () => { if (this.win === win && this.videoPositionPreview) { this.videoPositionPreview = undefined; this.publish() } },
       })
       this.shortcutRegistered = this.deps.shortcuts.register(OVERLAY_SHORTCUT, () => { if (this.win) this.setLocked(!this.locked) })
     } else {
@@ -205,6 +243,8 @@ export class OverlayService {
 
   update(patch: unknown): OverlayState {
     if (!validOverlayPatch(patch)) throw new Error('无效的置顶弹幕窗设置')
+    // The user's own choice of picture replaces one made for the picture window.
+    if ('showVideo' in patch) this.yielded = false
     this.prefs = normalizeOverlayPreferences({ ...this.prefs, ...patch })
     if ('videoPosition' in patch || !this.prefs.showVideo) this.videoPositionPreview = undefined
     if (!this.prefs.showVideo) this.dropPicture()
@@ -212,6 +252,25 @@ export class OverlayService {
     this.scheduleSave()
     this.publish()
     return this.state()
+  }
+
+  /**
+   * The picture window opens on the room this window shows with its picture: one picture per room, so this window gives
+   * it up, for this opening only (`yielded`). Nothing is saved.
+   */
+  yieldPicture(roomId: number): void {
+    if (!this.win || roomId !== this.roomId || !this.prefs.showVideo) return
+    this.prefs = { ...this.prefs, showVideo: false }
+    this.yielded = true
+    this.videoPositionPreview = undefined
+    this.dropPicture()
+    this.publish()
+  }
+
+  private endYield(): void {
+    if (!this.yielded) return
+    this.yielded = false
+    this.prefs = { ...this.prefs, showVideo: true }
   }
 
   previewVideoPosition(value: unknown): OverlayState {
@@ -227,6 +286,10 @@ export class OverlayService {
     const b = this.win.getBounds()
     this.win.setBounds({ ...b, width: Math.max(OVERLAY_MIN_SIZE.width, Math.min(4000, Math.round(width as number))),
       height: Math.max(OVERLAY_MIN_SIZE.height, Math.min(4000, Math.round(height as number))) })
+    // A size set here raises `resize` but never `resized` (that one follows the system's own sizing), so it is kept
+    // here. Read back: the system may clamp what was asked. A drag's steps share one write.
+    this.bounds = this.win.getBounds()
+    this.scheduleSave()
   }
 
   forward(batches: readonly RoomEventBatch[]): void {
@@ -243,10 +306,17 @@ export class OverlayService {
     if (events.length) this.win.webContents.send(IPC.overlayEvents, events)
   }
 
-  /** Pushes for the shown room, for the picture's "starts when the stream starts" state. */
-  observe(roomId: number, liveStatus?: LiveStatus): void {
-    if (!this.win || roomId !== this.roomId || liveStatus === undefined || liveStatus === this.liveStatus) return
-    this.liveStatus = liveStatus
+  /**
+   * Pushes for the shown room: the live state for the picture's "starts when the stream starts", the connection for a
+   * note while it is down. Heartbeats repeat both every few seconds; only a change is published.
+   */
+  observe(roomId: number, liveStatus?: LiveStatus, connection?: ConnState): void {
+    if (!this.win || roomId !== this.roomId) return
+    const live = liveStatus !== undefined && liveStatus !== this.liveStatus
+    const connected = connection !== undefined && connection !== this.connection
+    if (!live && !connected) return
+    if (live) this.liveStatus = liveStatus
+    if (connected) this.connection = connection
     this.publish()
   }
 
@@ -289,24 +359,11 @@ export class OverlayService {
     this.saveTimer.unref?.()
   }
 
-  /**
-   * Synchronous on purpose: the file is a few hundred bytes, writes can then never overlap or finish out of order, and
-   * the last change is on disk before the app exits. Written beside the file and renamed over it, so a failed write
-   * leaves the previous settings readable.
-   */
+  /** Synchronous and replacing the file whole (replaceSmallFileSync): a few hundred bytes. A picture given up is still saved as on. */
   private save(): void {
     clearTimeout(this.saveTimer)
     this.saveTimer = undefined
-    const text = JSON.stringify({ preferences: this.prefs, bounds: this.bounds }, null, 2)
-    const temporary = `${this.deps.file}.tmp`
-    try {
-      mkdirSync(dirname(this.deps.file), { recursive: true })
-      writeFileSync(temporary, text, 'utf8')
-      renameSync(temporary, this.deps.file)
-    } catch (error) {
-      // Another program may briefly hold the file open on Windows, which fails the rename.
-      try { writeFileSync(this.deps.file, text, 'utf8') } catch { console.warn('[overlay] settings not saved', error) }
-      try { rmSync(temporary, { force: true }) } catch { /* nothing to remove */ }
-    }
+    const preferences = this.yielded ? { ...this.prefs, showVideo: true } : this.prefs
+    if (!replaceSmallFileSync(this.deps.file, JSON.stringify({ preferences, bounds: this.bounds }, null, 2))) console.warn('[overlay] settings not saved')
   }
 }

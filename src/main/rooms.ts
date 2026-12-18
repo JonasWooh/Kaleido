@@ -30,6 +30,19 @@ const RECENT_INTERVAL_MS = 5000
 const traceIdentity = createIdentityTrace()
 /** After a login change every room reconnects; this far apart, so their token requests do not leave in one burst. */
 const RESTART_STAGGER_MS = 200
+/**
+ * A connection counts as made once it stayed up this long. The welcome packet arrives before the server has looked at
+ * the credentials; one closed right after it must not set the wait back to a second.
+ */
+const STABLE_MS = 10_000
+
+/**
+ * How long until the next try, as the status line says it. A wait of a minute or more (after a refusal for asking too
+ * often) is said in whole minutes, rounded up, and said again as it runs down; a short one in seconds, once.
+ */
+export function retryIn(ms: number, minutes: boolean): string {
+  return minutes ? `${Math.max(1, Math.ceil(ms / 60_000))} 分钟后重试` : `${Math.max(1, Math.round(ms / 1000))} 秒后重试`
+}
 
 const reported = new Set<string>()
 /** A push the code cannot handle is skipped and logged once per kind of failure, never thrown at the whole app. */
@@ -43,7 +56,7 @@ function reportOnce(scope: string, error: unknown): void {
 interface Deps {
   auth: AuthService
   jar: CookieJar
-  emit: (event: ChatEvent) => void
+  emit: (event: ChatEvent, receivedAt?: number, retiring?: boolean) => void
   interact: (notice: InteractionNotice) => void
   status: (status: RoomStatus) => void
   lottery: (update: LotteryUpdate) => void
@@ -66,12 +79,23 @@ export class RoomConnection {
   private audienceAt = 0
   private watchdog: NodeJS.Timeout | undefined
   private retryTimer: NodeJS.Timeout | undefined
+  /** The pending retry (0 when none), what it says, and whether it is a wait after a refusal for asking too often. */
+  private retryAt = 0
+  private retryReason = ''
+  private retryMinutes = false
+  private refusedWait = false
+  /** Updates the status line's minutes while a long wait runs down. */
+  private countdown: NodeJS.Timeout | undefined
+  /** When the current socket was welcomed; 0 while it is not. See `STABLE_MS`. */
+  private welcomedAt = 0
+  /** The live state the last LIVE or PREPARING push announced, or what the room was read as before any. */
+  private announced: RoomInfo['liveStatus'] | undefined
   private readonly seenSuperChats = new Set<string>()
   private readonly seenGifts = new Set<string>()
   private readonly seenInteractions = new Map<string, number>()
   private readonly seenDanmaku = new Set<string>()
   /** Pushes waiting for the recent list (see `RECENT_HOLD_MS`); unset when nothing is being waited for. */
-  private held: ChatEvent[] | undefined
+  private held: { event: ChatEvent; receivedAt: number }[] | undefined
   private holdTimer: NodeJS.Timeout | undefined
   private recentAt = 0
   /** The time of the newest danmaku given out so far; 0 before the first. */
@@ -79,20 +103,28 @@ export class RoomConnection {
   constructor(
     readonly info: RoomInfo,
     private readonly deps: Deps,
-  ) {}
+  ) { this.announced = info.liveStatus }
 
   start(): void {
     void this.connect()
   }
 
-  /** Drop the current socket and connect again with fresh credentials (e.g. after login/logout). */
-  restart(delay = 0): void {
-    if (this.stopped) return
-    this.attempt = 0; this.refusals = 0
+  /**
+   * Drop the current socket and connect again with fresh credentials (after a login change, or `manual`: the user's
+   * 刷新). A manual one during the wait after a refusal for asking too often only says the wait again: asking now would
+   * be refused too and start the wait over. A manual one also keeps the count of refusals (only a stable connection or
+   * a login change clears it), so a refusal right after it still waits longer. Returns whether it reconnects.
+   */
+  restart(delay = 0, manual = false): boolean {
+    if (this.stopped) return false
+    if (manual && this.refusedWait && this.retryAt > Date.now()) { this.announceRetry(); return false }
+    this.attempt = 0
+    if (!manual) this.refusals = 0
     this.teardown()
-    if (delay <= 0) { void this.connect(); return }
+    if (delay <= 0) { void this.connect(); return true }
     this.deps.status({ roomId: this.info.roomId, state: 'reconnecting' })
     this.retryTimer = setTimeout(() => void this.connect(), delay)
+    return true
   }
 
   stop(): void {
@@ -104,28 +136,34 @@ export class RoomConnection {
   private teardown(): void {
     this.generation++
     this.clearWatchdog()
-    clearTimeout(this.retryTimer)
-    // What was held belongs to the connection that is going; the next one reads the list again.
-    clearTimeout(this.holdTimer); this.held = undefined
+    this.clearRetry()
+    this.welcomedAt = 0
+    this.drain(true)
     const live = this.live
     this.live = undefined
-    live?.close()
+    try { live?.close() } catch (err) { reportOnce('close socket', err) }
   }
 
   private async connect(): Promise<void> {
     const generation = ++this.generation
     const current = (): boolean => !this.stopped && generation === this.generation
     const { roomId } = this.info
+    this.clearRetry()
     this.deps.status({ roomId, state: this.attempt === 0 ? 'connecting' : 'reconnecting' })
 
     let conf: Awaited<ReturnType<typeof getDanmuConf>>
     try {
       await this.deps.auth.ensureChecked()
       if (!current()) return
+      // Opening the room did not wait for a device id that could not be read. Asked again alongside the token (one
+      // request shared by every room); the socket takes it if it is back by then, otherwise the next connection does.
+      if (!this.deps.jar.get('buvid3')) this.deps.auth.ensureBuvid?.()?.catch(() => { /* risk control may refuse more often without it */ })
       conf = await getDanmuConf(roomId)
     } catch (err) {
       if (!current()) return
-      this.scheduleRetry(err instanceof Error ? err.message : String(err), err instanceof BiliApiError && RISK_CODES.has(err.code))
+      // The status line adds when it tries again; an error's own advice to retry would say it twice.
+      const reason = err instanceof BiliApiError ? err.brief : err instanceof Error ? err.message : String(err)
+      this.scheduleRetry(reason, err instanceof BiliApiError && RISK_CODES.has(err.code))
       return
     }
     if (!current() || this.live) return
@@ -146,21 +184,29 @@ export class RoomConnection {
     }
     this.live = live
     const isCurrent = (): boolean => current() && this.live === live
+    // The handshake itself can go silent. Retire this socket before closing it: close may fire synchronously or never.
+    this.watchdog = setTimeout(() => {
+      if (!isCurrent()) return
+      console.warn(`[room ${roomId}] no data for ${WATCHDOG_MS}ms, reconnecting`)
+      this.settle()
+      this.teardown()
+      this.scheduleRetry('连接超时')
+    }, WATCHDOG_MS)
 
     live.addEventListener('live', () => {
       if (!isCurrent()) return
-      this.attempt = 0; this.refusals = 0
-      this.feedWatchdog()
+      this.welcomedAt = Date.now()
+      this.watchdog?.refresh()
       this.deps.status({ roomId, state: 'connected' })
     })
     live.addEventListener('heartbeat', ({ data }) => {
       if (!isCurrent()) return
-      this.feedWatchdog()
+      this.watchdog?.refresh()
       this.deps.status({ roomId, state: 'connected', online: data })
     })
     live.addEventListener('msg', ({ data }) => {
       if (!isCurrent()) return
-      this.feedWatchdog()
+      this.watchdog?.refresh()
       try { this.receive(data) } catch (err) { reportOnce(`push ${String((data as { cmd?: unknown } | undefined)?.cmd)}`, err) }
     })
     live.addEventListener('error', () => {
@@ -170,21 +216,34 @@ export class RoomConnection {
       if (!isCurrent()) return
       this.live = undefined
       this.clearWatchdog()
+      this.settle()
       this.scheduleRetry('连接已断开')
     })
   }
 
   private receive(data: Parameters<typeof parseCommand>[1]): void {
     const { roomId } = this.info
-    const { event, events, status, interaction, lottery } = parseCommand(roomId, data, this.deps.blocksLotteryDanmaku())
+    const parsed = parseCommand(roomId, data, this.deps.blocksLotteryDanmaku())
+    const { events, status, interaction, lottery } = parsed
+    let { event } = parsed
     traceIdentity(roomId, data, this.deps.auth.uid, event)
+    // The server often sends LIVE twice at a start, and again when the streamer's upload reconnects. A repeat changes
+    // nothing: its line would show twice and the session statistics would start a new session there. Compared before
+    // `deps.status`, which writes the new state into `info`. A state read over HTTP in between does not count as an
+    // announcement, so a start or end the push did not tell yet is still shown.
+    const cmd = (data as { cmd?: unknown } | undefined)?.cmd
+    if ((cmd === 'LIVE' || cmd === 'PREPARING') && status?.liveStatus !== undefined) {
+      if (status.liveStatus === this.announced && status.liveStatus === this.info.liveStatus) event = undefined
+      this.announced = status.liveStatus
+    }
     // The audience count comes about every three seconds; one in five seconds is enough for a number in a chip.
     const audience = status?.audience
     const skip = audience !== undefined && Object.keys(status!).length === 1 && (audience === this.audience || Date.now() - this.audienceAt < AUDIENCE_INTERVAL_MS)
     if (audience !== undefined && !skip) { this.audience = audience; this.audienceAt = Date.now() }
+    if (status?.liveStatus !== undefined && status.liveStatus !== this.info.liveStatus) this.drainPending()
     if (status && !skip) this.deps.status({ roomId, state: 'connected', ...status })
     for (const item of events ?? (event ? [event] : [])) {
-      if (this.held) this.held.push(item)
+      if (this.held) this.held.push({ event: item, receivedAt: Date.now() })
       else if (!this.isDuplicate(item)) this.deps.emit(item)
     }
     if (lottery) this.deps.lottery(lottery)
@@ -198,6 +257,16 @@ export class RoomConnection {
     }
   }
 
+  drainPending(): void { if (this.held?.length) this.drain() }
+
+  /** Finish delivery before a broadcast boundary or teardown. A retired socket cannot trigger replies or reservations. */
+  drain(retiring = false): void {
+    const held = this.held
+    if (!held) return
+    clearTimeout(this.holdTimer); this.held = undefined
+    for (const { event, receivedAt } of held) if (!this.isDuplicate(event)) this.deps.emit(event, receivedAt, retiring)
+  }
+
   /**
    * Reads the recent danmaku for this connection: with a login only (without one the list is empty), and before the
    * socket is opened, so the list is normally back before the first push. The ones already seen (a reconnect returns
@@ -207,12 +276,8 @@ export class RoomConnection {
     const { recent, emitRecent } = this.deps
     if (!recent || !emitRecent || this.deps.auth.uid <= 0 || Date.now() - this.recentAt < RECENT_INTERVAL_MS) return
     this.recentAt = Date.now()
-    const held: ChatEvent[] = []
-    const release = (): void => {
-      if (this.held !== held) return
-      clearTimeout(this.holdTimer); this.held = undefined
-      for (const item of held) if (!this.isDuplicate(item)) this.deps.emit(item)
-    }
+    const held: NonNullable<typeof this.held> = []
+    const release = (): void => { if (this.held === held) this.drain() }
     this.held = held
     clearTimeout(this.holdTimer)
     this.holdTimer = setTimeout(release, RECENT_HOLD_MS)
@@ -220,7 +285,7 @@ export class RoomConnection {
       // Too late, or for a connection that is gone: the pushes went out already, and older ones after them would be out of order.
       if (!current() || this.held !== held) return
       // One that was also pushed meanwhile stays the push: that copy is the one live listeners are told about.
-      const pushed = new Set(held.map(item => item.id))
+      const pushed = new Set(held.map(item => item.event.id))
       // After a reconnect only what was sent while disconnected is added. A busy room's list also holds danmaku this
       // connection was never pushed (the server thins what it pushes); those are older than what is already shown.
       // The list's times are whole seconds, hence the second of slack.
@@ -255,21 +320,24 @@ export class RoomConnection {
     return false
   }
 
-  private feedWatchdog(): void {
-    if (this.watchdog) {
-      this.watchdog.refresh()
-      return
-    }
-    this.watchdog = setTimeout(() => {
-      this.watchdog = undefined
-      console.warn(`[room ${this.info.roomId}] no data for ${WATCHDOG_MS}ms, reconnecting`)
-      this.live?.close()
-    }, WATCHDOG_MS)
-  }
-
   private clearWatchdog(): void {
     clearTimeout(this.watchdog)
     this.watchdog = undefined
+  }
+
+  /** A socket that stayed up for `STABLE_MS` was a real connection: the next drop starts the waits from the shortest. */
+  private settle(): void {
+    if (this.welcomedAt && Date.now() - this.welcomedAt >= STABLE_MS) { this.attempt = 0; this.refusals = 0 }
+    this.welcomedAt = 0
+  }
+
+  private clearRetry(): void {
+    clearTimeout(this.retryTimer)
+    clearTimeout(this.countdown)
+    this.retryTimer = undefined
+    this.countdown = undefined
+    this.retryAt = 0
+    this.refusedWait = false
   }
 
   private scheduleRetry(reason: string, refused = false): void {
@@ -277,27 +345,60 @@ export class RoomConnection {
     const delay = reconnectDelay(refused ? this.refusals : this.attempt, refused)
     if (refused) this.refusals++
     this.attempt++
-    this.deps.status({
-      roomId: this.info.roomId,
-      state: 'reconnecting',
-      message: `${reason}，${Math.round(delay / 1000)} 秒后重试`,
-    })
-    clearTimeout(this.retryTimer)
+    this.clearRetry()
+    this.retryAt = Date.now() + delay
+    this.retryReason = reason
+    this.retryMinutes = delay >= 60_000
+    this.refusedWait = refused
     this.retryTimer = setTimeout(() => void this.connect(), delay)
+    this.announceRetry()
   }
+
+  /** Says the wait left; a wait of minutes is said again each time the minute changes (at most ten times). */
+  private announceRetry(): void {
+    clearTimeout(this.countdown)
+    this.countdown = undefined
+    const left = this.retryAt - Date.now()
+    if (left <= 0) return
+    this.deps.status({ roomId: this.info.roomId, state: 'reconnecting', message: `${this.retryReason}，${retryIn(left, this.retryMinutes)}` })
+    const minutes = Math.ceil(left / 60_000)
+    // A little past the change, so a timer that fires a millisecond early does not say the same minute twice.
+    if (this.retryMinutes && minutes > 1) this.countdown = setTimeout(() => this.announceRetry(), left - (minutes - 1) * 60_000 + 50)
+  }
+}
+
+/**
+ * A column opened on a connection kept for a reservation (or kept after its column closed, for one). What the column
+ * just read (the pinned SCs, the archive boundary, the area) is newer than what the connection was opened with, so it
+ * replaces that; only what the new read did not get (a name or title the fallback lookup lacks) is taken from the
+ * connection. The connection's object stays the same one: its callbacks and `RoomManager.info` hold it.
+ */
+function adopt(conn: RoomConnection, info: RoomInfo): void {
+  const held = conn.info
+  if (!info.anchorName && held.anchorName) info.anchorName = held.anchorName
+  if (!info.anchorFace && held.anchorFace) info.anchorFace = held.anchorFace
+  if (info.titleUnavailable && !held.titleUnavailable) { info.title = held.title; delete info.titleUnavailable }
+  info.connectionState = conn.state
+  // As with any change of the live state: what is held back belongs to the broadcast before it.
+  if (info.liveStatus !== held.liveStatus) conn.drainPending()
+  for (const key of Object.keys(held) as (keyof RoomInfo)[]) if (!(key in info)) delete (held as Partial<RoomInfo>)[key]
+  Object.assign(held, info)
 }
 
 /** Owns every open room connection and batches their events towards the renderer. */
 export class RoomManager {
   info(roomId: number): RoomInfo | undefined { return this.opened.has(roomId) ? this.rooms.get(roomId)?.info : undefined }
+  /** The rooms open in a page (columns and wall), not those kept only by a reservation. */
+  openRooms(): number[] { return [...this.opened] }
   connectionStatus(roomId: number): Pick<RoomStatus, 'state'> { return { state: this.rooms.get(roomId)?.state ?? 'closed' } }
   patchInfo(roomId: number, patch: Partial<RoomInfo>): void {
     const info = this.rooms.get(roomId)?.info
+    if (info && patch.liveStatus !== undefined && patch.liveStatus !== info.liveStatus) this.rooms.get(roomId)?.drainPending()
     if (info) Object.assign(info, patch)
   }
   private readonly rooms = new Map<number, RoomConnection>()
   private readonly opened = new Set<number>()
-  private readonly watchers = new Map<number, Set<{ status: (s: RoomStatus) => void; event: (e: ChatEvent) => void }>>()
+  private readonly watchers = new Map<number, Set<{ status: (s: RoomStatus) => void; event: (e: ChatEvent, receivedAt?: number) => void }>>()
   private pending = new Map<number, ChatEvent[]>()
   private pendingInteractions = new Map<number, InteractionNotice[]>()
   private echoFlushQueued = false
@@ -308,7 +409,7 @@ export class RoomManager {
     private readonly jar: CookieJar,
     private readonly sendEvents: (batches: RoomEventBatch[]) => void,
     private readonly sendStatus: (status: RoomStatus) => void,
-    private readonly onEvent?: (event: ChatEvent) => void,
+    private readonly onEvent?: (event: ChatEvent, receivedAt?: number, retiring?: boolean) => void,
     private readonly onLottery?: (roomId: number, update: LotteryUpdate) => void,
     private readonly blocksLotteryDanmaku: () => boolean = () => DEFAULT_SETTINGS.blockLotteryDanmaku,
     /** The recent danmaku of a room that has a column; see `RoomConnection.readRecent`. */
@@ -321,23 +422,36 @@ export class RoomManager {
     return this.opened.has(roomId)
   }
 
-  flushPending(): void { this.flush() }
+  /** History reads, clears and changes to the recording policy must include pushes still waiting on the recent list. */
+  flushForArchive(): void {
+    for (const conn of this.rooms.values()) if (this.opened.has(conn.info.roomId)) conn.drainPending()
+    this.flush()
+  }
+
+  flushPending(boundaryRoom?: number): void {
+    if (boundaryRoom !== undefined) this.rooms.get(boundaryRoom)?.drainPending()
+    this.flush()
+  }
 
   join(info: RoomInfo): void {
-    if (this.opened.has(info.roomId)) return
+    // Asked for again (a reloaded page restoring it): the page shows the state the room is in, not "connecting" until
+    // the next status, which for a room that is not live comes with the heartbeat half a minute later.
+    if (this.opened.has(info.roomId)) { info.connectionState = this.rooms.get(info.roomId)?.state ?? info.connectionState; return }
+    const kept = this.rooms.get(info.roomId)
+    if (kept && kept.info !== info) adopt(kept, info)
     this.opened.add(info.roomId)
     const conn = this.connect(info)
-    Object.assign(info, conn.info)
     info.connectionState = conn.state
   }
 
   /** Open columns and background reservations hold references to the same room socket. */
-  watch(info: RoomInfo, status: (s: RoomStatus) => void, event: (e: ChatEvent) => void): () => void {
+  watch(info: RoomInfo, status: (s: RoomStatus) => void, event: (e: ChatEvent, receivedAt?: number) => void): () => void {
     const listeners = this.watchers.get(info.roomId) ?? new Set()
     const listener = { status, event }
     this.watchers.set(info.roomId, listeners); listeners.add(listener)
     const connection = this.connect(info)
-    queueMicrotask(() => { if (listeners.has(listener)) status({ roomId: info.roomId, state: connection.state, liveStatus: connection.info.liveStatus, title: connection.info.title }) })
+    // A re-attached reservation has just rejected the socket's cached status via HTTP. Never replay it as a new push.
+    queueMicrotask(() => { if (listeners.has(listener)) status({ roomId: info.roomId, state: connection.state }) })
     return () => {
       listeners.delete(listener)
       if (!listeners.size) this.watchers.delete(info.roomId)
@@ -352,9 +466,9 @@ export class RoomManager {
       auth: this.auth,
       jar: this.jar,
       blocksLotteryDanmaku: this.blocksLotteryDanmaku,
-      emit: (event) => {
-        for (const listener of [...(this.watchers.get(info.roomId) ?? [])]) listener.event(event)
-        if (this.opened.has(info.roomId)) this.queue(event)
+      emit: (event, receivedAt, retiring) => {
+        if (!retiring) for (const listener of [...(this.watchers.get(info.roomId) ?? [])]) listener.event(event, receivedAt)
+        if (this.opened.has(info.roomId)) this.queue(event, receivedAt, retiring)
       },
       interact: (notice) => {
         if (!this.opened.has(info.roomId)) return
@@ -375,7 +489,7 @@ export class RoomManager {
       status: (status) => {
         conn.state = status.state
         conn.info.connectionState = status.state
-        this.patchInfo(status.roomId, { ...(status.title !== undefined ? { title: status.title } : {}),
+        this.patchInfo(status.roomId, { ...(status.title !== undefined ? { title: status.title, titleUnavailable: false } : {}),
           ...(status.liveStatus !== undefined ? { liveStatus: status.liveStatus } : {}) })
         for (const listener of [...(this.watchers.get(info.roomId) ?? [])]) listener.status(status)
         if (this.opened.has(info.roomId)) this.sendStatus(status)
@@ -386,17 +500,19 @@ export class RoomManager {
     return conn
   }
 
-  /** User-requested reconnect (e.g. the stream looks stuck): fresh token, new socket, and a note in the chat. */
+  /**
+   * User-requested reconnect (e.g. the stream looks stuck): fresh token, new socket, and a note in the chat. During a
+   * wait after a refusal the status line says the wait again instead (see `RoomConnection.restart`); returns false then.
+   */
   restart(roomId: number): boolean {
     const conn = this.rooms.get(roomId)
-    if (!conn) return false
-    conn.restart()
+    if (!conn?.restart(0, true)) return false
     this.queue({ kind: 'system', id: `${roomId}-refresh-${Date.now().toString(36)}`, roomId, ts: Date.now(), text: '已手动刷新连接' })
     return true
   }
 
-  private queue(event: ChatEvent): void {
-    this.onEvent?.(event)
+  private queue(event: ChatEvent, receivedAt?: number, retiring?: boolean): void {
+    this.onEvent?.(event, receivedAt, retiring)
     const list = this.pending.get(event.roomId)
     if (list) list.push(event)
     else this.pending.set(event.roomId, [event])
@@ -409,6 +525,7 @@ export class RoomManager {
   }
 
   leave(roomId: number): void {
+    this.rooms.get(roomId)?.drain(true)
     this.flush()
     this.opened.delete(roomId)
     if (!this.watchers.has(roomId)) { this.rooms.get(roomId)?.stop(); this.rooms.delete(roomId) }
@@ -423,8 +540,8 @@ export class RoomManager {
 
   dispose(): void {
     clearInterval(this.flushTimer)
-    this.flush()
     for (const conn of this.rooms.values()) conn.stop()
+    this.flush()
     this.rooms.clear()
     this.opened.clear(); this.watchers.clear()
   }

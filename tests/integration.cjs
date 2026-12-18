@@ -3,6 +3,7 @@ const { join } = require('node:path')
 const { mkdirSync, writeFileSync } = require('node:fs')
 const { spawn } = require('node:child_process')
 const { devServer } = require('./support/ui.cjs')
+const { limitFor } = require('./support/suites.cjs')
 const root = join(__dirname, '..'), built = join(root, 'test-results/integration'), dir = process.env.KALEIDO_TEST_DIR
 const { suites, repeat } = JSON.parse(process.env.KALEIDO_TEST_OPTIONS)
 const report = { suites, repeat, cases: [] }, save = () => writeFileSync(process.env.KALEIDO_TEST_REPORT, JSON.stringify(report, null, 2))
@@ -49,8 +50,23 @@ async function run(name, context) {
     const recovery = require('./integration/recovery.cjs')(name)
     return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201], upstreamHook: recovery.hook, research: recovery.run })
   }
+  // 回看: a room recorded with the real capture while its picture plays, looked back into from the picture's own bar.
+  if (name === 'shift') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201, 202], research: require('./integration/shift.cjs') })
+  // 回到最新 from the recording's connection, on connections that each keep their own clock. Eight seconds of numbered
+  // pictures: a frame's bytes come round again only after that, longer than any gap between two connections here.
+  if (name === 'shiftlive') {
+    const scenario = require('./integration/shiftlive.cjs')()
+    return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201], connectionClock: true,
+      fixture: { width: 320, height: 180, bitrate: 400000, barcode: true, seconds: 8 }, upstreamHook: scenario.hook, research: scenario.run })
+  }
+  if (name === 'seek') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201], research: require('./integration/seek.cjs') })
+  // 回看 of a room that only offers HLS: saved by the real capture, listed again and played by hls.js.
+  if (name === 'shifthls' || name === 'shiftnative') return require('./player-integration.cjs')({ ...context, hlsFixture: true, inDom: name === 'shifthls', roomIds: [201], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
+    research: require('./integration/shifthls.cjs') })
   // Pointer-over states of the controls drawn over a picture (the other surfaces are integration/hover.cjs).
   if (name === 'hoverplayer') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201, 202], research: require('./integration/hover-player.cjs') })
+  // The overlay's picture drawn by the main page, its controls by the overlay's own page.
+  if (name === 'overlay') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201, 202], research: require('./integration/overlay.cjs') })
   if (['player', 'round', 'desktop'].includes(name)) return require('./player-integration.cjs')({ ...context, desktop: name === 'desktop', roundFixture: name === 'round',
     showWindow: name === 'desktop' && process.platform === 'darwin',
     round: name === 'round', research: name === 'round' ? require('./research/player-round-local.cjs') : name === 'desktop' ? require('./integration/desktop.cjs') : undefined })
@@ -67,10 +83,8 @@ app.whenReady().then(async () => {
     for (let iteration = 1; iteration <= repeat; iteration++) for (const name of suites) {
       const caseDir = join(dir, `${iteration}-${name}`); mkdirSync(caseDir)
       active = { name, iteration }; report.cases.push(active); save()
-      // The design review photographs some sixty surfaces; everything else is a check and gets 45 s. The player suite
-      // takes about 40 s on a quiet machine, so on a busy one 45 s cut it off mid-step (2026-12-13: twice in six runs,
-      // each time as a different failed assertion); it gets twice that.
-      const limit = name === 'tour' ? 240000 : name === 'player' ? 90000 : 45000
+      // Each scenario's own limit (tests/support/suites.cjs); run-tests.cjs gives the whole process the sum of them.
+      const limit = limitFor(name)
       const start = performance.now(), timeout = setTimeout(() => fail(Error(`${name} timed out (${limit / 1000}s)`)), limit)
       try {
         await session.defaultSession.clearStorageData({ storages: ['localstorage'] })

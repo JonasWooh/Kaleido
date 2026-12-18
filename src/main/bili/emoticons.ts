@@ -1,17 +1,9 @@
 import type { EmoticonPack, LiveEmoticon } from '@shared/types'
+import { biliImage } from '../../shared/biliImage'
 
 type Raw = Record<string, any>
 const object = (value: unknown): Raw => value && typeof value === 'object' && !Array.isArray(value) ? value as Raw : {}
-const imageUrl = (value: unknown): string | undefined => {
-  if (typeof value !== 'string') return
-  try {
-    const url = new URL(value.startsWith('//') ? `https:${value}` : value)
-    if (['http:', 'https:'].includes(url.protocol) && (url.hostname === 'hdslb.com' || url.hostname.endsWith('.hdslb.com'))) {
-      url.protocol = 'https:'
-      return url.href
-    }
-  } catch { /* Ignore malformed assets. */ }
-}
+const imageUrl = biliImage
 
 const CHARGE_EMOTE_NAME = /^[^[\]\p{Cc}]{1,40}$/u
 

@@ -4,12 +4,12 @@ import type { RoomInfo, RoomStatus } from '../shared/types'
 import { BiliApiError } from './bili/http'
 import type { RoomBase } from './bili/room'
 import { RISK_CODES } from './reconnect'
+import { ROOM_BATCH as LIVE_BATCH, ROOM_PAUSE_MS } from './bili/room-base'
 
 const REMINDER_COOLDOWN_MS = 5 * 60_000
-const LIVE_BATCH = 20
 /** How often one room may get a lookup of its own while the batch covers its state. */
 const DETAIL_RETRY_MS = 10 * 60_000
-export const REFUSED_PAUSE_MS = 10 * 60_000
+export const REFUSED_PAUSE_MS = ROOM_PAUSE_MS
 interface WatchedRoom {
   favorite?: FavoriteRoom
   opened: boolean
@@ -114,7 +114,7 @@ export class LiveMonitor {
     const connected = status.state === 'connected'
     if (entry.connected !== connected) { entry.connected = connected; this.schedule() }
     if (!entry.info || (status.title === undefined && status.liveStatus === undefined)) return
-    this.accept(entry, { ...entry.info, ...(status.title !== undefined ? { title: status.title } : {}),
+    this.accept(entry, { ...entry.info, ...(status.title !== undefined ? { title: status.title, titleUnavailable: false } : {}),
       ...(status.liveStatus !== undefined ? { liveStatus: status.liveStatus } : {}) })
   }
 
@@ -127,20 +127,21 @@ export class LiveMonitor {
     if (this.disposed || info.roomId !== roomId) return info
     const latest = this.entries.get(roomId)
     if (entry && latest === entry && entry.revision === revision) this.accept(entry, info)
-    return { ...info, title: latest?.info?.title ?? info.title, liveStatus: latest?.info?.liveStatus ?? info.liveStatus }
+    return { ...info, title: latest?.info?.title ?? info.title, titleUnavailable: latest?.info ? latest.info.titleUnavailable : info.titleUnavailable, liveStatus: latest?.info?.liveStatus ?? info.liveStatus }
   }
 
-  private accept(entry: WatchedRoom, info: Pick<RoomInfo, 'roomId' | 'anchorName' | 'title' | 'liveStatus' | 'anchorFace'>): void {
+  private accept(entry: WatchedRoom, info: Pick<RoomInfo, 'roomId' | 'anchorName' | 'title' | 'titleUnavailable' | 'liveStatus' | 'anchorFace'>): void {
     if (![0, 1, 2].includes(info.liveStatus)) return
     const previous = entry.info
     const next: LiveRoomSnapshot = { roomId: info.roomId, anchorName: info.anchorName || previous?.anchorName || '',
-      title: info.title || previous?.title || '', anchorFace: info.anchorFace || previous?.anchorFace,
+      title: info.titleUnavailable ? previous?.title ?? '' : info.title,
+      ...(info.titleUnavailable && (!previous || previous.titleUnavailable) ? { titleUnavailable: true } : {}), anchorFace: info.anchorFace || previous?.anchorFace,
       liveStatus: info.liveStatus, updatedAt: this.now() }
     const eligible = this.eligible(entry)
     const started = eligible && entry.armed && previous && previous.liveStatus !== 1 && next.liveStatus === 1
     entry.info = next; entry.revision++; entry.armed = eligible
     // Heartbeats never reach here. Unchanged polling results do not rerender the application.
-    if (!previous || ['title', 'liveStatus', 'anchorName', 'anchorFace'].some(key => previous[key as keyof LiveRoomSnapshot] !== next[key as keyof LiveRoomSnapshot])) {
+    if (!previous || ['title', 'titleUnavailable', 'liveStatus', 'anchorName', 'anchorFace'].some(key => previous[key as keyof LiveRoomSnapshot] !== next[key as keyof LiveRoomSnapshot])) {
       this.deps.publish([next])
     }
     if (started && (entry.notifiedAt === undefined || this.now() - entry.notifiedAt >= REMINDER_COOLDOWN_MS)) {

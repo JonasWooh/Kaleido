@@ -10,6 +10,7 @@ import { settleArrival } from './MessageRows'
 import { isThemeTransitionActive } from './theme'
 import { useStagedRows } from './useStagedRows'
 import { onHistoryJump } from './historyJump'
+import { deletedSuperChatIds } from './superChats'
 import { AT_END_PX, boxOf, fromEnd, GLIDE_MS, glideStep, scrollChange, type ListBox } from './followScroll'
 
 /** Pixels from the bottom within which scrolling down returns to following new messages. */
@@ -101,9 +102,6 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const [historyMore, setHistoryMore] = useState(info.historyBefore !== 1)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState<string>()
-  const [clearAsked, setClearAsked] = useState(false)
-  const [clearing, setClearing] = useState(false)
-  const clearLock = useRef(false)
   const initialFirst = useRef(events[0]?.id)
   if (!initialFirst.current && events.length) initialFirst.current=events[0].id
   const clearedBase = useRef(false)
@@ -136,6 +134,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const filter = useMemo(() => displayFilter(preferences), [visibilityRules])
   const lastVisibilityRules = useRef(visibilityRules)
   const visibleSuperChats = useMemo(() => room.superChats.filter(sc=>filter.event(sc.event)), [room.superChats,filter])
+  const deletedSuperChats = useMemo(() => deletedSuperChatIds(room.superChats), [room.superChats])
   const historicalCount = reading?.historicalCount ?? 0
   // Each message's place in the room's stream: the newest one received is `received - 1`. While reading, the places
   // stay those of when reading began, counted on backwards through the pages added above (saved history included),
@@ -277,7 +276,8 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     stuckRef.current = true
     setStuck(true)
     historyGeneration.current++
-    seenCount.current = received
+    // Read from the ref: the records being cleared elsewhere calls this from a listener set up once (resetHistory).
+    seenCount.current = receivedRef.current
     readingRef.current = null
     setReading(null)
     recordWindow.current = undefined
@@ -301,7 +301,9 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       const memory = historyBefore.current === undefined ? bufferedPage(snapshot, eventsRef.current) : []
       const fromMemory = memory.length > 0
       const page = fromMemory ? { events: memory, before: 0, hasMore: true } : await window.api.history.page(info.roomId, {
-        before: historyBefore.current ?? info.historyBefore ?? 1,
+        // Without a known end (the records did not answer in time when the room opened) an empty window reads from the
+        // newest record: nothing of this room was received yet, so all of them are older.
+        before: historyBefore.current ?? info.historyBefore ?? Number.MAX_SAFE_INTEGER,
         // A stretch of records that has been read on downwards may have dropped its oldest rows: continue from the
         // row that is first now, not from where the last page up ended.
         ...(recordWindow.current && snapshot.events.length ? { beforeId: snapshot.events[0].id } : {}),
@@ -426,22 +428,15 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     followLatest()
   }
 
-  const clearHistory = async (): Promise<void> => {
-    if (!clearAsked) { setClearAsked(true); return }
-    if (clearLock.current) return
-    clearLock.current=true;setClearing(true)
-    historyGeneration.current++
-    try {
-      await window.api.history.clear(info.roomId)
-      resetHistory()
-    } catch (err) { setHistoryError(`清空失败：${errorMessage(err)}`) }
-    finally { clearLock.current=false;setClearing(false);setClearAsked(false) }
-  }
+  /** The room's records were cleared (本地记录工具 → 管理): nothing on disk is earlier than what the list holds now. */
   const resetHistory = (): void => {
     clearedBase.current=true;initialFirst.current=eventsRef.current[0]?.id;emptyAt.current=earliest()
-    followLatest();setHistoryMore(eventsRef.current.length > LIVE_RENDER_LIMIT);setHistoryError(undefined);setClearAsked(false)
+    followLatest();setHistoryMore(eventsRef.current.length > LIVE_RENDER_LIMIT);setHistoryError(undefined)
   }
-  useEffect(() => window.api.history.onCleared(roomId=>{if(roomId===info.roomId)resetHistory()}), [])
+  // Through a ref, like showRecord: the listener is set up once, and the reset must see this render's state, not the first one's.
+  const resetHistoryRef = useRef(resetHistory)
+  resetHistoryRef.current = resetHistory
+  useEffect(() => window.api.history.onCleared(roomId => { if (roomId === info.roomId) resetHistoryRef.current() }), [info.roomId])
   useEffect(() => { if (!readingRef.current) setHistoryMore(canReadEarlier()) }, [events[0]?.id, droppedLiveMessages, hasBufferedEarlier])
   useEffect(() => () => { historyGeneration.current++ }, [])
 
@@ -614,6 +609,5 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
 
   // A held gesture keeps the 「回到最新」 button away until its pause stands.
   return { listRef, visible: shownVisible, visibleHistory, visibleSuperChats, freshIds: fresh.current.ids, newBefore, ordinals,
-    stuck: stuck || holding, unseen, historyMore, historyLoading, historyError, clearAsked, clearing,
-    loadHistory, clearHistory, cancelClear: () => setClearAsked(false), jumpToLatest }
+    stuck: stuck || holding, unseen, historyMore, historyLoading, historyError, deletedSuperChats, loadHistory, jumpToLatest }
 }

@@ -42,6 +42,21 @@ test('a page lists pinned comments once, counts all comments and knows when more
   expect(parseChildPage({ page: { count: 15 }, replies: Array.from({ length: 10 }, (_, i) => raw(i + 50, { root: 8, root_str: '8' })) }, 1)).toMatchObject({ total: 15, hasMore: true })
 })
 
+test('a middle page short of a few comments, or with entries that do not parse, does not end the list', () => {
+  // 19 of 20 (one folded), and 20 sent of which two have no text: more remain per the total.
+  const short = parseReplyPage({ page: { count: 300 }, replies: Array.from({ length: 19 }, (_, i) => raw(i + 100)) }, 2)
+  expect(short).toMatchObject({ pinned: [], hasMore: true })
+  const broken = parseReplyPage({ page: { count: 300 }, replies: [...Array.from({ length: 18 }, (_, i) => raw(i + 200)), raw(300, { content: {} }), raw(301, { content: {} })] }, 3)
+  expect(broken.items).toHaveLength(18)
+  expect(broken.hasMore).toBe(true)
+  // An empty page and the total still end it.
+  expect(parseReplyPage({ page: { count: 300 }, replies: [] }, 4).hasMore).toBe(false)
+  expect(parseReplyPage({ page: { count: 40 }, replies: Array.from({ length: 20 }, (_, i) => raw(i + 400)) }, 2).hasMore).toBe(false)
+  const children = Array.from({ length: 9 }, (_, i) => raw(i + 500, { root: 8, root_str: '8' }))
+  expect(parseChildPage({ page: { count: 30 }, replies: children }, 1).hasMore).toBe(true)
+  expect(parseChildPage({ page: { count: 30 }, replies: children.slice(0, 3) }, 1).hasMore).toBe(false)
+})
+
 test('emote packages keep codes, pictures on hdslb, 颜文字 as text and mark locked emotes', () => {
   // Shaped like x/emote/package (anonymous probe 2026-11-26).
   const emote = (text: string, extra: Record<string, unknown> = {}) => ({ id: 1, package_id: 1, text, url: 'https://i0.hdslb.com/bfs/emote/a.png', meta: { size: 1, alias: text.slice(1, -1) }, flags: { no_access: false }, ...extra })
@@ -90,7 +105,7 @@ test('an UP\'s 充电表情 become a comment pack of codes, locked ones saying w
 const TARGET: ReplyTarget = { oid: '123456', type: 11 }
 const item: DynamicItem = { id: '1000', kind: 'draw', uid: 1, name: '甲', publishedAt: 0, text: '', images: [], url: 'https://t.bilibili.com/1000', reply: TARGET }
 
-function setup() {
+function setup(ensureChecked = async (): Promise<void> => {}) {
   const calls: unknown[][] = [], account = { uid: 10, csrf: 'token' as string | undefined }, clock = { now: 0 }
   let gate: Promise<void> | undefined
   const gateway: ReplyGateway = {
@@ -107,7 +122,7 @@ function setup() {
     },
   }
   const liked: [string, boolean][] = [], refreshed: string[] = []
-  const service = new DynamicInteractions({ uid: () => account.uid, csrf: () => account.csrf, ensureChecked: async () => {}, gateway,
+  const service = new DynamicInteractions({ uid: () => account.uid, csrf: () => account.csrf, ensureChecked, gateway,
     detail: async id => ({ ...item, id }), liked: (id, value) => liked.push([id, value]), refreshed: next => refreshed.push(next.id), now: () => clock.now })
   return { service, calls, account, clock, liked, refreshed, hold: () => { let open!: () => void; gate = new Promise(resolve => { open = resolve }); return () => { gate = undefined; open() } } }
 }
@@ -232,4 +247,33 @@ test('an account change while a request is out discards its result', async () =>
   expect(await like).toContain('登录账号已变化')
   expect(await list).toContain('登录账号已变化')
   expect(f.liked).toEqual([])
+})
+
+test('a write already sent when the account changes is still a success; only the new account\'s cache is left alone', async () => {
+  const f = setup()
+  const release = f.hold()
+  const like = f.service.like('1000', true)
+  const reply = f.service.likeReply(TARGET, '8', true)
+  const post = f.service.post(TARGET, '你好')
+  while (f.calls.filter(call => call[0] === 'likeDynamic' || call[0] === 'post').length < 2) await Promise.resolve()
+  f.account.uid++; f.account.csrf = 'new'; f.service.accountChanged()
+  release()
+  expect(await like).toEqual({ liked: true })
+  await expect(reply).resolves.toBeUndefined()
+  expect(await post).toEqual({ id: '99' } as ReplyItem)
+  expect(f.liked).toEqual([])
+})
+
+test('switching account during verification prevents each write at the gateway', async () => {
+  for (const write of [(s: DynamicInteractions) => s.like('1000', true), (s: DynamicInteractions) => s.likeReply(TARGET, '8', true),
+    (s: DynamicInteractions) => s.post(TARGET, '你好'), (s: DynamicInteractions) => s.post(TARGET, '你好', { root: '8', parent: '9' })]) {
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const f = setup(() => gate)
+    const pending = write(f.service)
+    f.account.uid++; f.account.csrf = 'new'
+    release()
+    await expect(pending).rejects.toThrow('登录账号已变化')
+    expect(f.calls).toEqual([])
+  }
 })

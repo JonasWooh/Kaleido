@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'bun:test'
-import { DanmakuSender } from '../src/main/bili/danmaku'
+import { DanmakuSender, unconfirmedAsResult } from '../src/main/bili/danmaku'
+import { UnconfirmedSendError } from '../src/shared/danmaku'
 import { initHttp } from '../src/main/bili/http'
 import { invalidateWbiKey } from '../src/main/bili/wbi'
 import type { AuthService } from '../src/main/bili/auth'
@@ -23,13 +24,18 @@ function setup() {
   let active = 0, peak = 0
   const posts: { room: number; text: string; at: number }[] = []
   const catalogReads: number[] = []
-  let submit = async (_text: string): Promise<Reply> => ({ code: 0, message: 'OK' })
+  /** A `Response` is returned as it is (an HTTP refusal); a reply becomes B 站's JSON. */
+  let submit = async (_text: string): Promise<Reply | Response> => ({ code: 0, message: 'OK' })
   let loadCatalog = async () => {}
+  let loadKey = async () => {}
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const url = new URL(String(input))
-    if (url.pathname.endsWith('/nav')) return Response.json({ code: 0, data: { wbi_img: {
-      img_url: 'https://example.invalid/abcdefghijklmnopqrstuvwxyz012345.png', sub_url: 'https://example.invalid/ABCDEFGHIJKLMNOPQRSTUVWXYZ678901.png',
-    } } })
+    if (url.pathname.endsWith('/nav')) {
+      await loadKey()
+      return Response.json({ code: 0, data: { wbi_img: {
+        img_url: 'https://example.invalid/abcdefghijklmnopqrstuvwxyz012345.png', sub_url: 'https://example.invalid/ABCDEFGHIJKLMNOPQRSTUVWXYZ678901.png',
+      } } })
+    }
     if (url.pathname.endsWith('/getInfoByUser')) return Response.json({ code: 0, data: { property: { danmu: { length: 100 } } } })
     if (url.pathname.endsWith('/GetEmoticons')) {
       catalogReads.push(Number(url.searchParams.get('room_id')))
@@ -40,12 +46,17 @@ function setup() {
     }
     if (!url.pathname.endsWith('/msg/send')) throw new Error('Unexpected mocked endpoint: ' + url.pathname)
     expect(init?.method).toBe('POST')
+    expect(init?.redirect).toBe('error')
     const form = new URLSearchParams(String(init?.body))
     posts.push({ room: Number(form.get('roomid')), text: form.get('msg')!, at: Date.now() })
     active++; peak = Math.max(peak, active)
-    try { return Response.json({ ...await submit(form.get('msg')!), data: {} }) } finally { active-- }
+    try {
+      const reply = await submit(form.get('msg')!)
+      return reply instanceof Response ? reply : Response.json({ ...reply, data: {} })
+    } finally { active-- }
   }) as typeof fetch
   return { sender: new DanmakuSender(auth as unknown as AuthService, jar as unknown as CookieJar), auth, cookies, posts, catalogReads,
+    onKey: (handler: typeof loadKey) => { loadKey = handler },
     peak: () => peak, onSubmit: (handler: typeof submit) => { submit = handler }, onCatalog: (handler: typeof loadCatalog) => { loadCatalog = handler } }
 }
 
@@ -97,25 +108,45 @@ test('account changes stop a send that has not submitted yet, without repeating 
 
 test('a paused task or closed room is rejected before it submits, even if that happens while signing; other rooms still send', async () => {
   const s = setup()
-  let checks = 0
+  // Prime settings so that only signing the POST has to wait for a key.
+  await Promise.all([102, 103, 104].map(id => s.sender.getConfig(id)))
+  invalidateWbiKey()
+  let stopped = false, checks = 0
+  s.onKey(async () => { stopped = true })
+  const afterSigning = s.sender.send(104, 'cancelled while signing', () => { checks++; if (stopped) throw new Error('task stopped') })
   const beforeSigning = s.sender.send(102, 'cancelled early', () => { throw new Error('task stopped') })
-  const afterSigning = s.sender.send(104, 'cancelled while signing', () => { if (++checks === 2) throw new Error('task stopped') })
   const following = s.sender.send(103, 'following')
   const settled = await Promise.allSettled([beforeSigning, afterSigning, following])
   expect(settled.map(item => item.status)).toEqual(['rejected', 'rejected', 'fulfilled'])
+  expect(checks).toBe(1)
   expect(s.posts.map(post => post.text)).toEqual(['following'])
   // Nothing was submitted, so neither room is left waiting out a cooldown.
   expect(s.sender.availableIn(102)).toBe(0)
   expect(s.sender.availableIn(104)).toBe(0)
 })
 
-test('HTTP failures free the room and are never retried automatically', async () => {
+test('a signing failure or stale session never signals submission, a successful send signals it exactly once', async () => {
+  const s = setup()
+  await s.sender.getConfig(101)
+  let submissions = 0
+  const beforePost = () => { submissions++ }
+  invalidateWbiKey()
+  s.onKey(async () => { throw Error('签名失败') })
+  await expect(s.sender.send(101, 'signing error', beforePost)).rejects.toThrow('签名失败')
+  s.onKey(async () => { s.cookies.set('bili_jct', 'new-csrf') })
+  await expect(s.sender.send(101, 'stale', beforePost)).rejects.toThrow('账号已变化')
+  expect([submissions, s.posts.length]).toEqual([0, 0])
+  await s.sender.send(101, 'current', beforePost)
+  expect([submissions, s.posts.length]).toEqual([1, 1])
+})
+
+test('an uncertain HTTP result keeps the room cooldown and is never retried automatically', async () => {
   const s = setup()
   s.onSubmit(async text => { if (text === 'failed') throw new Error('network failed'); return { code: 0, message: 'OK' } })
   const results = await Promise.allSettled([s.sender.send(101, 'failed'), s.sender.send(102, 'following')])
   expect(results.map(item => item.status)).toEqual(['rejected', 'fulfilled'])
   expect(s.posts.map(post => post.text).sort()).toEqual(['failed', 'following'])
-  expect(s.sender.availableIn(101)).toBe(0)
+  expect(s.sender.availableIn(101)).toBeGreaterThan(0)
 })
 
 test('API failures release room cooldown; accepted filtered sends keep their warning', async () => {
@@ -164,4 +195,75 @@ test('a stale catalog response cannot be cached or served after switching accoun
   expect(current.uid).toBe(456)
   expect(await s.sender.getEmoticons(101)).toBe(current)
   expect(s.catalogReads).toEqual([101, 101])
+})
+
+test('losing the reply to a submitted POST keeps the cooldown but cancelling before it does not', async () => {
+  const s = setup()
+  await expect(s.sender.send(101, 'cancel', () => { throw Error('cancel') })).rejects.toThrow('cancel')
+  expect(s.posts).toHaveLength(0)
+  s.onSubmit(async () => { throw Error('lost') })
+  await expect(s.sender.send(101, 'once')).rejects.toThrow('可能已送达')
+  await expect(s.sender.send(101, 'once')).rejects.toThrow('发送太快')
+  expect(s.posts).toHaveLength(1)
+})
+
+test('only a submitted send with no answer is unconfirmed; a page send gets it as a result, a refusal stays an error', async () => {
+  const s = setup()
+  s.onSubmit(async () => { throw Error('lost') })
+  const lost = await s.sender.send(101, 'lost').catch((error: unknown) => error)
+  expect(lost).toBeInstanceOf(UnconfirmedSendError)
+  expect(await unconfirmedAsResult(s.sender.send(102, 'lost too'))).toEqual({ unconfirmed: true })
+  expect(await unconfirmedAsResult(s.sender.sendEmoticon(103, 'sticker'))).toEqual({ unconfirmed: true })
+  // B 站 answered no, or nothing was posted: not "may have gone out".
+  s.onSubmit(async () => ({ code: 10030, message: '发送太快' }))
+  const refused = await s.sender.send(104, 'refused').catch((error: unknown) => error)
+  expect(refused).toBeInstanceOf(Error)
+  expect(refused).not.toBeInstanceOf(UnconfirmedSendError)
+  await expect(unconfirmedAsResult(s.sender.send(105, 'refused'))).rejects.toThrow('10030')
+  await expect(unconfirmedAsResult(s.sender.send(106, 'cancelled', () => { throw Error('cancel') }))).rejects.toThrow('cancel')
+  s.onSubmit(async () => ({ code: 0, message: 'OK' }))
+  expect(await unconfirmedAsResult(s.sender.send(107, 'fine'))).toEqual({})
+})
+
+test('a risk-control refusal after the POST is a definite failure that keeps the interval; a gateway error stays unconfirmed', async () => {
+  const s = setup()
+  for (const status of [412, 429]) {
+    s.onSubmit(async () => new Response('', { status }))
+    const refused = await unconfirmedAsResult(s.sender.send(110 + status, 'refused')).catch((error: unknown) => error)
+    expect(refused).toBeInstanceOf(Error)
+    expect(refused).not.toBeInstanceOf(UnconfirmedSendError)
+    expect((refused as Error).message).toBe(`请求太频繁 [HTTP ${status}]`)
+    expect(s.sender.availableIn(110 + status)).toBeGreaterThan(0)
+  }
+  s.onSubmit(async () => new Response('', { status: 502 }))
+  expect(await unconfirmedAsResult(s.sender.send(120, 'gateway'))).toEqual({ unconfirmed: true })
+})
+
+test('a 307 or 308 never forwards a form or JSON write to the redirect target', async () => {
+  const { biliRequest } = await import('../src/main/bili/http')
+  initHttp({ header: () => '', get: () => '', applySetCookie: () => false } as any)
+  let redirected = 0, submitted = 0
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {
+    if (new URL(req.url).pathname === '/next') { redirected++; return Response.json({ code: 0 }) }
+    submitted++
+    return new Response(null, { status: submitted === 1 ? 307 : 308, headers: { location: '/next' } })
+  } })
+  try {
+    for (const options of [{ form: { test: 1 } }, { json: { test: 1 } }]) {
+      await expect(biliRequest(server.url.href, options)).rejects.toThrow()
+    }
+    expect(submitted).toBe(2)
+    expect(redirected).toBe(0)
+  } finally { server.stop(true) }
+})
+
+test('a send refused as not logged in asks for a login check, so an expired session reaches the whole app', async () => {
+  const s = setup(), checks: boolean[] = []
+  Object.assign(s.auth, { recheck: () => { checks.push(true) } })
+  s.onSubmit(async () => ({ code: -101, message: '账号未登录' }))
+  await expect(s.sender.send(101, 'expired')).rejects.toThrow('-101')
+  expect(checks).toEqual([true])
+  s.onSubmit(async () => ({ code: 10030, message: '发送太快' }))
+  await expect(s.sender.send(102, 'other refusal')).rejects.toThrow('10030')
+  expect(checks).toEqual([true])
 })

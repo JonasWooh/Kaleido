@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
 import { DEFAULT_DISPLAY } from '../src/shared/display'
-import { DEFAULT_PLAYER_PREFERENCES, MAX_PREFERENCE_ROOMS, PREFERENCES_MAX_BYTES, mergePreferences, preferenceFile, sanitizePreferences, selectGroups } from '../src/shared/preferences'
+import { DEFAULT_PLAYER_PREFERENCES, MAX_PREFERENCE_ROOMS, PREFERENCES_MAX_BYTES, SETTINGS_TRANSFER, mergePreferences, preferenceFile, sanitizePreferences, selectGroups } from '../src/shared/preferences'
 import { applyPreferenceImport, collectPreferenceReport, collectPreferences, mergeBlockedBy, recoverPreferenceImport, TRANSFER_JOURNAL } from '../src/renderer/src/preferencesTransfer'
 import { atomicWrite } from '../src/main/atomic-file'
 import { readPreferences, writePreferences } from '../src/main/preferences-files'
@@ -47,6 +47,13 @@ test('portable collection and JSON round trip include only explicit preferences,
   expect(json).not.toContain('private-session'); expect(json).not.toContain('private draft')
   expect(json).not.toContain('openRooms'); expect(json).not.toContain('panel.position')
   expect(file.groups.player!.rooms).toEqual([{ roomId: 123, volume: 0.2, quality: 250 }])
+})
+
+test('export carries exactly the settings SETTINGS_TRANSFER lets through, so import and export never drift apart', () => {
+  const s = setup()
+  const file = collectPreferences(s.store, { ...s.settings(), blockLotteryDanmaku: true })
+  const exported = new Set(Object.values(file.groups).flatMap(group => group && typeof group === 'object' && !Array.isArray(group) ? Object.keys(group) : []))
+  for (const [key, carried] of Object.entries(SETTINGS_TRANSFER)) expect([key, exported.has(key)]).toEqual([key, carried])
 })
 
 test('unknown fields are stripped at all portable nesting levels', () => {

@@ -45,7 +45,7 @@ interface Props {
 export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dormant, held, selfUid, preferences, onDisplayChange, repeat, repeating, onMessageMenu, children }: Props) {
   const room = useRoomSnapshot(roomId, fallback, dormant, held)
   const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newBefore, ordinals,
-    stuck, unseen, historyMore, historyLoading, historyError,
+    stuck, unseen, historyMore, historyLoading, historyError, deletedSuperChats,
     loadHistory, jumpToLatest } = useRoomTimeline(room, selfUid, preferences)
   // The button fades out after returning to the latest message, still showing what it said when it was pressed.
   const jump = usePresence(!stuck, JUMP_EXIT_MS)
@@ -81,13 +81,16 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
     <div className={`history-reading${readingSaved?.low ? ' is-low' : ''}`}>
       {readingSaved && !stuck && <span role="note"><History size={12} aria-hidden/>正在看本地记录 · {momentLabel(readingSaved.minute * 60_000, Date.now())}</span>}
     </div>
-    <ul className="event-list" ref={listRef} data-repeating={repeating || undefined} onContextMenu={event => {
+    {/* Out of the Tab order, but it can hold focus: 「回到最新」 hands the keyboard to the list it scrolled (below). */}
+    <ul className="event-list" ref={listRef} tabIndex={-1} data-following={stuck || undefined} data-repeating={repeating || undefined} onContextMenu={event => {
       const row = (event.target as HTMLElement).closest<HTMLElement>('[data-event-id]')
       const found = row && findEvent(row.dataset.eventId ?? '')
       if (!found) return
       event.preventDefault()
       const selected = getSelection()
-      onMessageMenu({ x: event.clientX, y: event.clientY, event: found, selection: selected && !selected.isCollapsed && row.contains(selected.anchorNode) ? selected.toString().trim() : '' })
+      // A gift combo row is its first send; the count it shows is the combo's (ChatItem, data-combo-num).
+      const comboNum = Number(row.dataset.comboNum) || undefined
+      onMessageMenu({ x: event.clientX, y: event.clientY, event: found, selection: selected && !selected.isCollapsed && row.contains(selected.anchorNode) ? selected.toString().trim() : '', comboNum })
     }}>
       {/* Scrolling up loads earlier messages by itself; this is the same at the top, for a short list or the keyboard. */}
       {/* It keeps its height while a page loads, so the message being read never moves. */}
@@ -96,7 +99,7 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
           : <button type="button" disabled={historyLoading} onClick={() => void loadHistory()}>{historyLoading ? '正在加载…' : '加载更早记录'}</button>}
       </li>}
       {historyLoading && <li className="history-skeleton" aria-hidden><span /><span /><span /></li>}
-      <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} preferences={preferences} ordinals={ordinals} />
+      <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} preferences={preferences} ordinals={ordinals} deleted={deletedSuperChats} />
     </ul>
     <MessageActions list={listRef} find={findEvent} selfUid={selfUid} onRepeat={repeat} />
 
@@ -105,7 +108,13 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
         type="button"
         className={`jump-latest${jump.closing ? ' is-leaving' : ''}`}
         inert={jump.closing}
-        onClick={jumpToLatest}
+        onClick={click => {
+          // The button goes inert and then away, which would drop the focus to the page: PageUp, ↑ and Home would then
+          // scroll nothing. The list takes it instead, so the keyboard goes on with this column.
+          const hadFocus = document.activeElement === click.currentTarget
+          jumpToLatest()
+          if (hadFocus) listRef.current?.focus({ preventScroll: true })
+        }}
       >
         <ArrowDown size={14} aria-hidden />
         {jumpLabel.current}

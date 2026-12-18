@@ -35,7 +35,9 @@
 .settings-nav { min-height: 0; padding: 20px 10px; overflow-y: auto; border-right: 1px solid var(--border); background: var(--surface-2); }
 .settings-nav h2 { margin: 0 8px 14px; font-size: 18px; }
 .settings-nav [role='tablist'] { position: relative; display: flex; flex-direction: column; gap: 2px; }
-.settings-nav-marker { position: absolute; top: 0; right: 0; left: 0; height: 34px; border-radius: var(--radius-sm); background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); transform: translateY(calc(var(--at) * 36px)); transition: transform 240ms var(--ease-spring); pointer-events: none; }
+.settings-nav-marker { position: absolute; top: 0; right: 0; left: 0; border-radius: var(--radius-sm); background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); transition: transform 240ms var(--ease-spring); pointer-events: none; }
+/* Show it at its measured position on opening. Only later selections should slide. */
+.settings-nav-marker:not([style]) { display: none; }
 .settings-nav [role='tab'] { position: relative; justify-content: flex-start; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font-size: 13px; transition: color var(--dur-fast), background-color var(--dur-fast); }
 .settings-nav [role='tab'] svg { transition: transform 240ms var(--ease-spring); }
 .settings-nav [role='tab']:hover:not(:disabled) { background: var(--surface-hover); border-color: transparent; color: var(--text); }
@@ -55,7 +57,10 @@
 .settings-indent { margin: 10px 0 0 12px; }
 .settings-save-error { margin: 0; padding: 8px 24px 0; }
 .settings-modal .settings-content > .modal-actions { flex: none; align-items: center; justify-content: flex-end; margin: 0; padding: 12px 24px 16px; border-top: 1px solid var(--border); }
-.settings-invalid { margin-right: auto; color: var(--danger); font-size: 12px; }
+.settings-invalid { margin-right: auto; color: var(--danger-text); font-size: 12px; }
+/* Asking about a shorter keep-for limit, or about leaving with unsaved changes, in place of 取消 / 保存: the same height as the buttons it stands in for. */
+.settings-keep-confirm, .settings-leave-confirm { flex: 1; min-width: 0; color: var(--danger-text); font-size: 12px; }
+.settings-modal .settings-content > .modal-actions .confirm-actions button { min-height: 36px; padding: 6px 14px; font-size: inherit; }
 .theme-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .theme-choice { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface-2); color: var(--text-2); font-size: 13px; cursor: pointer; transition: border-color var(--dur-fast), background-color var(--dur-fast); }
 .theme-choice:hover { border-color: var(--border-strong); }
@@ -120,7 +125,7 @@
 .pop-menu button svg { flex: none; color: var(--text-2); }
 .pop-menu button > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pop-menu button small { display: block; color: var(--text-3); font-size: 11px; line-height: 1.4; }
-.pop-menu button.is-danger, .pop-menu button.is-danger svg { color: var(--danger); }
+.pop-menu button.is-danger, .pop-menu button.is-danger svg { color: var(--danger-text); }
 .pop-menu button.is-danger:hover:not(:disabled) { background: var(--danger-soft); }
 .pop-menu-switch { flex: none; position: relative; width: 26px; height: 15px; border-radius: 999px; background: var(--border-strong); transition: background-color 180ms; }
 .pop-menu-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; transition: transform 220ms var(--ease-spring); }

@@ -107,15 +107,21 @@ export class DynamicInteractions {
     return value
   }
 
-  private async session(login: boolean): Promise<{ csrf: string; check: () => void }> {
-    const generation = this.generation
+  /**
+   * `check` throws once the account changed: before a write, so it is never sent with the wrong account, and after a
+   * read, whose answer belongs to the old one. `same` only tells: after a write that went through, the result is
+   * still a success (it was made with the original account), only this account's caches are left alone.
+   */
+  private async session(login: boolean): Promise<{ csrf: string; check: () => void; same: () => boolean }> {
+    const generation = this.generation, originalUid = this.deps.uid(), originalCsrf = this.deps.csrf()
     await this.deps.ensureChecked()
+    if (generation !== this.generation || (login && (originalUid !== this.deps.uid() || originalCsrf !== this.deps.csrf())))
+      throw new Error('登录账号已变化，请重新打开')
     const uid = this.deps.uid(), csrf = this.deps.csrf()
     if (login && (!uid || !csrf)) throw new Error('请先登录')
-    const check = (): void => {
-      if (generation !== this.generation || uid !== this.deps.uid() || csrf !== this.deps.csrf()) throw new Error('登录账号已变化，请重新打开')
-    }
-    return { csrf: csrf ?? '', check }
+    const same = (): boolean => generation === this.generation && uid === this.deps.uid() && csrf === this.deps.csrf()
+    const check = (): void => { if (!same()) throw new Error('登录账号已变化，请重新打开') }
+    return { csrf: csrf ?? '', check, same }
   }
 
   async detail(id: unknown): Promise<DynamicItem> {
@@ -132,10 +138,11 @@ export class DynamicInteractions {
     if (this.likes.has(id)) throw new Error('正在处理上一次点赞')
     this.likes.add(id)
     try {
-      const { csrf, check } = await this.session(true)
-      await this.deps.gateway.likeDynamic(id, liked, csrf)
+      const { csrf, check, same } = await this.session(true)
       check()
-      this.deps.liked(id, liked)
+      await this.deps.gateway.likeDynamic(id, liked, csrf)
+      // Sent and accepted: a success even if the account changed meanwhile, but the cache now belongs to another one.
+      if (same()) this.deps.liked(id, liked)
       return { liked }
     } finally { this.likes.delete(id) }
   }
@@ -165,8 +172,8 @@ export class DynamicInteractions {
     this.likes.add(key)
     try {
       const { csrf, check } = await this.session(true)
-      await this.deps.gateway.likeReply(t, r, liked, csrf)
       check()
+      await this.deps.gateway.likeReply(t, r, liked, csrf)
     } finally { this.likes.delete(key) }
   }
 
@@ -184,9 +191,10 @@ export class DynamicInteractions {
     this.posting = true
     try {
       const { csrf, check } = await this.session(true)
+      check()
       const posted = await this.deps.gateway.post(t, message.trim(), csrf, answer)
       this.postedAt = this.now()
-      check()
+      // Published, with the account it was sent with: saying it failed would invite posting it a second time.
       return posted ?? null
     } finally { this.posting = false }
   }

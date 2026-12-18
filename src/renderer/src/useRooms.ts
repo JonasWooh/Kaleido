@@ -9,6 +9,7 @@ import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/ty
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { mergeSuperChats, type PinnedSuperChat } from './superChats'
+import { fillRoomView, RoomFiller } from './roomFill'
 import { onRoomEvents } from './roomEvents'
 import { DEFAULT_LIVE_MESSAGE_LIMIT, liveMessageLimit, sampleMessageMemory } from '@shared/messageMemory'
 
@@ -38,6 +39,8 @@ type Action =
   | { type: 'events'; batches: RoomEventBatch[]; accountUid: number; gifts: GiftInlineRules }
   | { type: 'status'; status: RoomStatus }
   | { type: 'refresh'; info: RoomInfo }
+  /** A later full read of a room opened from the fallback lookup; see `RoomFiller`. */
+  | { type: 'fill'; info: RoomInfo }
   | { type: 'limit'; limit: number }
 
 function sameRoomSummary(a: RoomStatus, b: RoomStatus): boolean {
@@ -85,17 +88,21 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
           : r,
       )
     }
+    case 'fill': {
+      let changed = false
+      const next = rooms.map(r => { const filled = fillRoomView(r, action.info); if (filled !== r) changed = true; return filled })
+      return changed ? next : rooms
+    }
     case 'limit':
       return rooms.map(r => r.limit === action.limit ? r : { ...r, limit: action.limit, events: r.events.length > action.limit ? r.events.slice(-action.limit) : r.events })
     case 'status': {
       const room = rooms.find(r => r.info.roomId === action.status.roomId)
       if (!room) return rooms
-      // Missing counters mean "unchanged"; a missing message clears the previous warning. A counter that changed
-      // updates the room's own store; the app above it is told only about the summary (see the status listener).
+      // A missing message clears the previous warning. Counters are handled separately by the status listener.
       const status: RoomStatus = { ...room.status, message: undefined, ...stripUndefined(action.status) }
       const { title } = action.status
-      const info = title && title !== room.info.title ? { ...room.info, title } : room.info
-      if (info === room.info && sameRoomSummary(room.status, status) && room.status.online === status.online && room.status.audience === status.audience) return rooms
+      const info = title !== undefined && (room.info.titleUnavailable || title !== room.info.title) ? { ...room.info, title, titleUnavailable: false } : room.info
+      if (info === room.info && sameRoomSummary(room.status, status)) return rooms
       return rooms.map(r => r === room ? { ...r, status, info } : r)
     }
   }
@@ -104,6 +111,15 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
 const liveRooms = new Map<number, RoomView>()
 const subscribers = new Map<number, Set<() => void>>()
 const inactiveSubscribers = new Map<number, Set<() => void>>()
+// Neither an audience change nor a heartbeat should wake the player, composer or chat (including sleeping columns).
+const audienceSubscribers = new Map<number, Set<() => void>>()
+const audiences = new Map<number, number>()
+function updateAudience(roomId: number, count: number | undefined): void {
+  if (audiences.get(roomId) === count) return
+  if (count === undefined) audiences.delete(roomId)
+  else audiences.set(roomId, count)
+  audienceSubscribers.get(roomId)?.forEach(notify => notify())
+}
 export function liveMemorySample() { return sampleMessageMemory([...liveRooms.values()].map(room => room.events)) }
 /**
  * While the window is minimized or fully covered nobody reads the columns, yet every 100 ms batch would still render
@@ -201,7 +217,7 @@ function applyLive(action: Action, roomId: number): void {
   const old = liveRooms.get(roomId)
   const next = reducer(old ? [old] : [], action)[0]
   if (next) liveRooms.set(roomId, next)
-  else { liveRooms.delete(roomId); seenAt.delete(roomId) }
+  else { liveRooms.delete(roomId); seenAt.delete(roomId); updateAudience(roomId, undefined) }
   if (old === next) return
   if (action.type === 'events' && windowHidden()) {
     waitingRooms.add(roomId)
@@ -218,8 +234,7 @@ function hasOwnMessage(action: Extract<Action, { type: 'events' }>): boolean {
   return action.accountUid > 0 && action.batches.some(batch => batch.events.some(event => event.kind === 'danmaku' && event.uid === action.accountUid))
 }
 
-function subscribeToRoom(roomId: number, notify: () => void, inactive = false): () => void {
-  const table = inactive ? inactiveSubscribers : subscribers
+function subscribeToRoom(roomId: number, notify: () => void, table: typeof subscribers): () => void {
   const listeners = table.get(roomId) ?? new Set<() => void>()
   table.set(roomId, listeners)
   listeners.add(notify)
@@ -232,7 +247,7 @@ function subscribeToRoom(roomId: number, notify: () => void, inactive = false): 
  * everything that arrived meanwhile just because something else made it render.
  */
 export function useRoomSnapshot(roomId: number, fallback: RoomView, inactive = false, hold = false): RoomView {
-  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, inactive), [roomId, inactive])
+  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, inactive ? inactiveSubscribers : subscribers), [roomId, inactive])
   const held = useRef<{ base: RoomView; latest?: RoomView; view?: RoomView } | undefined>(undefined)
   return useSyncExternalStore(subscribe, () => {
     const latest = liveRooms.get(roomId) ?? fallback
@@ -256,7 +271,7 @@ export interface RoomSummary { info: RoomInfo; status: RoomStatus; limit: number
  */
 export function useRoomSummary(roomId: number, fallback: RoomView): RoomSummary {
   // Status changes reach both tables; messages only the other one.
-  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, true), [roomId])
+  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, inactiveSubscribers), [roomId])
   const last = useRef<RoomSummary | undefined>(undefined)
   return useSyncExternalStore(subscribe, () => {
     const room = liveRooms.get(roomId) ?? fallback, known = last.current
@@ -312,14 +327,14 @@ function stripUndefined<T extends object>(obj: T): Partial<T> {
  * messages do not wake it (status changes still do), for something nobody sees right now.
  */
 export function useRoomProjection<T extends string | number | boolean | undefined>(roomId: number, fallback: RoomView, project: (room: RoomView) => T, inactive = false): T {
-  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, inactive), [roomId, inactive])
+  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, inactive ? inactiveSubscribers : subscribers), [roomId, inactive])
   return useSyncExternalStore(subscribe, () => project(liveRooms.get(roomId) ?? fallback))
 }
 
 /** 房间观众. Its own subscription: the count changes every few seconds, and only the chip that shows it is drawn again. */
 export function useRoomAudience(roomId: number): number | undefined {
-  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, false), [roomId])
-  return useSyncExternalStore(subscribe, () => liveRooms.get(roomId)?.status.audience)
+  const subscribe = useCallback((notify: () => void) => subscribeToRoom(roomId, notify, audienceSubscribers), [roomId])
+  return useSyncExternalStore(subscribe, () => audiences.get(roomId))
 }
 
 /**
@@ -410,19 +425,30 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
   useEffect(() => {
     const offEvents = onRoomEvents(batch => applyLive({ type: 'events', batches: [batch], ...routing.current }, batch.roomId))
     const offStatus = window.api.rooms.onStatus(status => {
-      const { roomId, state, title, liveStatus, message } = status
+      const { roomId, state, title, liveStatus, message, audience } = status
       const previous = liveRooms.get(roomId)
-      applyLive({ type: 'status', status }, roomId)
-      const next = liveRooms.get(roomId)
-      if (previous && next && (previous.info !== next.info || !sameRoomSummary(previous.status, next.status))) {
-        dispatch({ type: 'status', status: { roomId, state, title, liveStatus, message } })
-      }
+      if (!previous) return
+      // Missing counts leave the last observation in place. Only the audience count is displayed, not heartbeat popularity.
+      if (audience !== undefined) updateAudience(roomId, audience)
+      const summary = { roomId, state, title, liveStatus, message }
+      applyLive({ type: 'status', status: summary }, roomId)
+      if (previous !== liveRooms.get(roomId)) dispatch({ type: 'status', status: summary })
     })
     return () => {
       offEvents()
       offStatus()
     }
   }, [])
+
+  // Rooms opened from the fallback lookup get their pinned SCs (and any missing details) from one later read. A
+  // background read: while B 站 still refuses, it costs one request and fails, rather than walking the fallback again.
+  const filler = useRef<RoomFiller | null>(null)
+  filler.current ??= new RoomFiller({
+    read: roomId => window.api.community.room(String(roomId), true, true),
+    apply: info => { applyLive({ type: 'fill', info }, info.roomId); dispatch({ type: 'fill', info }) },
+  })
+  useEffect(() => { filler.current!.sync(rooms.map(room => room.info)) }, [rooms])
+  useEffect(() => () => filler.current?.dispose(), [])
 
   /**
    * A room open in the wall only gets a column at the end of the row; from then on it is an ordinary room, keeping as
@@ -566,9 +592,25 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     dispatch({ type: 'remove', roomId })
   }, [saveOrder, markWallOnly, unpark])
 
+  /**
+   * Rooms whose placeholder is let go after they failed to open. The page has no column for them, yet the main process
+   * may still hold one open: a reload keeps the rooms connected, and the new page only failed to read the room again.
+   * Closed there too, unless the page has the room after all (`keep`, open, in the wall). A room that is not open there
+   * costs nothing.
+   */
+  const letGo = useCallback((roomIds: readonly (number | undefined)[], keep: readonly number[] = []) => {
+    for (const roomId of new Set(roomIds)) {
+      if (roomId === undefined || keep.includes(roomId) || openIds.current.includes(roomId) || wallOnlyRef.current.includes(roomId)) continue
+      void window.api.rooms.leave(roomId).catch(() => {})
+    }
+  }, [])
+
   const refresh = useCallback(async (roomId: number) => {
     const info = await window.api.rooms.refresh(roomId)
-    if (info) { applyLive({ type: 'refresh', info }, roomId); dispatch({ type: 'refresh', info }) }
+    if (!info) return
+    // A full read has the pinned SCs: the column's later read of them is not needed.
+    if (info.superChats !== undefined) filler.current?.done(roomId)
+    applyLive({ type: 'refresh', info }, roomId); dispatch({ type: 'refresh', info })
   }, [])
 
   /**
@@ -589,6 +631,8 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
       try { await leave(roomId); closed.push(roomId) }
       catch (error) { return { closed, failedClose: { roomId, error }, failedOpen: [] } }
     }
+    // Rooms that failed to open give up their place; the ones the layout has are opened again below.
+    letGo(pendingRef.current.filter(item => item.error).map(item => item.roomId), ids)
     setPending(list => list.filter(item => !item.error))
     if (ids.some((id, index) => id !== orderRef.current[index]) || ids.length !== orderRef.current.length) saveOrder(ids)
     const keys = missing.map((room) => `layout:${room.roomId}:${++joinSeq.current}`)
@@ -596,7 +640,7 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     setPending((list) => [...list, ...missing.map((room, i) => ({ key: keys[i], roomId: room.roomId, label: room.label }))])
     const results = await settledMap(missing, 3, (room, i) => join(String(room.roomId), keys[i]))
     return { closed, failedOpen: missing.filter((_, i) => results[i].status === 'rejected') }
-  }, [join, leave, saveOrder, keepAsColumn])
+  }, [join, leave, saveOrder, keepAsColumn, letGo])
 
   /** Moves a room to `to` (index in the current order); the saved room list follows the new order. */
   const ordered = rooms.filter(room => !wallOnly.includes(room.info.roomId)).sort((a, b) => savedOrder.indexOf(a.info.roomId) - savedOrder.indexOf(b.info.roomId))
@@ -615,13 +659,30 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     saveOrder(orderRef.current.map((id) => visible.has(id) ? ids[at++] : id))
   }, [saveOrder])
 
-  // Failed restores retain their saved slots. Network completion order never determines column order.
+  // Failed restores retain their saved slots. Network completion order never determines column order. Once every room
+  // has answered, the main process hears which rooms this page keeps: after a reload it closes the rest of what the old
+  // page left open (src/main/room-reconcile.ts). The failed ones are kept, still listed; removing one closes it.
   useEffect(() => {
     if (restored.current) return
     restored.current = true
     const saved = orderRef.current.slice()
-    void settledMap(saved, 3, id => join(String(id), `restore:${id}`).catch(err => console.warn(`restore room ${id} failed`, err)))
+    void settledMap(saved, 3, id => join(String(id), `restore:${id}`).catch(err => console.warn(`restore room ${id} failed`, err))).then(() => {
+      const keep = new Set([...orderRef.current, ...openIds.current, ...wallOnlyRef.current, ...parkedRef.current.keys()])
+      for (const item of pendingRef.current) if (item.roomId !== undefined) keep.add(item.roomId)
+      return window.api.rooms.reconcile([...keep])
+    }).catch(() => {})
   }, [join])
+
+  /** Opens again every room whose placeholder says it failed, three at a time, each in its own slot. */
+  const retryFailed = useCallback(() => {
+    const failed = pendingRef.current.filter(item => item.error && item.roomId !== undefined)
+    if (failed.length) void settledMap(failed, 3, item => join(String(item.roomId), item.key).catch(() => {}))
+  }, [join])
+  // Back online: the rooms that failed (a start with the network not up yet) are tried again by themselves.
+  useEffect(() => {
+    addEventListener('online', retryFailed)
+    return () => removeEventListener('online', retryFailed)
+  }, [retryFailed])
 
   // Rooms and restore placeholders follow the saved order; rooms being added go last.
   const rank = (roomId: number | undefined): number => {
@@ -633,6 +694,10 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     ...pending.filter((item) => item.roomId === undefined || !openIds.current.includes(item.roomId)).map((item) => ({ kind: 'pending' as const, pending: item })),
   ].sort((a, b) => rank(a.kind === 'room' ? a.room.info.roomId : a.pending.roomId) - rank(b.kind === 'room' ? b.room.info.roomId : b.pending.roomId))
 
-  const dismissPending = (key: string, roomId?: number) => { setPending(list => list.filter(item => item.key !== key)); if (roomId && !openIds.current.includes(roomId)) saveOrder(orderRef.current.filter(id => id !== roomId)) }
-  return { rooms: ordered, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending }
+  const dismissPending = (key: string, roomId?: number) => {
+    setPending(list => list.filter(item => item.key !== key))
+    if (roomId && !openIds.current.includes(roomId)) saveOrder(orderRef.current.filter(id => id !== roomId))
+    letGo([roomId])
+  }
+  return { rooms: ordered, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending, retryFailed }
 }

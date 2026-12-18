@@ -8,9 +8,10 @@ import type { RevenueSource } from '@shared/types'
 import { Copy, Download, Trash2 } from '@icons'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { FloatingPanel } from './FloatingPanel'
+import { ConfirmActions } from './ConfirmActions'
 import { superChatTierStyle } from './superChats'
 import { errorMessage, toast } from './toasts'
-import { readLedger, setLedgerSnapshot, useLedger } from './useLedger'
+import { useLedger } from './useLedger'
 
 const PAGE = 100
 const STATUS_LABEL: Record<LedgerStatus, string> = { paid: '已支出', unknown: '待核实', none: '未扣费' }
@@ -20,11 +21,7 @@ const dayLabel = (ts: number): string => new Date(ts).toLocaleDateString('zh-CN'
 const monthLabel = (key: string): string => `${key.slice(0, 4)} 年 ${Number(key.slice(5))} 月`
 const stateLabel = (entry: LedgerEntry): string => entry.verdict ? LEDGER_VERDICT_LABEL[entry.verdict] : LEDGER_STATE_LABEL[entry.state]
 
-/** Runs a ledger action and puts its returned snapshot into the store; failures become a toast. */
-async function act(run: () => Promise<LedgerSnapshot>, failure: string): Promise<boolean> {
-  try { setLedgerSnapshot(await run()); return true }
-  catch (err) { toast(`${failure}：${errorMessage(err)}`); return false }
-}
+type LedgerAction = (run: () => Promise<LedgerSnapshot>, failure: string) => Promise<boolean>
 
 function TotalCard({ label, totals, active, onClick }: { label: string; totals: LedgerTotals; active?: boolean; onClick?: () => void }) {
   const body = <>
@@ -37,7 +34,7 @@ function TotalCard({ label, totals, active, onClick }: { label: string; totals: 
     : <div className="ledger-card">{body}</div>
 }
 
-function Detail({ entry }: { entry: LedgerEntry }) {
+function Detail({ entry, act }: { entry: LedgerEntry; act: LedgerAction }) {
   const [note, setNote] = useState(entry.note ?? '')
   const [busy, setBusy] = useState(false)
   useEffect(() => setNote(entry.note ?? ''), [entry.note])
@@ -83,9 +80,13 @@ function Detail({ entry }: { entry: LedgerEntry }) {
 }
 
 /** Local record of payments made from this app; it never contacts Bilibili. */
-export function LedgerPanel({ onClose }: { onClose: () => void }) {
+export function LedgerPanel({ uid, onClose }: { uid: number; onClose: () => void }) {
   const titleId = useId()
-  const { snapshot: ledger, error: readError } = useLedger()
+  const { snapshot: ledger, error: readError, readLedger, setLedgerSnapshot } = useLedger(uid)
+  const act: LedgerAction = async (run, failure) => {
+    try { setLedgerSnapshot(await run()); return true }
+    catch (err) { toast(`${failure}：${errorMessage(err)}`); return false }
+  }
   const [filter, setFilter] = useState<LedgerFilter>({})
   const [limit, setLimit] = useState(PAGE)
   const [expanded, setExpanded] = useState<string>()
@@ -102,17 +103,15 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
   const entries = ledger?.entries ?? []
   const preferences = ledger?.preferences
   const view = useMemo(() => {
-    const scoped = filter.uid === undefined ? entries : filterLedger(entries, { uid: filter.uid })
     const filtered = filterLedger(entries, filter)
     const anchors = new Map<number, string>()
     for (const entry of entries) if (!anchors.has(entry.anchorUid)) anchors.set(entry.anchorUid, entry.anchorName || `UID ${entry.anchorUid}`)
     return {
-      today: ledgerTotals(scoped.filter((e) => dayKey(e.at) === dayKey(now))),
-      month: ledgerTotals(filterLedger(scoped, { month: monthKey(now) })),
-      all: ledgerTotals(scoped),
+      today: ledgerTotals(entries.filter((e) => dayKey(e.at) === dayKey(now))),
+      month: ledgerTotals(filterLedger(entries, { month: monthKey(now) })),
+      all: ledgerTotals(entries),
       filtered, totals: ledgerTotals(filtered), ranking: anchorTotals(filtered).slice(0, 5), paidByDay: paidGoldByDay(filtered),
       months: [...new Set(entries.map((e) => monthKey(e.at)))].sort().reverse(),
-      accounts: [...new Set(entries.map((e) => e.uid))],
       anchors: [...anchors].sort((a, b) => a[1].localeCompare(b[1], 'zh-CN')),
     }
   }, [entries, filter, now])
@@ -136,18 +135,18 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
   }
   const exportCsv = (): Promise<void> => run(async () => {
     try {
-      const path = await window.api.ledger.exportCsv(filter)
+      const path = await window.api.ledger.exportCsv({ ...filter, uid })
       if (path) toast(`已导出 ${view.filtered.length} 条记录：${path}`, 'ok', { duration: 6000 })
       return true
     } catch (err) { toast(`导出失败：${errorMessage(err)}`); return false }
   })
 
   return <FloatingPanel className="ledger-panel" titleId={titleId} storageKey="kaleido.ledgerPanel.position" title="消费账本"
-    subtitle="仅记录本应用内的送礼和 SC，保存在本机" onClose={onClose}>
+    subtitle={uid ? `UID ${uid} · 仅保存在本机` : '仅保存在本机'} onClose={onClose}>
     {readError && <div className="revenue-warning"><p role="alert">读取账本失败：{readError}</p><button type="button" onClick={readLedger}>重新读取</button></div>}
     {!ledger ? !readError && <p className="hint" role="status">正在读取…</p> : <>
       {!preferences?.enabled && <p className="revenue-warning">记账已关闭，新的付款不会记录。</p>}
-      <div className="ledger-cards">
+      {!!uid && <div className="ledger-cards">
         <TotalCard label="今日" totals={view.today}/>
         <TotalCard label="本月" totals={view.month} active={filter.month === monthKey(now) && !filter.status}
           onClick={() => setFilter((current) => ({ ...current, month: monthKey(now), status: undefined }))}/>
@@ -156,18 +155,13 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
           onClick={() => pick('status', filter.status === 'unknown' ? undefined : 'unknown')}>
           <span>待核实</span><b><Yen/>{yuan(view.all.unknownGold)}</b><small>{view.all.unknownCount} 笔，点此查看</small>
         </button>}
-      </div>
+      </div>}
 
       {entries.length > 0 && <div className="ledger-filters">
         <select aria-label="按月份筛选" value={filter.month ?? ''} onChange={(e) => pick('month', e.target.value || undefined)}>
           <option value="">全部月份</option>
           {view.months.map((key) => <option key={key} value={key}>{monthLabel(key)}</option>)}
         </select>
-        {view.accounts.length > 1 && <select aria-label="按账号筛选" value={filter.uid ?? ''}
-          onChange={(e) => pick('uid', e.target.value ? Number(e.target.value) : undefined)}>
-          <option value="">全部账号</option>
-          {view.accounts.map((uid) => <option key={uid} value={uid}>UID {uid}</option>)}
-        </select>}
         <select aria-label="按主播筛选" value={filter.anchorUid ?? ''} onChange={(e) => pick('anchorUid', e.target.value ? Number(e.target.value) : undefined)}>
           <option value="">全部主播</option>
           {view.anchors.map(([uid, name]) => <option key={uid} value={uid}>{name}</option>)}
@@ -197,7 +191,8 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
         </li>)}
       </ol>}
 
-      {!entries.length ? <p className="ledger-empty">暂无记录。在本应用内送礼或发 SC 后会自动记在这里。</p>
+      {!uid ? <p className="ledger-empty">登录后可查看当前账号的消费记录</p>
+        : !entries.length ? <p className="ledger-empty">暂无记录</p>
         : !view.filtered.length ? <p className="ledger-empty">没有符合筛选条件的记录。</p>
         : <ol className="ledger-days">
           {days.map((day) => <li key={day.key}>
@@ -216,7 +211,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
                     <span className="ledger-amount">{entry.source === 'bag' ? '背包' : <><Yen/>{yuan(entry.totalGold)}</>}</span>
                     <span className="ledger-state">{stateLabel(entry)}</span>
                   </button>
-                  {open && <Detail entry={entry}/>}
+                  {open && <Detail entry={entry} act={act}/>}
                 </li>
               })}
             </ul>
@@ -226,6 +221,7 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
         显示更多（余 {view.filtered.length - shown.length} 条）</button>}
 
       <footer className="ledger-footer">
+        <p className="hint">记账和提醒设置适用于本机所有账号</p>
         <label className="settings-toggle ledger-toggle">
           <input type="checkbox" checked={!!preferences?.enabled} disabled={busy}
             onChange={(e) => void run(() => act(() => window.api.ledger.preferences({ enabled: e.target.checked }), '保存失败'))}/>
@@ -246,17 +242,16 @@ export function LedgerPanel({ onClose }: { onClose: () => void }) {
           </label>
           <button type="submit" disabled={busy || reminder === undefined || reminderGold === undefined}>保存</button>
         </form>
-        <p className="hint">本月支出达到提醒线时在付款确认页提示，不阻止付款。</p>
+        <p className="hint">本月支出达到提醒线时，在核对订单和付款结果中提示。</p>
         <div className="ledger-actions">
           <button type="button" disabled={busy || !view.filtered.length} onClick={() => void exportCsv()}>
             <Download size={14} aria-hidden/>导出 CSV{filtering ? '（当前筛选）' : ''}</button>
           {clearing
-            ? <span className="ledger-clear-confirm" role="group" aria-label="确认清空">
-              清空全部 {entries.length} 条记录，不能撤销？
-              <button type="button" onClick={() => setClearing(false)}>取消</button>
-              <button type="button" className="payment-danger" disabled={busy}
-                onClick={() => void run(async () => { const ok = await act(() => window.api.ledger.clear(), '清空失败'); if (ok) setClearing(false); return ok })}>确认清空</button>
-            </span>
+            ? <div className="ledger-clear-confirm">
+              清空当前账号全部 {entries.length} 条记录，不能撤销？
+              <ConfirmActions label="清空当前账号的账本" action="确认清空" onCancel={() => setClearing(false)}
+                onConfirm={() => { setClearing(false); void run(() => act(() => window.api.ledger.clear(uid), '清空失败')) }}/>
+            </div>
             : <button type="button" className="ledger-clear" disabled={busy || !entries.length} onClick={() => setClearing(true)}>
               <Trash2 size={14} aria-hidden/>清空账本</button>}
         </div>

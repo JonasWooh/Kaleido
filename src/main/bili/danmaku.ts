@@ -1,8 +1,9 @@
-import { customDanmakuLength, DANMAKU_SEND_INTERVAL_MS } from '../../shared/danmaku'
+import { customDanmakuLength, DANMAKU_SEND_INTERVAL_MS, UnconfirmedSendError } from '../../shared/danmaku'
 import type { EmoticonCatalog, RoomSendConfig, SendDanmakuResult } from '@shared/types'
 import type { AuthService } from './auth'
 import type { CookieJar } from './cookies'
-import { biliData, biliRequest } from './http'
+import { BiliApiError, biliData, biliRequest } from './http'
+import { RISK_CODES } from '../reconnect'
 import { signWbi } from './wbi'
 import { parseChargeEmoticonPack, parseEmoticonPacks } from './emoticons'
 
@@ -37,6 +38,18 @@ function echoedType(data: unknown): number | undefined {
     const type = typeof extra === 'string' ? (JSON.parse(extra) as { dm_type?: unknown } | null)?.dm_type : undefined
     return typeof type === 'number' ? type : undefined
   } catch { return undefined }
+}
+
+/**
+ * For a send the page asked for: errors cross IPC as text only, so one that reached B 站 with no answer comes back as a
+ * result the page can branch on. Main-process callers (独轮车, 预约) get the `UnconfirmedSendError` itself.
+ */
+export function unconfirmedAsResult(sending: Promise<SendDanmakuResult>): Promise<SendDanmakuResult> {
+  return sending.catch((err: unknown) => {
+    if (!(err instanceof UnconfirmedSendError)) throw err
+    console.warn('[danmaku] submitted without an answer')
+    return { unconfirmed: true }
+  })
 }
 
 export class DanmakuSender {
@@ -153,13 +166,12 @@ export class DanmakuSender {
   private async sendMessage(roomId: number, rawText: string, unique?: string, beforePost?: () => void, customMaxLength?: number): Promise<SendDanmakuResult> {
     this.checkRoom(roomId)
     const override = customMaxLength === undefined ? undefined : customDanmakuLength(customMaxLength)
-    if (this.busyRooms.has(roomId)) throw new Error('该直播间有一条弹幕正在发送，请稍后再试')
+    if (this.busyRooms.has(roomId)) throw new Error('该直播间有一条弹幕正在发送，请稍后重试')
     const generation = this.generation
     const uid = this.auth.uid
     const csrf = this.jar.get('bili_jct')
     if (!uid || !csrf) throw new Error('登录后才能发送弹幕')
     const checkSession = (): void => {
-      beforePost?.()
       if (generation !== this.generation || uid !== this.auth.uid || csrf !== this.jar.get('bili_jct')) throw new Error('登录账号已变化，未发送弹幕')
     }
     this.busyRooms.add(roomId)
@@ -188,18 +200,28 @@ export class DanmakuSender {
 
       const wait = (this.lastSent.get(roomId) ?? 0) + MIN_SEND_INTERVAL_MS - Date.now()
       if (wait > 0) throw new Error(`发送太快了，请 ${Math.ceil(wait / 1000)} 秒后再试`)
+      let submitted = false
       let res: Awaited<ReturnType<typeof biliRequest>>
       try {
-        res = await this.post(roomId, text, settings, csrf, unique ? 1 : 0, checkSession)
+        res = await this.post(roomId, text, settings, csrf, unique ? 1 : 0, checkSession, () => {
+          beforePost?.()
+          submitted = true
+        })
       } catch (err) {
-        this.lastSent.delete(roomId)
-        throw err
+        if (!submitted) throw err
+        if (this.generation === generation) this.lastSent.set(roomId, Date.now())
+        // A risk-control refusal (HTTP 412/429) is a definite answer: nothing went out. The interval still runs, so the
+        // next try does not add to it. A gateway error or a lost reply leaves it open.
+        if (err instanceof BiliApiError && RISK_CODES.has(err.code)) throw err
+        throw new UnconfirmedSendError()
       }
 
       if (res.code !== 0) {
         // Failed sends don't count towards the local cooldown.
         this.lastSent.delete(roomId)
         if (catalog) this.invalidateEmoticons(catalog)
+        // Not logged in: the session may have expired elsewhere. A fresh check tells every window and service at once.
+        if (res.code === -101) this.auth.recheck?.()
         throw new Error(`${res.message || '发送失败'} [${res.code}]`)
       }
       // An accepted sticker is echoed with dm_type 1 (seen 2026-12-01). 0 means it went out as its token text.
@@ -219,11 +241,12 @@ export class DanmakuSender {
     if (!Number.isSafeInteger(roomId) || roomId < 1) throw new Error('无效的直播间号')
   }
 
-  private async post(roomId: number, text: string, settings: DanmuSettings, csrf: string, dmType: number, checkSession: () => void) {
-    // Rooms send independently. A stale account, task or room is caught here, right before anything is submitted.
+  private async post(roomId: number, text: string, settings: DanmuSettings, csrf: string, dmType: number, checkSession: () => void, beforePost?: () => void) {
     checkSession()
     const query = await signWbi({ web_location: '444.8' })
     checkSession()
+    // This also marks a reservation submitted. Run it once, after signing and the last session check.
+    beforePost?.()
     this.lastSent.set(roomId, Date.now())
     return biliRequest<unknown>(`${LIVE_API}/msg/send?${query}`, {
       referer: `https://live.bilibili.com/${roomId}`,

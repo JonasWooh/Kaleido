@@ -60,11 +60,36 @@ exports.run = async context => {
   assert.deepEqual(data.sends, ['美国 assistant ***'])
   assert.equal(await ui.evaluate('JSON.parse(localStorage.getItem("autoSendDraft.v1:456")).text'), '美国 assistant 刷单返利')
 
+  // The top bar's list says why a task paused; one paused by an error continues only after a second choice beside it,
+  // as the room's own continue opens the panel first.
+  data.autoSendError = Error('模拟拒绝 [10030]')
+  await scheduler.start({ roomId: 456, mode: 'repeat', text: '顶栏继续', intervalMode: 'fixed', minSeconds: 1.5, maxSeconds: 1.5, repeatCount: 0, customMaxLength: 20 })
+  await until(() => scheduler.state(456)?.phase === 'paused', 'a refused send pauses the task')
+  await ui.click('.auto-send-chip')
+  await ui.wait('document.querySelector(".auto-send-task-note.is-error")?.textContent==="未发送：模拟拒绝 [10030]，任务已暂停"')
+  await ui.click('.auto-send-task [aria-label=继续]')
+  await ui.wait('document.querySelector(".auto-send-task .confirm-actions")')
+  assert.equal(scheduler.state(456).phase, 'paused', 'continuing from the top bar asks first')
+  await ui.button('.auto-send-task .confirm-actions', '取消'); await ui.wait('!document.querySelector(".auto-send-task .confirm-actions")')
+  assert.equal(scheduler.state(456).phase, 'paused')
+  data.autoSendError = undefined
+  await ui.click('.auto-send-task [aria-label=继续]')
+  await ui.button('.auto-send-task .confirm-actions', '重试当前条并继续')
+  await until(() => data.sends.at(-1) === '顶栏继续', 'the confirmed continue sends the current line again')
+  await ui.wait('!document.querySelector(".auto-send-task-note")')
+  await ui.click('.auto-send-task [aria-label=停止]')
+  await ui.wait('!document.querySelector(".auto-send-chip")')
+
   // Deliberately delay send-config. The action helper must wait rather than lose a disabled click.
   let releaseConfig
   data.configGate = new Promise(resolve => { releaseConfig = resolve })
   await reload()
   await ui.wait('document.querySelector("[aria-label=打开直播表情]")?.disabled')
+  // The field can be typed in meanwhile (once signed in); only sending waits for the config.
+  await ui.wait('!document.querySelector(".danmaku-input textarea").disabled', 'the field is open while the send config loads')
+  await ui.fill('.danmaku-input textarea', '先打的字', 'HTMLTextAreaElement')
+  assert.deepEqual(await ui.evaluate('[document.querySelector("[aria-label=发送弹幕]").disabled,document.querySelector("[aria-label=打开直播表情]").disabled]'), [true, true], 'sending waits for the config')
+  await ui.fill('.danmaku-input textarea', '', 'HTMLTextAreaElement')
   const opening = ui.click('[aria-label=打开直播表情]')
   await ui.frames()
   assert.equal(await ui.evaluate('document.querySelector("[aria-label=打开直播表情]").getAttribute("aria-expanded")'), 'false')
@@ -116,6 +141,13 @@ exports.run = async context => {
     await ui.click(`${column} .composer-toggle`); await ui.settled(`${column} .composer`)
     assert.equal(await ui.evaluate(`getComputedStyle(document.querySelector('${column} [data-event-id=echo]')).opacity`), '1')
     await clock.advance(2400); await ui.wait(`!document.querySelector('${feedback}')`)
+    // The same words from a hidden sender (uid 0) may be someone else's: 已发送, not 已出现在直播间.
+    await post('隐身的回显'); await ui.wait(`document.querySelector('${feedback}.pending')`)
+    send('room:events', [{ roomId: 456, events: [event('hidden-echo', '隐身的回显', { uid: 0, uname: '' })] }])
+    await ui.wait(`document.querySelector('${column} [data-event-id=hidden-echo]')`)
+    await clock.advance(1000)
+    await ui.wait(`document.querySelector('${feedback}.ok')?.textContent==="已发送"`)
+    await clock.advance(2400); await ui.wait(`!document.querySelector('${feedback}')`)
 
     // The same real composer must ignore old echoes after both a warning and a failed newer send.
     await post('晚到的文字回显'); await ui.wait(`document.querySelector('${feedback}.pending')`)
@@ -132,10 +164,63 @@ exports.run = async context => {
     await ui.wait(`document.querySelector('${feedback}.error')?.textContent==="本次发送失败"`)
     assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '失败的文字', 'restore a failed send to an untouched draft')
     send('room:events', [{ roomId: 456, events: [event('late-sticker', '房间表情', { emoteId: sticker.id, emoteUrl: image })] }])
-    await ui.wait(`document.querySelector('${column} [data-event-id=late-sticker]')`)
+    await ui.wait(`document.querySelector('${column} [data-event-id=late-sticker] img.emote')?.complete`)
+    // A sticker row is as tall as the sticker; its time sits at the row's bottom right, as on a text row's last line.
+    assert.deepEqual(await ui.evaluate(`(()=>{const row=document.querySelector('${column} [data-event-id=late-sticker]'),img=row.querySelector('img.emote').getBoundingClientRect(),time=row.querySelector('.ev-time').getBoundingClientRect();return {tall:img.height>40,bottom:Math.abs(time.bottom-img.bottom)<=8,right:time.left>img.right}})()`),
+      { tall: true, bottom: true, right: true }, 'the sticker row\'s time is at its bottom right')
+    if (process.env.KALEIDO_UI_SHOTS) {
+      const bubble = { color: '#3d7eff' }
+      send('room:events', [{ roomId: 456, events: [
+        event('shot-short', '好', { uid: 31, uname: '短句', bubble }), event('shot-mid', '这一句不长也不短', { uid: 32, uname: '中句', bubble }),
+        event('shot-long', '这一句很长，长到在这个宽度下要换一行才能放下，看看时间落在哪里', { uid: 33, uname: '长句', bubble }),
+        event('shot-plain', '没有气泡的一句', { uid: 34, uname: '普通' })] }])
+      await ui.wait(`document.querySelector('${column} [data-event-id=shot-plain]')`)
+      const shot = require('../support/shots.cjs')
+      const theme = await ui.evaluate('document.documentElement.getAttribute("data-theme")')
+      const point = async id => win.webContents.sendInputEvent({ type: 'mouseMove', ...await ui.evaluate(`(()=>{const r=document.querySelector('${column} [data-event-id=${id}] .text').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`) })
+      for (const mode of ['light', 'dark']) {
+        await ui.evaluate(`document.documentElement.dataset.theme=${JSON.stringify(mode)}`)
+        await win.webContents.sendInputEvent({ type: 'mouseMove', x: 900, y: 600 }); await shot(ui, `chat-rows-${mode}`)
+        await point('shot-long'); await shot(ui, `chat-rows-${mode}-hover-long`)
+        await point('shot-short'); await shot(ui, `chat-rows-${mode}-hover-short`)
+      }
+      await win.webContents.sendInputEvent({ type: 'mouseMove', x: 900, y: 600 })
+      await ui.evaluate(`(()=>{const t=${JSON.stringify(theme)};t===null?document.documentElement.removeAttribute("data-theme"):document.documentElement.setAttribute("data-theme",t)})()`)
+      await ui.wait('!document.querySelector(".event-list .message-actions button")')
+    }
     assert.equal(await ui.evaluate(`document.querySelector('${feedback}').textContent`), '本次发送失败')
     await clock.advance(3000); assert.equal(await ui.evaluate(`!!document.querySelector('${feedback}.error')`), true)
     await clock.advance(5000); await ui.wait(`!document.querySelector('${feedback}')`)
+
+    // Submitted with no answer (it may have gone out): the text stays out of the field while its echo may still come,
+    // and the room's interval runs as it does in the main process. An echo settles it; without one the text goes back.
+    data.sendOutcome = { unconfirmed: true }; await post('未确认的文字')
+    await ui.wait(`document.querySelector('${feedback}.pending')?.textContent==="未收到回执，核对回显中…"`)
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '')
+    assert.equal(await ui.evaluate(`document.querySelector('${column} [aria-label=发送弹幕]').classList.contains('is-cooling')`), true)
+    send('room:events', [{ roomId: 456, events: [event('unconfirmed-echo', '未确认的文字')] }])
+    await ui.wait(`document.querySelector('${feedback}.ok')?.textContent==="已出现在直播间"`)
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '', 'an echoed text is not offered again')
+    await post('没有回显的文字'); await ui.wait(`document.querySelector('${feedback}.pending')`)
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '')
+    await clock.advance(6000)
+    await ui.wait(`document.querySelector('${feedback}.warn')?.textContent==="未收到回执和回显，请核对后再发"`)
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '没有回显的文字', 'with no echo the text goes back to an untouched draft')
+    await clock.advance(8000); await ui.wait(`!document.querySelector('${feedback}')`)
+    await ui.fill(field, '', 'HTMLTextAreaElement')
+    // A lost reply comes back only after the request's own timeout, longer than the echo wait: an echo that arrived
+    // meanwhile still counts, and the text is not offered again.
+    let releaseLost
+    data.sendOutcome = new Promise(resolve => { releaseLost = resolve })
+    await post('回执很慢的文字')
+    await until(() => data.sentDanmaku.at(-1) === '回执很慢的文字', 'slow send submitted')
+    await clock.advance(7000)
+    send('room:events', [{ roomId: 456, events: [event('slow-unconfirmed-echo', '回执很慢的文字')] }])
+    await ui.wait(`document.querySelector('${column} [data-event-id=slow-unconfirmed-echo]')`)
+    releaseLost({ unconfirmed: true })
+    await ui.wait(`document.querySelector('${feedback}.ok')?.textContent==="已出现在直播间"`)
+    assert.equal(await ui.evaluate(`document.querySelector('${field}').value`), '', 'an echo before the late answer is not missed')
+    await clock.advance(2400); await ui.wait(`!document.querySelector('${feedback}')`)
 
     // Native typing appends to the field; replacing its whole value can hide a stale prefix.
     let releaseTyping
@@ -195,7 +280,7 @@ exports.run = async context => {
     } finally { emulation.detach() }
 
     // Exiting sent history, including folding its composer, never submits the selection.
-    await ui.evaluate(`(async()=>{const h=await import('/src/sentHistory.ts');for(let i=0;i<130;i++)h.rememberSent(456,'历史弹幕 '+i)})()`)
+    await ui.evaluate(`(async()=>{const h=await import('/src/sentHistory.ts');for(let i=0;i<130;i++)h.rememberSent(123,456,'历史弹幕 '+i)})()`)
     const before = data.sentDanmaku.length
     for (const exit of ['Escape', 'Enter', 'click', 'fold']) {
       await ui.fill(field, '保留草稿', 'HTMLTextAreaElement')
@@ -240,29 +325,48 @@ exports.run = async context => {
     data.sendOutcome = {}
     send('room:events', [{ roomId: 456, events: [event('repeat', '重复内容', { uid: 9, uname: '别人' })] }])
     // A row's copy and +1 buttons exist only while the pointer or the keyboard is on it; its text must not move for
-    // them, so the place they go into is as wide empty as filled, and holds nothing in the other rows.
+    // them, so they float over the line's end, as wide empty as filled, and the other rows hold nothing.
     await ui.wait('document.querySelector("[data-event-id=repeat] .message-actions")')
     const actionsWidth = () => ui.evaluate('document.querySelector("[data-event-id=repeat] .message-actions").getBoundingClientRect().width')
     const emptyWidth = await actionsWidth()
+    const repeatLine = () => ui.evaluate('(()=>{const row=document.querySelector("[data-event-id=repeat]"),r=row.getBoundingClientRect(),t=row.querySelector(".text").getBoundingClientRect(),time=row.querySelector(".ev-time").getBoundingClientRect();return {text:[t.x-r.x,t.y-r.y,t.width,t.height,r.height].map(Math.round),sameLine:Math.abs(time.y+time.height/2-(t.y+t.height/2))<4}})()')
+    const lineBefore = await repeatLine()
+    assert.equal(lineBefore.sameLine, true, 'a short message keeps its time on its own line')
     assert.equal(await ui.evaluate('document.querySelectorAll(".event-list .message-actions button").length'), 0, 'no row carries buttons until one is pointed at')
     // The real pointer, not a made-up event: moved over the row's text, the buttons come and can be seen and clicked.
     await ui.settled('.room-slot')
     const onRow = await ui.evaluate('(()=>{const r=document.querySelector("[data-event-id=repeat] .text").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()')
     win.webContents.sendInputEvent({ type: 'mouseMove', ...onRow })
     await ui.wait('document.querySelector("[data-event-id=repeat] [aria-label=复制弹幕]")')
-    assert.equal(await actionsWidth(), emptyWidth, 'the buttons take exactly the room kept for them')
+    assert.equal(await actionsWidth(), emptyWidth, 'the buttons keep their width')
+    assert.deepEqual(await repeatLine(), lineBefore, 'the text does not move for the buttons')
     assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [aria-label=复制弹幕]").length'), 1, 'one row at a time has the buttons')
     await ui.wait('getComputedStyle(document.querySelector("[data-event-id=repeat] .message-actions")).opacity === "1"')
     assert.equal(await ui.evaluate('(()=>{const b=document.querySelector("[data-event-id=repeat] [aria-label=复制弹幕]"),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b})()'), true, 'the copy button is what the pointer meets where it is drawn')
     await ui.pointerClick('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
     await ui.wait(`document.querySelector('${feedback}.send-status.pending')?.textContent.includes('等待回显')`)
     data.sendOutcome = { warning: '本次加一被屏蔽' }
+    // Inside the room's interval a +1 waits for it (the list greys +1 meanwhile) instead of being refused.
+    const repeatsBefore = data.sentDanmaku.length
     await ui.click('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
+    await ui.wait(`document.querySelector('${column} .event-list[data-repeating]')`); await ui.frames()
+    assert.equal(data.sentDanmaku.length, repeatsBefore, 'a +1 inside the interval is not sent yet')
+    assert.equal(await ui.evaluate(`!!document.querySelector('${feedback}.error')`), false)
+    await clock.advance(1500)
     await ui.wait(`document.querySelector('${feedback}.warn')`)
+    assert.equal(data.sentDanmaku.length, repeatsBefore + 1)
     send('room:events', [{ roomId: 456, events: [event('late-repeat', '重复内容')] }])
     await ui.wait('document.querySelector("[data-event-id=late-repeat]")')
     assert.equal(await ui.evaluate(`document.querySelector('${feedback}').textContent`), '本次加一被屏蔽')
     await clock.advance(8000); await ui.wait(`!document.querySelector('${feedback}')`)
+    // The account's own danmaku: copy, but no +1, as in its right-click menu. The place keeps its width.
+    send('room:events', [{ roomId: 456, events: [event('own-row', '自己说的')] }])
+    await ui.wait('document.querySelector("[data-event-id=own-row] .message-actions")')
+    const ownEmpty = await ui.evaluate('document.querySelector("[data-event-id=own-row] .message-actions").getBoundingClientRect().width')
+    await ui.hover('[data-event-id=own-row] .text')
+    await ui.wait('document.querySelector("[data-event-id=own-row] [aria-label=复制弹幕]")')
+    assert.deepEqual(await ui.evaluate('[!!document.querySelector("[data-event-id=own-row] [aria-label=加一发送相同弹幕]"),document.querySelector("[data-event-id=own-row] .message-actions").getBoundingClientRect().width]'),
+      [false, ownEmpty], 'no +1 on the account\'s own danmaku')
   } finally { await clock.restore() }
   const beforeRetry = data.sentDanmaku.length
   data.readConfig = () => { throw Error('模拟发送配置读取失败') }
@@ -291,4 +395,23 @@ exports.run = async context => {
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'highlight-alert')
   await ui.evaluate('[...document.querySelectorAll(".toast")].find(el=>el.textContent.includes("来一下")).querySelector(".toast-action").click()')
   await ui.wait('![...document.querySelectorAll(".toast:not(.is-leaving)")].some(el=>el.textContent.includes("来一下"))')
+
+  // One combo crosses two 25-row chunk boundaries. Slide the 200-event window past both ends.
+  let delivered = 0
+  const rows = Array.from({ length: 600 }, (_, i) => {
+    const base = { ...named('combo-' + i, 'message ' + i), uid: 123 }
+    return i === 9 || i === 61 ? { ...base, kind: 'gift', giftName: '花', giftId: 7, action: '送出', num: 1,
+      comboId: 'test-combo', coinType: 'gold', totalCoin: 1000 } : base
+  })
+  for (const offset of [0, 25, 100, 200, 400]) {
+    const end = offset + 200
+    send('room:events', [{ roomId: 456, events: rows.slice(delivered, end) }])
+    delivered = end
+    const selector = column + ' .event-list [data-event-id^="combo-"]'
+    const expected = rows.slice(offset, end).map(e => e.id)
+    if (!offset) { expected.splice(61, 1, 'combo-9'); expected.splice(9, 1) }
+    await ui.wait(`document.querySelector('${column} .event-list [data-event-id="combo-${end - 1}"]') && document.querySelectorAll('${selector}').length>=${expected.length}`)
+    await ui.frames()
+    assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('${selector}')].map(e => e.dataset.eventId)`), expected)
+  }
 }

@@ -1,5 +1,5 @@
 // Exercise production wiring with a fresh profile, a real renderer and no desktop or Bilibili access.
-const { app, BaseWindow, BrowserWindow, dialog, ipcMain, session } = require('electron')
+const { app, BaseWindow, BrowserWindow, dialog, ipcMain, safeStorage, session } = require('electron')
 const { mkdirSync, writeFileSync, readFileSync, existsSync } = require('node:fs')
 const { join } = require('node:path')
 const assert = require('node:assert/strict')
@@ -13,6 +13,20 @@ app.disableHardwareAcceleration()
 process.env.ELECTRON_RENDERER_URL = process.env.KALEIDO_SMOKE_URL
 process.env.NODE_ENV = 'development'
 writeFileSync(join(dir, 'settings.json'), JSON.stringify({ saveIntervalSeconds: 17, playbackMode: 'multi-mix', playbackLimit: 6 }))
+// A move to another folder asked for in the last run: the start copies the records there off the main thread while the
+// window comes up (storage.ts `stageRecords`), and nothing opens the database before they are in place.
+const recordsDir = join(process.env.KALEIDO_TEST_DIR, 'main-entry-records')
+{
+  const { ArchiveStore } = require(join(__dirname, '../test-results/integration/main/archive.js'))
+  const seeded = new ArchiveStore(join(dir, 'history.sqlite'))
+  seeded.append([{ roomId: 999, events: [{ kind: 'system', roomId: 999, id: 'moved', ts: Date.now() - 60_000, text: '迁移前的记录' }] }])
+  seeded.remember(999, '迁移前的房间')
+  seeded.close()
+  writeFileSync(join(dir, 'records-location.json'), JSON.stringify({ directory: recordsDir }))
+}
+writeFileSync(join(dir, 'dynamics.json'), JSON.stringify({ version: 2, account: 99, uids: { 456: 789 }, baseline: '123', readMark: '100',
+  followed: { 789: { value: true, at: Date.now() } }, items: [{ id: '123', uid: 789, kind: 'word', name: '测试', publishedAt: Date.now(),
+    text: 'previous-account-item', images: [], url: 'https://t.bilibili.com/123' }] }))
 // Reveal intent is allowed; no native window may appear or take focus.
 for (const Window of [BaseWindow, BrowserWindow]) {
   Window.prototype.show = () => {}
@@ -21,17 +35,36 @@ for (const Window of [BaseWindow, BrowserWindow]) {
     Window.prototype[name] = () => { throw Error(`Unexpected desktop operation: ${name}`) }
   }
 }
+const progress = [], setProgressBar = BaseWindow.prototype.setProgressBar
+BaseWindow.prototype.setProgressBar = function (value, ...rest) { progress.push(value); return setProgressBar.call(this, value, ...rest) }
 dialog.showSaveDialog = async () => ({ canceled: true })
 dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
 dialog.showErrorBox = (_title, message) => { throw Error(message) }
 const fixtureRoomId = 456, sockets = []
+let fixtureLive = 0, fixtureTitle = '收包集成测试'
+let signedIn = false, orders = 0, finishOrder, spiReads = 0
+safeStorage.isAsyncEncryptionAvailable = async () => false
 global.fetch = async input => {
   const path = new URL(input).pathname
+  // The device id cannot be read at first: the room still opens, and its connection reads it again.
+  if (path === '/x/frontend/finger/spi' && spiReads++ === 0) throw new TypeError('fetch failed')
+  if (path === '/x/passport-login/web/qrcode/generate') return Response.json({ code: 0, data: { url: 'https://fixture.invalid', qrcode_key: 'fixture' } })
+  if (path === '/x/passport-login/web/qrcode/poll') {
+    signedIn = true
+    return Response.json({ code: 0, data: { code: 0, url: 'https://fixture.invalid/?SESSDATA=mock&bili_jct=mock' } })
+  }
+  if (path === '/xlive/revenue/v1/order/createOrder') {
+    orders++
+    await new Promise(resolve => { finishOrder = resolve })
+    return Response.json({ code: 0, data: { status: 5, order_id: 'fixture-order' } })
+  }
   const data = {
     '/x/frontend/finger/spi': { b_3: 'fixture-buvid' },
-    '/x/web-interface/nav': { wbi_img: { img_url: 'https://fixture.invalid/' + 'a'.repeat(32), sub_url: 'https://fixture.invalid/' + 'b'.repeat(32) } },
+    '/x/web-interface/nav': { isLogin: signedIn, mid: 123, uname: '本地测试', wbi_img: { img_url: 'https://fixture.invalid/' + 'a'.repeat(32), sub_url: 'https://fixture.invalid/' + 'b'.repeat(32) } },
+    '/xlive/revenue/v1/wallet/myWallet': { gold: 100000 },
+    '/av/v1/SuperChat/config': { rate: 1000, price_configs: [{ id: 30, price: 30, limit: 40, second: 60 }] },
     '/xlive/web-room/v1/index/getInfoByRoom': {
-      room_info: { room_id: fixtureRoomId, short_id: 0, uid: 789, live_status: 0, title: '收包集成测试' },
+      room_info: { room_id: fixtureRoomId, short_id: 0, uid: 789, live_status: fixtureLive, title: fixtureTitle },
       anchor_info: { base_info: { uname: '测试主播' } },
     },
     '/xlive/web-room/v1/index/getDanmuInfo': { token: 'fixture-token', host_list: [{ host: 'fixture.invalid', wss_port: 443 }] },
@@ -60,10 +93,10 @@ global.WebSocket = class extends EventTarget {
     this.dispatchEvent(new MessageEvent('message', { data: Buffer.concat([header, body]) }))
   }
 }
-const channels = new Set(), settingsUpdates = [], register = ipcMain.handle.bind(ipcMain)
+const channels = new Map(), settingsUpdates = [], register = ipcMain.handle.bind(ipcMain)
 ipcMain.handle = (channel, listener) => {
   assert(!channels.has(channel), `Duplicate handler: ${channel}`)
-  channels.add(channel)
+  channels.set(channel, listener)
   register(channel, (event, ...args) => {
     if (channel === 'settings:update') settingsUpdates.push(args[0])
     return listener(event, ...args)
@@ -84,11 +117,15 @@ app.whenReady().then(async () => {
   await ui.wait('document.querySelector(".join-form")')
   // A fresh profile is logged out, so the real entry shows the whole guide including the login safety statement.
   await ui.wait('document.querySelector(".tour-card h2")?.textContent==="打开直播间"')
-  assert.match(await ui.evaluate('document.querySelector(".tour-progress").textContent'), /第 1 \/ 6 步/)
-  await ui.click('.tour'); await ui.click('.tour')
+  assert.equal(await ui.evaluate('document.querySelector(".tour-progress").textContent'), '第 1 / 4 步')
+  await ui.click('.tour')
+  await ui.wait('document.querySelector(".tour-card p")?.textContent.includes("发现")')
+  await ui.click('.tour')
   await ui.wait('document.querySelector(".tour-card h2")?.textContent==="扫码登录"')
   assert.match(await ui.evaluate('document.querySelector(".tour-card p").textContent'), /B 站官方扫码登录.*不上传给开发者/)
-  await ui.click('.tour-skip'); await ui.wait('!document.querySelector(".tour")')
+  await ui.click('.tour')
+  await ui.wait('document.querySelector(".tour-card h2")?.textContent==="设置"')
+  await ui.button('.tour-card', '完成'); await ui.wait('!document.querySelector(".tour")')
   assert.equal((await ui.evaluate('window.api.settings.get()')).saveIntervalSeconds, 17)
   assert.equal((await ui.evaluate('window.api.settings.get()')).blockLotteryDanmaku, true)
   await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=filters]')
@@ -105,7 +142,13 @@ app.whenReady().then(async () => {
   assert.equal((await ui.evaluate('window.api.settings.get()')).playbackLimit, 4)
   await ui.evaluate('window.api.settings.update({saveDanmaku:false,saveIntervalSeconds:19})')
   assert.equal((await ui.evaluate('window.api.settings.get()')).saveDanmaku, false)
-  assert.deepEqual(await ui.evaluate('window.api.history.rooms()'), [])
+  // The records moved at this start: read from the chosen folder, none left behind, no stand-in database.
+  assert.deepEqual((await ui.evaluate('window.api.history.rooms()')).map(room => [room.roomId, room.name]), [[999, '迁移前的房间']])
+  assert.deepEqual(await ui.evaluate('window.api.history.page(999,{before:Number.MAX_SAFE_INTEGER}).then(page=>page.events.map(event=>event.text))'), ['迁移前的记录'])
+  assert(existsSync(join(recordsDir, 'history.sqlite')) && !existsSync(join(dir, 'history.sqlite')) && !existsSync(join(dir, 'history-offline.sqlite')))
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'records-location.json'), 'utf8')), { directory: recordsDir, applied: recordsDir })
+  // The taskbar bar shown while copying (only if the window came up before the copy ended) is cleared once it is done.
+  assert(!progress.includes(2) || progress.at(-1) === -1, JSON.stringify(progress))
   // 录像 through the real handlers and preload: recordings go under the system's videos folder unless another is
   // chosen, and the automatic list is kept in a file of its own.
   const recorder = await ui.evaluate('window.api.recorder.get()')
@@ -121,6 +164,7 @@ app.whenReady().then(async () => {
   await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
   await ui.wait('document.querySelector(".room-column")')
   await until(() => sockets.length === 1, 'the production room WebSocket was opened')
+  assert.equal(spiReads, 2, 'a failed device id read does not stop the room from opening and is retried by the connection')
   await ui.evaluate('window.api.overlay.open(456)')
   const findOverlay = () => BaseWindow.getAllWindows().find(view => view !== win && view.getTitle() === '置顶弹幕')
   await until(findOverlay, 'the overlay window opened')
@@ -129,6 +173,12 @@ app.whenReady().then(async () => {
   const danmu = (text, dm_v2) => ({
     cmd: 'DANMU_MSG', dm_v2, info: [[0, 1, 25, 16777215, Date.now(), 0, 0, 0, 0, 0], text, [1, '观众']],
   })
+  await ui.evaluate('window.api.live.watch([{roomId:456,name:"测试主播"}])')
+  const cached = await ui.evaluate('window.api.dynamics.state()')
+  assert.equal(cached.authors[0].uid, 789)
+  assert.equal(cached.authors[0].followed, undefined)
+  assert.deepEqual([cached.unread, cached.items, cached.readMark], [0, [], undefined])
+  await ui.evaluate('window.api.live.watch([])')
   const socket = sockets[0]
   socket.receive(danmu('过滤用天选口令', 'WAE='))
   socket.receive(danmu('仍应出现的普通弹幕'))
@@ -145,7 +195,43 @@ app.whenReady().then(async () => {
   await overlayUi.wait('[...document.querySelectorAll(".kind-danmaku")].some(row=>row.textContent.includes("关闭后收到的口令"))')
   assert.deepEqual(await history(), ['仍应出现的普通弹幕', '关闭后收到的口令'])
   assert.equal(sockets.length, 1)
+  assert.equal(await overlayUi.evaluate('["ledger","payments","scReservations","revenue"].some(key=>key in window.api)'), false)
+  // The overlay gets only what it uses, and the main process answers it only those channels: nothing that speaks for
+  // the user, deletes or changes what is kept, whatever the page asks.
+  assert.deepEqual(await overlayUi.evaluate('Object.keys(window.api).filter(key=>typeof window.api[key]==="object").sort()'), ['appWindow', 'auth', 'clipboard', 'lottery', 'overlay', 'player', 'popout', 'recorder', 'rooms'])
+  // Besides those groups, the one value every page is handed: the platform's name, by which it names its keys.
+  assert.deepEqual(await overlayUi.evaluate('Object.entries(window.api).filter(([,value])=>typeof value!=="object")'), [['platform', process.platform]])
+  assert.deepEqual(await overlayUi.evaluate('[Object.keys(window.api.rooms), Object.keys(window.api.appWindow).sort(), Object.keys(window.api.clipboard)]'),
+    [['onEvents'], ['info', 'onVisibility', 'openRoomPage'], ['copy']])
+  const overlayContents = findOverlay().webContents
+  const ask = (contents, channel, ...args) => channels.get(channel)({ sender: contents, senderFrame: contents.mainFrame }, ...args)
+  for (const [channel, ...args] of [['history:clear', 456], ['room:send-danmaku', 456, '不应发出'], ['auto-send:start', {}], ['settings:update', { saveDanmaku: false }],
+    ['app:relaunch'], ['clipboard:read'], ['storage:choose-records'], ['preferences:import'], ['room:leave', 456]]) {
+    assert.deepEqual(await ask(overlayContents, channel, ...args), { ok: false, error: '此操作只能在主窗口进行' }, channel)
+  }
+  assert.equal((await ask(overlayContents, 'overlay:state')).ok, true)
+  assert.equal((await ask(win.webContents, 'overlay:state')).ok, true)
+  assert.equal((await ask(overlayContents, 'player:diagnostics', 456)).ok, true, 'a handler that reads the event passes the same check')
+  assert.deepEqual(await ask(overlayContents, 'player:claim', 'x', 456), { ok: false, error: '此操作只能在主窗口进行' })
+  assert.equal((await ui.evaluate('window.api.settings.get()')).saveDanmaku, true, 'the refused update changed nothing')
+  // The refused leave closed nothing: the gifts below still reach the room's tally.
   await ui.evaluate('window.api.overlay.close()')
+  // HTTP repairs a missed start. The later socket confirmation must not reset the new tally a second time.
+  const gift = tid => socket.receive({ cmd: 'SEND_GIFT', data: { tid, uid: 1, uname: '甲', num: 1, giftName: '花', coin_type: 'gold', total_coin: 1000 } })
+  const gold = () => ui.evaluate('window.api.community.sessionRank(456).then(result=>result.totalGold)')
+  gift('old')
+  await until(async () => await gold() === 1000, 'old session gift')
+  fixtureLive = 1; fixtureTitle = ''
+  await ui.evaluate('window.api.community.room("456",true)')
+  await ui.wait('document.querySelector(".room-sub").title===""')
+  assert.equal(await gold(), 0)
+  gift('new')
+  await until(async () => await gold() === 1000, 'new session gift')
+  socket.receive({ cmd: 'LIVE' })
+  gift('third')
+  await until(async () => await gold() === 2000, 'duplicate start keeps new gifts')
+  fixtureLive = 0; fixtureTitle = '收包集成测试'
+  await ui.evaluate('window.api.community.room("456",true)')
   const backup = { format: 'kaleido-preferences', version: 1, exportedAt: new Date().toISOString(), appVersion: 'test', groups: { favorites: [] } }
   await ui.evaluate(`window.api.preferences.backup(${JSON.stringify(backup)})`)
   assert.deepEqual((await ui.evaluate('window.api.preferences.readBackup()')).groups.favorites, [])
@@ -157,8 +243,13 @@ app.whenReady().then(async () => {
   await ui.wait('window.ledgerUpdates.length===1')
   assert.equal((await ui.evaluate('window.api.ledger.get()')).preferences.monthlyReminderGold, 12000)
   assert.equal(await ui.evaluate('window.ledgerUpdates[0].preferences.monthlyReminderGold'), 12000)
-  await ui.evaluate('window.api.ledger.clear()')
-  await ui.wait('window.ledgerUpdates.length===2 && window.ledgerUpdates[1].clear')
+  const signedOut = await ui.evaluate('window.api.ledger.get()')
+  assert.equal(signedOut.uid, 0)
+  assert.deepEqual(signedOut.entries, [])
+  for (const call of ['clear()', 'clear(123)', 'exportCsv({ uid: 123 })']) {
+    assert.equal(await ui.evaluate(`window.api.ledger.${call}.then(() => false, () => true)`), true, `signed out: ${call} must fail`)
+  }
+  assert.equal(await ui.evaluate('window.ledgerUpdates.length'), 1, 'a refused clear sends no update')
   // Reload keeps the same window and reuses the registered IPC handlers.
   await new Promise(resolve => { win.webContents.once('did-finish-load', resolve); win.webContents.reload() })
   await ui.wait('document.querySelector(".account > button.primary")')
@@ -168,11 +259,37 @@ app.whenReady().then(async () => {
   assert.equal((await ui.evaluate('window.api.ledger.get()')).preferences.monthlyReminderGold, 12000)
   // The real main process: what is on disk by kind, the HTTP cache limit, and clearing what can be fetched again.
   const storage = await ui.evaluate('window.api.appWindow.storage()')
-  assert(storage.recordsCustom === false && !storage.recordsPending && !storage.recordsProblem && storage.otherBytes > 0 && storage.cacheBytes >= 0 && storage.recordsBytes >= 0, JSON.stringify(storage))
+  assert(storage.recordsCustom === true && storage.recordsFolder === recordsDir && !storage.recordsPending && !storage.recordsProblem && storage.otherBytes > 0 && storage.cacheBytes >= 0 && storage.recordsBytes >= 0, JSON.stringify(storage))
   assert.equal(await ui.evaluate('window.api.appWindow.storageProblem()'), undefined)
   assert.equal(require('electron').app.commandLine.getSwitchValue('disk-cache-size'), String(128 * 1024 * 1024))
   const cleared = await ui.evaluate('window.api.appWindow.clearCache()')
   assert(cleared.cacheBytes <= storage.cacheBytes && cleared.recordsBytes === storage.recordsBytes, JSON.stringify([storage, cleared]))
+  // Only local fixtures. Hold the mock gateway after submission and exercise the production IPC and exit handlers.
+  assert.equal((await ui.evaluate('window.api.auth.startQr().then(ticket=>window.api.auth.pollQr(ticket.key))')).state, 'success')
+  await ui.evaluate('window.api.payments.set(123,true)')
+  const prepare = () => ui.evaluate('window.api.revenue.prepare({source:"superchat",roomId:456,tierId:30,text:"本地测试"})')
+  const old = await prepare()
+  await ui.evaluate('window.api.payments.set(123,false).then(()=>window.api.payments.set(123,true))')
+  assert.equal((await ui.evaluate(`window.api.revenue.confirm("${old.id}")`)).state, 'failed')
+  assert.equal(orders, 0)
+  const fresh = await prepare()
+  const payment = ui.evaluate(`window.api.revenue.confirm("${fresh.id}")`)
+  await until(() => orders === 1, 'one simulated payment submitted')
+  assert.match(await ui.evaluate('window.api.auth.logout().then(()=>"unexpected",e=>e.message)'), /付款正在处理/)
+  // Scanning in an account is refused the same way, at the moment it would switch; the account stays.
+  assert.match(await ui.evaluate('window.api.auth.startQr().then(ticket=>window.api.auth.pollQr(ticket.key)).then(()=>"unexpected",e=>e.message)'), /付款正在处理/)
+  assert.equal(await ui.evaluate('window.api.payments.get(123).then(()=>true)'), true)
+  let prompt
+  dialog.showMessageBox = async (_win, options) => { prompt = options.detail; return { response: 1 } }
+  win.close()
+  await until(() => !!prompt, 'native exit warning')
+  assert.match(prompt, /已提交，无法撤回/)
+  assert.doesNotMatch(prompt, /会被取消/)
+  finishOrder()
+  assert.equal((await payment).orderId, 'fixture-order')
+  assert.equal(orders, 1)
+  assert.equal((await ui.evaluate('window.api.ledger.get()')).entries[0].orderId, 'fixture-order')
+  await ui.evaluate('window.api.payments.set(123,false)')
   completed = true
   win.close() // Uses the real close -> before-quit -> archive close -> ledger close path.
 }).catch(fail)
@@ -182,7 +299,7 @@ app.on('will-quit', () => {
   const settings = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))
   assert.equal(settings.saveIntervalSeconds, 19)
   assert.equal(settings.blockLotteryDanmaku, false)
-  assert(existsSync(join(dir, 'history.sqlite')))
+  assert(existsSync(join(recordsDir, 'history.sqlite')) && !existsSync(join(dir, 'history.sqlite')))
   assert(existsSync(join(dir, 'ledger.sqlite')))
   assert(existsSync(join(dir, 'window-state.json')))
   console.log('PASS: actual main entry')

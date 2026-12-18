@@ -1,5 +1,5 @@
 import type { DisplayPreferences } from './community'
-import type { ChatEvent, LiveStatus } from './types'
+import type { ChatEvent, ConnState, LiveStatus } from './types'
 /** Always-on-top transparent danmaku window for one open room. */
 export type OverlayMode = 'list' | 'scroll'
 export interface OverlayVideoPosition { x: number; y: number }
@@ -42,6 +42,8 @@ export interface OverlayState {
   roomId?: number
   roomName?: string
   liveStatus?: LiveStatus
+  /** The room's connection to B 站; absent until known. */
+  connection?: ConnState
   /** Locked: clicks pass through to whatever is underneath, and the toolbar is hidden. */
   locked: boolean
   display?: DisplayPreferences

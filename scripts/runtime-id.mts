@@ -22,6 +22,19 @@ import { join } from 'node:path'
 /** The start-up entry and every file it imports. tests/runtime-id.test.ts fails when one of them imports a file not listed. */
 export const BOOT_SOURCES = ['src/main/boot.ts', 'src/main/code-bundle.ts', 'src/main/user-data.ts', 'src/main/update-key.ts']
 
+/**
+ * The Electron version of the package. electron-builder packs the binary in node_modules/electron/dist (`electronDist`),
+ * which `bun node_modules/electron/install.js` downloads separately: after an upgrade whose download did not happen, the
+ * package would carry the old binary under the new version's id, and in-app updates for the new one would reach it.
+ */
+export function electronVersion(root: string): string {
+  const declared = JSON.parse(readFileSync(join(root, 'node_modules/electron/package.json'), 'utf8')).version as string
+  let binary: string | undefined
+  try { binary = readFileSync(join(root, 'node_modules/electron/dist/version'), 'utf8').trim().replace(/^v/, '') } catch { /* not downloaded */ }
+  if (binary !== declared) throw Error(`node_modules/electron is ${declared}, its binary is ${binary ?? 'missing'}: run bun node_modules/electron/install.js`)
+  return declared
+}
+
 export type RuntimePlatform = 'win32' | 'darwin'
 export const RUNTIME_PLATFORMS: readonly RuntimePlatform[] = ['win32', 'darwin']
 /** The platform whose packages a build on this machine makes: a Mac builds Mac packages, everything else Windows ones. */
@@ -48,7 +61,7 @@ export function runtimeParts(root: string, platform: RuntimePlatform = 'win32'):
   const { files: _files, directories: _directories, ...build } = JSON.parse(text('package.json')).build as Record<string, unknown>
   for (const other of RUNTIME_PLATFORMS) if (other !== platform) for (const section of PLATFORM_SECTIONS[other]) delete build[section]
   const shared = {
-    electron: JSON.parse(text('node_modules/electron/package.json')).version as string,
+    electron: electronVersion(root),
     boot: Object.fromEntries(BOOT_SOURCES.map(path => [path, hash(text(path))])),
     build,
   }

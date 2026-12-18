@@ -68,10 +68,11 @@ function liveHls(fixture, MP4) {
 /** Code to run in a secure-context page (WebCodecs); resolves with base64 payloads. */
 // `barcode` adds the frame's number to the picture itself, so two elements showing the stream can be compared frame by
 // frame: 16 blocks along the top, a ninth of the height. Blocks 0–7 are the number's bits (white = 1), blocks 8–15 the
-// same bits inverted, which tells a clean read from a blend of two frames. Numbers repeat every 4 s (100 frames).
+// same bits inverted, which tells a clean read from a blend of two frames. Numbers repeat with the media, every
+// `seconds` (4 s: 100 frames; at most 10 s, which still fits the eight bits).
 // `gop`: frames from one keyframe to the next (25 = every second).
-const generate = ({ width = 320, height = 180, bitrate = 400000, barcode = false, gop = 25 } = {}) => `(async () => {
-  const W = ${width}, H = ${height}, FPS = 25, SECONDS = 4, RATE = 44100, FRAMES = 1024, BARCODE = ${barcode ? 'true' : 'false'}, GOP = ${gop}
+const generate = ({ width = 320, height = 180, bitrate = 400000, barcode = false, gop = 25, seconds = 4 } = {}) => `(async () => {
+  const W = ${width}, H = ${height}, FPS = 25, SECONDS = ${seconds}, RATE = 44100, FRAMES = 1024, BARCODE = ${barcode ? 'true' : 'false'}, GOP = ${gop}
   const b64 = (u) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s) }
   const video = []; let vdesc
   const venc = new VideoEncoder({ error: (e) => { throw e }, output: (chunk, meta) => {
@@ -125,8 +126,10 @@ function tag(type, ts, body) {
  * Builds an endless live source from the generated media; returns `serve(res)`.
  * `picture: false` leaves the picture out, header flag included: sound alone, as the 原画 FLV of room 24904525 was on
  * 2026-12-08 (flags 4, no video tag in half a minute).
+ * `connectionClock`: each connection numbers its tags from its own first picture, at 2 ms, as every Bilibili FLV
+ * connection does (2026-12-15), so the same frame has a different time on each. By default all share one clock.
  */
-function liveFlv(fixture, { picture = true } = {}) {
+function liveFlv(fixture, { picture = true, connectionClock = false } = {}) {
   const header = Buffer.from([0x46, 0x4c, 0x56, 0x01, picture ? 0x05 : 0x04, 0, 0, 0, 9, 0, 0, 0, 0])
   const vdesc = Buffer.from(fixture.vdesc, 'base64'), adesc = Buffer.from(fixture.adesc, 'base64')
   const media = [
@@ -142,6 +145,7 @@ function liveFlv(fixture, { picture = true } = {}) {
     // Start at the last keyframe at or before the live position (a CDN's GOP cache).
     let i = 0
     media.forEach((m, index) => { if (m.type === 9 && m.key && m.ts <= pos) i = index })
+    const zero = connectionClock ? loop * D + media[i].ts - 2 : 0
     res.write(header)
     if (picture) res.write(tag(9, 0, Buffer.concat([Buffer.from([0x17, 0, 0, 0, 0]), vdesc])))
     res.write(tag(8, 0, Buffer.concat([Buffer.from([0xaf, 0]), adesc])))
@@ -151,7 +155,7 @@ function liveFlv(fixture, { picture = true } = {}) {
         const m = media[i]
         const ts = loop * D + m.ts
         if (ts > live) break
-        res.write(tag(m.type, ts, m.body))
+        res.write(tag(m.type, ts - zero, m.body))
         if (++i >= media.length) { i = 0; loop++ }
       }
     }

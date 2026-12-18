@@ -42,7 +42,8 @@
   --border-strong: rgb(255 255 255 / 10%);
   --text: #ececef;
   --text-2: #a9aab2;
-  --text-3: #888a93;
+  /* 4.67:1 on --surface-3, where dialogs and menus put their hints (tests/palette.test.ts). */
+  --text-3: #8c8e97;
   --accent: #ff6699;
   --accent-soft: rgb(255 102 153 / 14%);
   --accent-soft-strong: rgb(255 102 153 / 24%);
@@ -51,12 +52,22 @@
   --ok: #3ccf8e;
   --warn: #ffb547;
   --danger: #ff5d6c;
+  /* --ok/--warn/--danger fill marks, dots and outlines; words in those colours use the -text step (4.5:1 on every
+     surface and on the colour's own soft fill, tests/palette.test.ts). A white label sits on --danger-fill. */
+  --ok-text: #3ccf8e;
+  --warn-text: #ffb547;
+  --danger-text: #ff5d6c;
+  --danger-fill: #d6334a;
   --warn-soft: rgb(255 181 71 / 12%);
   --danger-soft: rgb(255 93 108 / 12%);
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
   --shadow-md: 0 8px 24px rgb(0 0 0 / 35%);
   --shadow-lg: 0 24px 64px rgb(0 0 0 / 55%);
   --topbar-bg: rgb(14 14 17 / 72%);
+  /* Pointer tooltips: a menu-coloured bubble here, a neutral dark one in the light schemes. */
+  --tooltip-bg: var(--surface-3);
+  --tooltip-fg: var(--text);
+  --tooltip-line: var(--border-strong);
 
   /* Scales (docs/ui-scale.md, checked by tests/style-scale.test.ts). Corners: marks and tags 4-6, controls and rows 8,
      menus and inner cards 12, panels and room columns 16, dialogs 20, the side panel 24. */
@@ -119,12 +130,18 @@
   --ok: #18a058;
   --warn: #d48806;
   --danger: #e5484d;
+  --ok-text: #0b6e3a;
+  --warn-text: #8a5300;
+  --danger-text: #b8262c;
   --warn-soft: rgb(255 170 0 / 11%);
   --danger-soft: rgb(229 72 77 / 9%);
   --shadow-sm: 0 1px 2px rgb(50 70 20 / 8%);
   --shadow-md: 0 8px 24px rgb(70 100 30 / 9%), 0 1px 2px rgb(50 70 20 / 6%);
   --shadow-lg: 0 24px 60px rgb(50 70 20 / 20%);
   --topbar-bg: rgb(252 254 247 / 80%);
+  --tooltip-bg: rgb(28 28 32 / 94%);
+  --tooltip-fg: #f4f4f6;
+  --tooltip-line: transparent;
   color-scheme: light;
 }
 /* Pink and white. Small button labels use dark pink for contrast. */

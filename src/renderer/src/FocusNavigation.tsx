@@ -119,7 +119,11 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
   const [input, setInput] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('')
   const preview = others.find(r => r.info.roomId === selected) ?? others[0]
   const previewId = preview?.info.roomId
-  const contexts = rooms.map(r => ({ roomId: r.info.roomId, name: r.info.anchorName, title: r.info.title, liveStatus: liveStatusOf(r) }))
+  // The same list while nothing in it changes, so the 直播列表 page does not sort and draw every card again whenever
+  // this panel renders.
+  const contextKey = JSON.stringify(rooms.map(r => [r.info.roomId, r.info.anchorName, r.info.title, r.info.titleUnavailable ?? false, liveStatusOf(r) ?? null]))
+  const contexts = useMemo(() => rooms.map(r => ({ roomId: r.info.roomId, name: r.info.anchorName, title: r.info.title, titleUnavailable: r.info.titleUnavailable, liveStatus: liveStatusOf(r) })),
+    [contextKey])
 
   // The one input both narrows the list below and opens a room that is not in it yet.
   const query = input.trim().toLowerCase()
@@ -135,12 +139,14 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
   useEffect(() => watching === undefined ? undefined : () => markRoomSeen(watching), [watching])
   const otherIds = others.map(r => r.info.roomId).join()
   const [unseen, setUnseen] = useState('')
+  // Only the 已打开 page shows the counts: on the 直播列表 page a busy room re-rendered the whole list every second.
   useEffect(() => {
+    if (tab !== 'opened') return
     const read = (): void => setUnseen(otherIds && otherIds.split(',').map(id => unseenMessages(Number(id))).join())
     read()
     const timer = setInterval(read, UNSEEN_READ_MS)
     return () => clearInterval(timer)
-  }, [otherIds, watching])
+  }, [otherIds, watching, tab])
   const unseenCounts = unseen.split(',')
   const unseenOf = (roomId: number): number => roomId === watching ? 0 : Number(unseenCounts[others.findIndex(r => r.info.roomId === roomId)]) || 0
 
@@ -220,7 +226,7 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
         <ul className="focus-navigation-rooms" aria-label="已打开的直播间">
           {shown.map(r => <RoomRow key={r.info.roomId} room={r} face={r.info.anchorFace || liveRooms[r.info.roomId]?.anchorFace} current={r.info.roomId === focused}
             selected={r.info.roomId === previewId} unseen={unseenOf(r.info.roomId)} onSelect={setSelected} onFocus={onFocus}/>)}
-          {!shown.length && <li className="focus-room-none">{typedRoom !== undefined ? `直播间 ${typedRoom} 还没有打开，按 Enter 打开` : '没有匹配的已打开直播间'}</li>}
+          {!shown.length && <li className="focus-room-none">{typedRoom !== undefined ? `直播间 ${typedRoom} 未打开，按 Enter 打开` : '没有匹配的已打开直播间'}</li>}
         </ul>
         {preview
           ? <RoomPreview key={preview.info.roomId} room={preview} face={preview.info.anchorFace || liveRooms[preview.info.roomId]?.anchorFace} selfUid={uid} preferences={preferences} onUserCard={onUserCard} onFocus={onFocus}/>

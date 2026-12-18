@@ -1,7 +1,7 @@
 import { keyLabel } from './keyLabel'
 import type { RevenueSource, RoomInfo, RoomStatus } from '@shared/types'
 import { Expand, ExternalLink, Minimize2, RefreshCw, Shrink } from '@icons'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { DanmakuReservationButton } from './DanmakuReservation'
 import { RevenueButtons } from './RevenueButtons'
 import { paymentsLocked, usePaymentLock } from './paymentLock'
@@ -9,6 +9,7 @@ import { OverlayControl } from './OverlayControl'
 import { PlayerSurface } from './PlayerSurface'
 import { ListenButton } from './ListenButton'
 import { AudienceChip } from './AudienceChip'
+import { toggleWindowFullscreen, useWindowFullscreen } from './windowFullscreen'
 
 /**
  * The left side of focus mode: a room bar, the picture filling the space, and an action row. The room's own column
@@ -31,15 +32,9 @@ export function FocusStage({ info, status, title, uid, onRevenue, onRevenueInten
   const roomUrl = `https://live.bilibili.com/${info.shortId || info.roomId}`
   // The room's column decides what a click does (ask first or open); this only draws the buttons to match.
   const payments = usePaymentLock()
-  const [fullscreen, setFullscreen] = useState(false)
-  const fullscreenRef = useRef(false)
-  const toggleFullscreen = (): void => {
-    const next = !fullscreen
-    fullscreenRef.current = next
-    window.api.appWindow.fullscreen(next).then(setFullscreen).catch(() => {})
-  }
-  // Leaving focus also leaves the window full screen, but only one this stage entered (never on a mere remount).
-  useEffect(() => () => { if (fullscreenRef.current) void window.api.appWindow.fullscreen(false).catch(() => {}) }, [])
+  // The window's own state. Leaving focus (not switching the focused room) ends a full screen entered here: App.tsx.
+  const fullscreen = useWindowFullscreen()
+  const toggleFullscreen = (): void => toggleWindowFullscreen('focus')
 
   return <div className="focus-stage" aria-label={`聚焦：${title}`}>
     <header className="focus-bar">

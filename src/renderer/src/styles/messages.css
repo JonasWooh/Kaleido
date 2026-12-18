@@ -11,6 +11,8 @@
   overflow-y: auto;
   overflow-x: hidden;
 }
+/* Given the keyboard by 「回到最新」: the ring goes inside, where the column does not clip it. */
+.event-list:focus-visible { outline-offset: -2px; }
 
 .ev {
   position: relative;
@@ -30,16 +32,18 @@
    instead of ten rows at once. Each row has its place in the list from the start, so nothing moves but the row itself. */
 .ev-new.ev-cascade:where(:not([data-entered])) { animation: ev-in 240ms var(--ease-out) backwards; animation-delay: calc(var(--n, 0) * 30ms); }
 .event-list > [data-event-id] { content-visibility: auto; contain-intrinsic-block-size: auto 44px; }
-/* A room's rows come in chunks (MessageRows): the browser skips a chunk off screen as a whole, so its work per frame
-   stays with the rows near the screen however many are mounted. A chunk is always a formatting context of its own
-   (skipped or drawn, so its remembered height never changes with that), and its first row drops the margin that used
-   to collapse with the row above. */
+/* Skip distant chunks as a whole. While following, the paint boundary on the chunk lets Chromium also skip
+   nearby rows that are outside the list at theme capture. When paging back, leave those neighbours laid out:
+   scroll anchoring needs their real heights as new pages are inserted above the row being read. */
 .event-chunk { display: flow-root; content-visibility: auto; contain-intrinsic-block-size: auto 820px; }
+.event-chunk-rows { display: flow-root; margin: 0; padding: 0; list-style: none; }
+.event-list[data-following] > .event-chunk:not(:last-child) > .event-chunk-rows {
+  content-visibility: auto; contain-intrinsic-block-size: auto 820px;
+}
 /* New rows join the last chunk, and a new chunk starts every 25 rows. A chunk just inserted counts as off screen until
    the browser next checks, so with content-visibility it would stand at the placeholder height when the list scrolls to
    its end: the newest row would sit above the bottom with blank space below it. The last chunk is always drawn. */
 .event-chunk:last-child { content-visibility: visible; }
-.event-chunk-rows { margin: 0; padding: 0; list-style: none; }
 .event-chunk-rows > :first-child { margin-top: 0; }
 .ev:hover { background: var(--surface-hover); }
 .ev-line { flex: 1; min-width: 0; line-height: 22px; }
@@ -56,12 +60,18 @@
   transition: color var(--dur-fast);
 }
 .ev:hover .ev-time, .ev:focus-within .ev-time { color: var(--text-2); }
-.message-end { float: right; display: inline-flex; align-items: center; gap: 8px; margin-left: 8px; }
+/* Only the time takes room at the line's end, so a short message keeps it on its own line. */
+.message-end { position: relative; float: right; display: inline-flex; align-items: center; margin-left: 8px; }
 .ev-danmaku .ev-line::after { content: ''; display: block; clear: both; }
-/* The buttons exist for one row at a time (MessageActions.tsx puts them into that row's .message-actions). Every row
-   keeps their width free, so its text wraps the same with and without them: the copy button (22px: its icon, the gap
-   to its result text and the padding), the gap, and +1 (20px). tests/integration/chat.cjs checks the two widths agree. */
-.message-actions { display: inline-flex; align-items: center; gap: 4px; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast); }
+/* A sticker row is one line as tall as the sticker: its time sits at the bottom, like a text row's last line. */
+.ev-danmaku.is-sticker .ev-line { display: flex; flex-wrap: wrap; align-items: center; }
+.ev-danmaku.is-sticker .ev-line::after { content: none; }
+.ev-danmaku.is-sticker .message-end { align-self: flex-end; margin-left: auto; padding-left: 8px; }
+/* The buttons exist for one row at a time (MessageActions.tsx puts them into that row's .message-actions). They float
+   over the text just before the time instead of taking room, so the row's text wraps the same with and without them
+   (tests/integration/chat.cjs checks it). The width stays fixed: the copy button (22px: its icon, the gap to its
+   result text and the padding), the gap, and +1 (20px). */
+.message-actions { position: absolute; top: 50%; right: 100%; z-index: 1; display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; border-radius: var(--radius-sm); background: var(--surface-3); opacity: 0; pointer-events: none; transform: translateY(-50%); transition: opacity var(--dur-fast); }
 .room-column .message-actions { min-width: 46px; }
 .message-actions-items { display: contents; }
 .ev:hover .message-actions, .ev:focus-within .message-actions { opacity: 1; pointer-events: auto; }
@@ -71,7 +81,7 @@
 /* While one +1 is on its way the others wait; a list state, so no row re-renders for it. */
 .event-list[data-repeating] .message-actions button[aria-label^='加一'] { opacity: 0.45; pointer-events: none; }
 .copy-result { font-size: 11px; }
-.message-actions button.is-done { color: var(--ok); }
+.message-actions button.is-done { color: var(--ok-text); }
 /* Overlay the loader: inserting/removing it in the flow moves the reading anchor on every page. */
 .history-skeleton { position: absolute; top: 0; left: 6px; right: 6px; z-index: 1; pointer-events: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 14px; background: var(--surface-1); }
 .history-skeleton > span, .skeleton {
@@ -112,15 +122,15 @@
 .history-manage li > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .history-manage strong { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .history-manage small { color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
-.history-manage button { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 4px 10px; font-size: 12px; }
-.history-manage .history-clear { color: var(--danger); }
+.history-manage small[role='status'] { color: var(--danger-text); }
+.history-manage .history-clear { flex: none; gap: 4px; min-height: 26px; padding: 0 10px; font-size: 12px; color: var(--danger-text); }
 
 /* "Load earlier" at the top of the list: quiet, one line, the same height loading or not. */
 .history-more { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 30px; padding: 2px 8px; list-style: none; }
-.history-more button { min-height: 24px; padding: 2px 10px; border: 0; border-radius: 999px; background: transparent; color: var(--text-3); font-size: 12px; }
+.history-more button { min-height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--text-3); font-size: 12px; }
 .history-more button:hover:not(:disabled) { background: var(--surface-2); color: var(--accent); }
 .history-more button:disabled { opacity: 1; color: var(--text-3); }
-.history-more .error { overflow: hidden; color: var(--danger); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.history-more .error { overflow: hidden; color: var(--danger-text); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .repeat-count { display: inline-flex; align-items: center; margin: 0 4px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--accent); font: 600 11px/1.6 var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; vertical-align: 1px; }
 /* Marks where unread messages begin after returning to the latest one; fades out on its own. */
 .new-divider { display: flex; align-items: center; gap: 10px; padding: 6px 8px; color: var(--accent); font-size: 11px; animation: new-divider 4s linear forwards; }

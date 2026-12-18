@@ -1,11 +1,117 @@
-import { expect, test } from 'bun:test'
+import { expect, jest, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { newerVersion, platformManifestName, releaseLine, UPDATE_CHECK_INTERVAL_MS, UpdateChecker } from '../src/main/update-check'
 import { publisher, release } from './support/bundles'
+import { markUpdateSeen, startUpdateChecks } from '../src/renderer/src/automaticUpdates'
+import type { UpdateInfo } from '../src/shared/types'
 
 const REPO = 'https://github.com/example/app'
+
+test('the daily timer respects a cached attempt, retries quietly the next day, and skips versions already seen or staged', async () => {
+  jest.useFakeTimers()
+  const notices: string[] = []
+  let calls = 0
+  const answer: UpdateInfo = { current: '1.0.0', latest: '3.0.1', url: REPO, checkedAt: 0, attemptedAt: Date.now() - 3600000 }
+  const stop = startUpdateChecks(async () => { calls++; return { ...answer } }, version => { notices.push(version); return true })
+  const advance = async (ms: number) => { jest.advanceTimersByTime(ms); await Promise.resolve() }
+  try {
+    await advance(29_999)
+    expect(calls).toBe(0)
+    await advance(1)
+    expect(calls).toBe(1)
+    await advance(UPDATE_CHECK_INTERVAL_MS - 3600000 - 30_001)
+    expect(calls).toBe(1)
+    answer.attemptedAt = Date.now() + 1
+    await advance(1)
+    expect(calls).toBe(2)
+    expect(notices).toEqual([])
+    delete answer.attemptedAt
+    answer.checkedAt = Date.now() + UPDATE_CHECK_INTERVAL_MS
+    await advance(UPDATE_CHECK_INTERVAL_MS)
+    await advance(UPDATE_CHECK_INTERVAL_MS)
+    expect(calls).toBe(4)
+    expect(notices).toEqual(['3.0.1'])
+    answer.latest = answer.staged = '3.0.2'
+    await advance(UPDATE_CHECK_INTERVAL_MS)
+    answer.latest = answer.failed = '3.0.3'
+    await advance(UPDATE_CHECK_INTERVAL_MS)
+    markUpdateSeen('3.0.4')
+    answer.latest = '3.0.4'
+    await advance(UPDATE_CHECK_INTERVAL_MS)
+    answer.latest = '3.0.5'
+    await advance(UPDATE_CHECK_INTERVAL_MS)
+    expect(notices).toEqual(['3.0.1', '3.0.5'])
+    stop()
+    await advance(UPDATE_CHECK_INTERVAL_MS * 2)
+    expect(calls).toBe(8)
+  } finally { stop(); jest.useRealTimers() }
+})
+
+test('switching off before the reply stops the reminder and all future checks', async () => {
+  jest.useFakeTimers()
+  let checks = 0, notices = 0
+  let reply!: (result: UpdateInfo) => void
+  const pending = new Promise<UpdateInfo>(resolve => { reply = resolve })
+  const stop = startUpdateChecks(() => { checks++; return pending }, () => { notices++; return true })
+  try {
+    jest.advanceTimersByTime(30000)
+    stop()
+    reply({ current: '1.0.0', latest: '3.1.0', url: REPO, checkedAt: Date.now() })
+    await Promise.resolve()
+    jest.advanceTimersByTime(UPDATE_CHECK_INTERVAL_MS * 2)
+    expect([checks, notices]).toEqual([1, 0])
+  } finally { stop(); jest.useRealTimers() }
+})
+
+test('a notice the window could not show is offered again within a minute, without another check', async () => {
+  jest.useFakeTimers()
+  let checks = 0, shown = false
+  const offered: string[] = []
+  const stop = startUpdateChecks(async () => { checks++; return { current: '1.0.0', latest: '4.0.0', url: REPO, checkedAt: Date.now() } },
+    version => { offered.push(version); return shown })
+  try {
+    jest.advanceTimersByTime(30_000)
+    await Promise.resolve(); await Promise.resolve()
+    expect(offered).toEqual(['4.0.0']) // the window was hidden (or over the wall, or under a dialog)
+    jest.advanceTimersByTime(60_000)
+    expect(offered).toEqual(['4.0.0', '4.0.0'])
+    shown = true
+    jest.advanceTimersByTime(60_000)
+    expect(offered).toEqual(['4.0.0', '4.0.0', '4.0.0'])
+    jest.advanceTimersByTime(60_000 * 10)
+    expect(offered.length).toBe(3) // said once: not again
+    expect(checks).toBe(1)
+  } finally { stop(); jest.useRealTimers() }
+  // Seen in About before the window could say it: not offered again.
+  jest.useFakeTimers()
+  const later: string[] = []
+  const again = startUpdateChecks(async () => ({ current: '1.0.0', latest: '5.0.0', url: REPO, checkedAt: Date.now() }), version => { later.push(version); return false })
+  try {
+    jest.advanceTimersByTime(30_000)
+    await Promise.resolve(); await Promise.resolve()
+    markUpdateSeen('5.0.0')
+    jest.advanceTimersByTime(60_000 * 3)
+    expect(later).toEqual(['5.0.0'])
+  } finally { again(); jest.useRealTimers() }
+})
+
+test('About is local only and overlapping automatic and manual checks handle the same failure differently', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-update-'))
+  try {
+    let requests = 0
+    const checker = new UpdateChecker({ file: join(dir, 'cache.json'), current: '1.0.0', now: () => 40_000,
+      fetch: (async () => { requests++; await Bun.sleep(30); throw Error('offline') }) as unknown as typeof fetch })
+    expect(await checker.cached()).toBeUndefined()
+    expect(requests).toBe(0)
+    const auto = checker.check(REPO), manual = checker.check(REPO, true)
+    await expect(manual).rejects.toThrow('检查更新失败：offline')
+    expect(await auto).toEqual({ current: '1.0.0', checkedAt: 0, attemptedAt: 40_000 })
+    expect(await checker.cached()).toEqual(await auto)
+    expect(requests).toBe(1)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
 
 test('only a plain, higher version counts as newer', () => {
   expect(newerVersion('1.0.1', '1.0.0')).toBe(true)
@@ -58,7 +164,7 @@ test('GitHub is asked at most once a day, with nothing about the user, and failu
     expect(await reopened.check(REPO)).toEqual(offline)
     expect(requests).toHaveLength(before + 1)
     // Asked for by the user: always a request, and the failure is said.
-    await expect(again.check(REPO, true)).rejects.toThrow('检查更新失败：还没有发布的版本')
+    await expect(again.check(REPO, true)).rejects.toThrow('检查更新失败：暂无发布的版本')
     expect(requests).toHaveLength(before + 2)
     answer = () => Response.json({ tag_name: 'v1.0.0' })
     expect(await again.check(REPO, true)).toEqual({ current: '1.0.0', checkedAt: now })
@@ -182,9 +288,12 @@ test('a Mac asks for the releases tagged mac-v and never for the one GitHub call
     // Windows is as before: the latest release, and no Mac release in sight.
     expect(await check('win32', '1.11.0', WINDOWS)).toEqual({ current: '1.11.0', latest: '1.12.0', url: `${REPO}/releases/tag/v1.12.0`, checkedAt: 1_000_000, code: { size: windowsRelease.packed.length, tag: 'v1.12.0' } })
     expect(asked()).toEqual(['releases/latest', 'v1.12.0/Kaleido-1.12.0-update.json'])
-    // Should a Mac release ever be marked as the latest, Windows reads no version in its tag: nothing new, nothing fetched.
+    // Should a Mac release ever be marked as the latest, Windows reads no version in its tag: nothing is offered and
+    // nothing fetched. The daily check says nothing; a check by hand says the tag is not a version, as for any other.
     latest = { tag_name: 'mac-v9.9.9', html_url: `${REPO}/releases/tag/mac-v9.9.9`, assets: [{ name: 'Kaleido-9.9.9-update.json' }, { name: 'Kaleido-9.9.9-update-mac.json' }] }
-    expect(await check('win32', '1.11.0', WINDOWS)).toEqual({ current: '1.11.0', checkedAt: 1_000_000 })
+    expect(await check('win32', '1.11.0', WINDOWS, false)).toEqual({ current: '1.11.0', checkedAt: 0, attemptedAt: 1_000_000 })
+    expect(asked()).toEqual(['releases/latest'])
+    expect(await check('win32', '1.11.0', WINDOWS).then(() => 'offered', (error: Error) => error.message)).toBe('检查更新失败：版本号无效')
     expect(asked()).toEqual(['releases/latest'])
 
     // A tag whose release is not out, is a draft or a pre-release: nothing new, and no word about it.
@@ -200,7 +309,7 @@ test('a Mac asks for the releases tagged mac-v and never for the one GitHub call
     expect(await check('darwin', '1.9.3', MAC, false)).toEqual({ current: '1.9.3', checkedAt: 0, attemptedAt: 1_000_000 })
     // No Mac release at all yet, whatever else the repository has published.
     tags = []
-    await expect(check('darwin', '1.9.3', MAC)).rejects.toThrow('检查更新失败：还没有发布的版本')
+    await expect(check('darwin', '1.9.3', MAC)).rejects.toThrow('检查更新失败：暂无发布的版本')
     expect(await check('darwin', '1.9.3', MAC, false)).toEqual({ current: '1.9.3', checkedAt: 0, attemptedAt: 1_000_000 })
     asked()
 

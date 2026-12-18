@@ -17,7 +17,7 @@ module.exports = mode => {
     control.open.add(response); response.once('close', () => control.open.delete(response))
     return false
   }
-  const run = async ({ ui, views, roomConnections, upstreamActive }) => {
+  const run = async ({ ui, views, roomConnections, upstreamActive, faults, proxy, sourceReads }) => {
     const room = 201, video = 'document.querySelector(".player-source video")'
     const clock = () => ui.evaluate(`${video}.currentTime`)
     const moving = async label => { const from = await clock(); await until(async () => await clock() > from + 0.5, label) }
@@ -39,6 +39,20 @@ module.exports = mode => {
         assert.ok(!phases.some(entry => entry.phase === 'error'), `one quiet connection is not an error: ${JSON.stringify(phases)}`)
         assert.equal(roomConnections.get(room), connections + 1, 'one new connection')
         await until(() => upstreamActive() === 1, 'the quiet connection was closed')
+        // The room is refreshed and now has nothing to play (a password, here): said once, and not tried again. Whether
+        // it is retried goes by the kind the main process hands back, not by the words (2026-12-17).
+        faults.unplayable = { reason: 'restricted', message: '直播间已加密' }
+        // As 刷新 does (room:refresh): the room's addresses are forgotten and its picture starts again.
+        proxy.stop(room)
+        views.refresh(room)
+        await until(() => views.uiState(room)?.phase === 'error' && views.uiState(room)?.message === '直播间已加密', 'the room says why it does not play', 15_000)
+          .catch(error => { throw new Error(`${error.message}: ${JSON.stringify(phases.slice(-6))} reads ${sourceReads.get(room)}`) })
+        const reads = sourceReads.get(room), refusedConnections = roomConnections.get(room)
+        await new Promise(resolve => setTimeout(resolve, 4000))
+        assert.equal(sourceReads.get(room), reads, 'not asked again')
+        assert.equal(roomConnections.get(room), refusedConnections, 'no connection tried')
+        assert.equal(views.uiState(room)?.message, '直播间已加密')
+        faults.unplayable = undefined
         return
       }
       control.refuse = true

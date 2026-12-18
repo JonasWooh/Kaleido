@@ -8,6 +8,7 @@ const invoke = (channel, ...args) => ipcRenderer.invoke(channel, ...args).then(r
 contextBridge.exposeInMainWorld('api', {
   auth: {
     startQr: () => invoke('auth:start-qr'),
+    cancelQr: key => invoke('auth:cancel-qr', key),
     pollQr: key => invoke('auth:poll-qr', key),
   },
 })

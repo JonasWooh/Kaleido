@@ -1,5 +1,6 @@
 import type { ScReservation } from '@shared/scReservation'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { usePaymentLock } from './paymentLock'
 
 // One subscription for the whole renderer; the main process pushes the full list on every change.
 let list: ScReservation[] = []
@@ -17,6 +18,7 @@ function start(): void {
 }
 
 export function useScReservations(): ScReservation[] {
+  const { uid } = usePaymentLock()
   const [value, setValue] = useState(list)
   useEffect(() => {
     start()
@@ -24,5 +26,6 @@ export function useScReservations(): ScReservation[] {
     setValue(list)
     return () => { listeners.delete(setValue) }
   }, [])
-  return value
+  // An account change and the main process's next list can arrive in separate renderer turns.
+  return useMemo(() => value.filter(item => item.uid === uid), [value, uid])
 }

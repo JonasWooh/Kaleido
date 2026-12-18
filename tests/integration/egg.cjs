@@ -48,7 +48,13 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   await ui.button('.settings-disk', '清理缓存'); await ui.wait(`(${facts})[0]==="0.0 MB"`)
   assert.equal(data.cacheClears, 1)
   // Compacting reports what it gave back; the keep-for choice sits with the other record settings and is saved with them.
-  await ui.button('.settings-disk', '压缩记录文件'); await ui.wait(`(${facts})[1]==="114 MB"`)
+  // While it runs the button says so.
+  let compacted; data.compactHold = new Promise(resolve => { compacted = resolve })
+  await ui.button('.settings-disk', '压缩记录文件')
+  await ui.wait(`[...${disk}.querySelectorAll("button")].some(b=>b.disabled&&b.textContent==="压缩中…"&&b.querySelector(".spin"))`)
+  compacted(); data.compactHold = undefined
+  await ui.wait(`(${facts})[1]==="114 MB"`)
+  assert.equal(await ui.evaluate(`[...${disk}.querySelectorAll("button")].some(b=>b.textContent==="压缩记录文件")`), true)
   await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("已压缩，腾出 60 MB"))')
   const keep = 'document.querySelector("select[aria-label=弹幕记录保留时间]")'
   assert.deepEqual(await ui.evaluate(`[${keep}.value,[...${keep}.options].map(o=>o.textContent).join()]`), ['0', '全部保留,最近 30 天,最近 90 天,最近 180 天,最近 365 天'])
@@ -65,16 +71,32 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   await ui.button('.settings-disk', '恢复默认位置'); await ui.wait(`!${disk}.querySelector(".about-pending")`)
   if (process.env.KALEIDO_UI_SHOTS) { data.pickedRecords = 'D:\\Kaleido 记录'; await ui.button('.settings-disk', '更改记录位置…'); await ui.wait(`${disk}.querySelector(".about-pending")`); await require('../support/shots.cjs')(ui, 'storage') }
 
-  // 设置 → 关于 → 版本更新: the daily check is off until switched on, and opening the page then only reads what this
-  // machine already knows (the main process answers that without a request); the button asks GitHub now, says what it
-  // found or why it failed, and the switch is saved at once.
+  // About reads only local state. A failed background attempt leaves no error, unlike an explicit check.
+  data.update = { current: '1.0.0', checkedAt: 0, attemptedAt: Date.now() }
   await ui.click('[data-settings-tab=about]')
   const about = 'document.querySelector(".about-update")'
   const auto = `${about}.querySelector("input[aria-label=自动检查新版本]")`
-  await ui.wait(`${about}?.querySelector("[role=status]")?.textContent.includes("还没有检查过") && ${auto}.disabled===false`)
-  assert.equal(await ui.evaluate(`${auto}.checked`), false, 'the daily check is off by default')
+  await ui.wait(`${about}?.querySelector("[role=status]")?.textContent.includes("尚未检查") && ${auto}.disabled===false`)
+  assert.equal(await ui.evaluate(`${auto}.checked`), true, 'the daily check is on by default')
   // (The development page mounts twice, so the read may be there twice.)
-  assert.equal(data.updateChecks.length > 0 && data.updateChecks.every(([repository, force]) => repository === 'https://github.com/JonasWooh/Kaleido' && force === null), true, 'opening the page never forces a check')
+  await until(() => data.updateChecks?.length > 0, 'read the cached update result')
+  await ui.frames()
+  assert.equal(data.updateChecks.every(([repository, mode]) => repository === 'https://github.com/JonasWooh/Kaleido' && mode === 'cached'), true, 'opening About only reads local state')
+  assert.equal(await ui.evaluate(`/失败|网络/.test(${about}.textContent) || !!${about}.querySelector('[role=alert]')`), false)
+  await ui.evaluate(`${auto}.click()`); await ui.wait(`!${auto}.disabled && !${auto}.checked`)
+  assert.equal(await ui.evaluate('window.api.settings.get().then(s=>s.checkUpdates)'), false)
+  const source = `${about}.querySelector("select[aria-label=更新源]")`
+  // The mirror holds the Windows releases only: a Mac asks GitHub and is given nothing to choose (SettingsAbout.tsx).
+  if (process.platform === 'darwin') assert.equal(await ui.evaluate(`${source} === null && !/CNB/.test(${about}.textContent)`), true, 'no source to choose on a Mac')
+  else {
+    assert.equal(await ui.evaluate(`${source}.value`), 'auto')
+    for (const mode of ['cnb', 'github', 'auto']) {
+      await ui.evaluate(`(()=>{const select=${source}; select.value='${mode}'; select.dispatchEvent(new Event("change",{bubbles:true}))})()`)
+      await ui.wait(`!${source}.disabled && ${source}.value==='${mode}' && !${auto}.checked`)
+      assert.equal(await ui.evaluate('window.api.settings.get().then(s=>s.updateSource)'), mode)
+    }
+  }
+  assert(data.updateChecks.every(([, mode]) => mode === 'cached'), 'changing source does not check or download')
   data.updateFailure = '检查更新失败：GitHub 返回 503'
   await ui.button('.about-update', '检查更新'); await ui.wait(`${about}.querySelector("[role=alert]")?.textContent.includes("GitHub 返回 503")`)
   data.updateFailure = undefined
@@ -94,6 +116,7 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   assert.equal(data.updateDownloads, undefined, 'nothing is downloaded by a check')
   let releaseDownload; data.downloadGate = new Promise(resolve => { releaseDownload = resolve })
   await ui.button('.about-update', '下载并更新'); await ui.wait(`${status}.includes("正在下载 1.2.1：0.0 MB / 2.3 MB")`)
+  if (process.platform !== 'darwin') assert.equal(await ui.evaluate(`${source}.disabled`), true)
   assert.deepEqual(data.updateDownloads, [['https://github.com/JonasWooh/Kaleido', 'v1.2.1']])
   send('app:update-progress', { received: 1258292, total: 2411724 })
   await ui.wait(`${status}.includes("正在下载 1.2.1：1.2 MB / 2.3 MB") && ${about}.querySelector("progress").value===1258292`)
@@ -111,12 +134,32 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   assert.equal(await ui.evaluate(buttons), '立即重启,检查更新')
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'about-staged')
   await ui.button('.about-update', '立即重启'); await until(() => data.relaunches === 1, 'restart is asked of the main process')
+  // Leaving 关于 does not lose a download: back on it, it is still going; ended while away, a notice says how.
+  const offered = data.update, toastSays = text => `[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes(${JSON.stringify(text)}))`
+  data.update = { current: '1.0.0', latest: '1.2.2', url: 'https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.2', checkedAt: Date.now(), code: { size: 2411724, tag: 'v1.2.2' } }
+  await ui.button('.about-update', '检查更新'); await ui.wait(`${status}.includes("有新版本 1.2.2")`)
+  let finishDownload; data.downloadGate = new Promise(resolve => { finishDownload = resolve })
+  await ui.button('.about-update', '下载并更新'); await ui.wait(`${status}.includes("正在下载 1.2.2")`)
+  await ui.click('[data-settings-tab=storage]'); await ui.wait(`!${about}`)
+  send('app:update-progress', { received: 2000000, total: 2411724 })
+  await ui.click('[data-settings-tab=about]')
+  await ui.wait(`${about} && ${status}.includes("正在下载 1.2.2：1.9 MB / 2.3 MB") && ${buttons}==='取消下载,检查更新'`)
+  await ui.click('[data-settings-tab=storage]'); await ui.wait(`!${about}`)
+  finishDownload(); await ui.wait(`${toastSays('1.2.2 已下载，重启后生效')} && ${toastSays('立即重启')}`)
+  data.downloadGate = new Promise(resolve => { finishDownload = resolve })
+  await ui.click('[data-settings-tab=about]'); await ui.button('.about-update', '下载并更新'); await ui.wait(`${status}.includes("正在下载 1.2.2")`)
+  await ui.click('[data-settings-tab=storage]'); await ui.wait(`!${about}`)
+  data.downloadFailure = '下载更新失败：长时间没有收到数据'; finishDownload()
+  await ui.wait(toastSays('长时间没有收到数据'))
+  await ui.click('[data-settings-tab=about]'); await ui.wait(`${about}?.querySelector("[role=alert]")?.textContent.includes("长时间没有收到数据")`)
+  data.downloadGate = undefined; data.downloadFailure = undefined; data.update = offered
   // An update that could not start: said here, with the version the app went back to, and it can be tried again.
   data.update = { ...data.update, failed: '1.2.1' }
   await ui.button('.about-update', '检查更新'); await ui.wait(`${about}.querySelector(".about-pending")?.textContent.includes("1.2.1 启动失败，已回退到 1.0.0")`)
   assert.equal(await ui.evaluate(buttons), '下载并更新,检查更新')
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'about-failed')
-  await ui.evaluate(`${auto}.click()`); await ui.wait("window.api.settings.get().then(s=>s.checkUpdates===true)")
+  await ui.evaluate(`${auto}.click()`); await ui.wait(`!${auto}.disabled && ${auto}.checked`)
+  assert.equal(await ui.evaluate('window.api.settings.get().then(s=>s.checkUpdates)'), true)
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'about')
 
   // Never again by itself.

@@ -42,12 +42,14 @@ const FAVORITES = [{ roomId: 1, name: '甲' }, { roomId: 2, name: '乙' }]
 
 async function setup({ store = new MemoryStore(), gateway = new FakeGateway(), favorites = FAVORITES as unknown[], settings = ON,
   batch = undefined as ((roomIds: number[]) => Promise<Map<number, number>>) | undefined,
-  detail = undefined as ((id: string) => Promise<DynamicItem>) | undefined } = {}) {
-  const clock = { now: 1_000_000 }, account = { uid: 10 }, notices: DynamicNotice[] = [], states: DynamicsState[] = [], resolved: number[] = []
+  detail = undefined as ((id: string) => Promise<DynamicItem>) | undefined,
+  ensureChecked = undefined as (() => Promise<void>) | undefined } = {}) {
+  const clock = { now: 1_000_000 }, account = { uid: 10, rejections: 0 }, notices: DynamicNotice[] = [], states: DynamicsState[] = [], resolved: number[] = []
   const uids: Record<number, number> = { 1: 1001, 2: 1002, 3: 1003 }
   const monitor = new DynamicsMonitor({ gateway, store, uid: () => account.uid, ...(batch ? { resolveUids: batch } : {}), ...(detail ? { detail } : {}),
+    ...(ensureChecked ? { ensureChecked } : {}),
     resolveUid: async roomId => { resolved.push(roomId); if (!uids[roomId]) throw Error('没有这个房间'); return uids[roomId] },
-    publish: state => states.push(state), notify: notice => notices.push(notice),
+    publish: state => states.push(state), notify: notice => notices.push(notice), loginRejected: () => { account.rejections++ },
     now: () => clock.now, random: () => 0.5, autoPoll: false, pause: async () => {}, publishMs: 0, log: () => {} })
   monitor.configure(settings)
   monitor.setFavorites(favorites)
@@ -112,7 +114,48 @@ test('muted favorites, switched-off kinds and live cards are cached but never re
   expect(f.gateway.calls).toEqual([])
 })
 
-test('paging stops at the baseline or after three pages', async () => {
+test('old live recommendations, pinned cards and out-of-order rows do not hide the next page', async () => {
+  const f = await setup()
+  await baseline(f)
+  f.gateway.count = 2
+  f.gateway.pages[''] = page([item(120, 9999), item(88, 9999, 'live'), item(91, 9999), item(114, 9999),
+    item(80, 9999, 'draw', { pinned: true }), item(85, 9999, 'live')], { offset: 'page2', hasMore: true, baseline: '121' })
+  f.gateway.pages.page2 = page([item(110, 1001, 'draw'), item(100, 1001), item(98, 1002)], { offset: 'page3', hasMore: true })
+  await f.monitor.poll()
+  expect(f.gateway.calls).toEqual(['feed:', 'update:100', 'feed:', 'feed:page2'])
+  expect(f.store.data.items.map(i => i.id)).toEqual(['110', '100', '98'])
+  expect(f.notices.flatMap(n => n.items.map(i => i.id))).toEqual(['110'])
+  expect(f.store.data.catchUp).toBeUndefined()
+  expect(f.store.data.baseline).toBe('121')
+  await f.monitor.poll()
+  expect(f.notices).toHaveLength(1)
+})
+
+test('upgrade repairs up to three recent pages once even when update_num is zero and the cache is full', async () => {
+  const store = new MemoryStore()
+  store.data = parseDynamicsData({ version: 2, account: 10, uids: { 1: 1001, 2: 1002 }, baseline: '500', readMark: '500',
+    items: Array.from({ length: 300 }, (_, i) => item(400 - i, 1001)) })
+  expect(store.data.repairRecent).toBe(true)
+  store.data = parseDynamicsData({ version: 3, ...store.data })
+  const f = await setup({ store })
+  f.gateway.pages[''] = page([item(400, 1001)], { offset: 'a', hasMore: true, baseline: '501' })
+  f.gateway.pages.a = page([item(420, 1001, 'draw')], { offset: 'b', hasMore: true })
+  f.gateway.pages.b = page([item(410, 1002)], { offset: 'c', hasMore: true })
+  await f.monitor.poll()
+  expect(f.gateway.calls).toEqual(['update:500', 'feed:', 'feed:a', 'feed:b'])
+  expect(store.data.items).toHaveLength(300)
+  expect(store.data.items.slice(0, 3).map(i => i.id)).toEqual(['420', '410', '400'])
+  expect(f.monitor.state().unread).toBe(0)
+  expect(f.notices).toEqual([])
+  expect(store.data.catchUp).toBeUndefined()
+  expect(store.data.repairRecent).toBeUndefined()
+  store.data = parseDynamicsData({ version: 3, ...store.data })
+  const g = await setup({ store })
+  await g.monitor.poll()
+  expect(g.gateway.calls).toEqual(['update:501'])
+})
+
+test('paging stops at the baseline or after three pages, then resumes across restart with no updates', async () => {
   const f = await setup()
   await baseline(f)
   f.gateway.count = 9
@@ -128,6 +171,112 @@ test('paging stops at the baseline or after three pages', async () => {
   expect(f.gateway.calls).toEqual(['update:110', 'feed:', 'feed:c', 'feed:d'])
   expect(f.notices.at(-1)).toMatchObject({ count: 3 })
   expect(f.store.data.baseline).toBe('120')
+  expect(f.store.data.catchUp).toEqual({ offset: 'e', until: '110' })
+  expect(f.store.data.cursor).toBe('p2')
+  f.monitor.dispose()
+  f.store.data = parseDynamicsData({ version: 3, ...f.store.data })
+  const g = await setup({ store: f.store })
+  g.gateway.pages.e = page([item(118, 1001), item(117, 1001), item(110, 1001)], { offset: 'f', hasMore: true, baseline: '150' })
+  await g.monitor.poll()
+  expect(g.gateway.calls).toEqual(['update:120', 'feed:e'])
+  expect(g.notices.flatMap(n => n.items.map(i => i.id))).toEqual(['117'])
+  expect(g.store.data.catchUp).toBeUndefined()
+  expect(g.store.data.baseline).toBe('120')
+  expect(g.store.data.cursor).toBe('p2')
+})
+
+test('a busy head and a pending gap share three pages and keep the oldest unfinished boundary', async () => {
+  const f = await setup()
+  await baseline(f)
+  f.gateway.count = 10
+  for (const base of [120, 140]) {
+    for (const [i, offset] of ['', 'a', 'b'].entries()) {
+      f.gateway.pages[offset] = page([item(base - i, 1001)], { baseline: String(base), offset: ['a', 'b', 'gap' + base][i], hasMore: true })
+    }
+    await f.monitor.poll()
+    expect(f.store.data.catchUp).toEqual({ offset: 'gap' + base, until: '100' })
+  }
+  f.gateway.calls = []
+  f.gateway.pages[''] = page([item(141, 1002), item(140, 1001)], { baseline: '141', hasMore: true, offset: 'x' })
+  f.gateway.pages.gap140 = page([item(137, 1001), item(120, 1001)], { hasMore: true, offset: 'y' })
+  f.gateway.pages.y = page([item(115, 1002), item(100, 1001)])
+  await f.monitor.poll()
+  expect(f.gateway.calls).toEqual(['update:140', 'feed:', 'feed:gap140', 'feed:y'])
+  expect(f.notices.at(-1)?.items.map(i => i.id)).toEqual(['141', '137', '115'])
+  expect(f.store.data.catchUp).toBeUndefined()
+  expect(f.store.data.baseline).toBe('141')
+})
+
+test('missing or repeating offsets never advance the baseline, and a retry can recover', async () => {
+  const f = await setup()
+  await baseline(f)
+  f.gateway.count = 1
+  f.gateway.pages[''] = page([item(110, 1001)], { hasMore: true, offset: 'a', baseline: '110' })
+  for (const offset of [undefined, 'a']) {
+    f.gateway.pages.a = page([item(108, 1002)], { hasMore: true, offset })
+    await f.monitor.poll()
+    expect(f.store.data.baseline).toBe('100')
+    expect(f.notices).toEqual([])
+  }
+  f.gateway.pages.a = page([item(108, 1002)])
+  await f.monitor.poll()
+  expect(f.store.data.baseline).toBe('110')
+  expect(f.notices[0].count).toBe(2)
+})
+
+test('an expired continuation never blocks the newest page and restarts without losing the gap', async () => {
+  const store = new MemoryStore()
+  store.data = { ...emptyDynamicsData({ 1: 1001, 2: 1002 }), account: 10, baseline: '140', catchUp: { offset: 'expired', until: '100' } }
+  const f = await setup({ store })
+  f.gateway.count = 1
+  f.gateway.pages[''] = page([item(145, 1001), item(140, 9999)], { baseline: '145', hasMore: true, offset: 'new' })
+  const feed = f.gateway.feed.bind(f.gateway)
+  f.gateway.feed = async offset => {
+    if (offset === 'expired') throw new BiliApiError(-400, 'invalid offset')
+    return feed(offset)
+  }
+  await f.monitor.poll()
+  expect(store.data.baseline).toBe('145')
+  expect(store.data.catchUp).toEqual({ offset: '', until: '100' })
+  expect(f.notices[0].items.map(i => i.id)).toEqual(['145'])
+  f.monitor.dispose()
+  store.data = parseDynamicsData({ version: 3, ...store.data })
+  const g = await setup({ store })
+  g.gateway.pages[''] = f.gateway.pages['']
+  g.gateway.pages.new = page([item(122, 1002), item(100, 9999)])
+  await g.monitor.poll()
+  expect(g.gateway.calls).toEqual(['update:145', 'feed:', 'feed:new'])
+  expect(g.notices[0].items.map(i => i.id)).toEqual(['122'])
+  expect(store.data.catchUp).toBeUndefined()
+})
+
+test('a transient failure keeps the gap and a refusal pauses it, disabling clears it', async () => {
+  const store = new MemoryStore()
+  const gap = { offset: 'later', until: '100' }
+  store.data = { ...emptyDynamicsData({ 1: 1001, 2: 1002 }), account: 10, baseline: '140', catchUp: gap }
+  const f = await setup({ store })
+  f.gateway.feed = async () => { throw new TypeError('offline') }
+  await f.monitor.poll()
+  expect(store.data.catchUp).toEqual(gap)
+  expect(store.data.checkedAt).toBeUndefined()
+  f.gateway.feed = async () => { throw new BiliApiError(429, 'limited') }
+  await f.monitor.poll()
+  expect(f.monitor.state().status).toBe('paused')
+  expect(store.data.catchUp).toEqual(gap)
+  f.monitor.configure({ ...ON, enabled: false })
+  expect(store.data.catchUp).toBeUndefined()
+})
+
+test('a full cache stops a long catch-up once earlier cards can no longer fit', async () => {
+  const store = new MemoryStore()
+  store.data = { ...emptyDynamicsData({ 1: 1001, 2: 1002 }), account: 10, baseline: '800', catchUp: { offset: 'later', until: '100' },
+    items: Array.from({ length: 300 }, (_, i) => item(700 - i, 1001)) }
+  const f = await setup({ store })
+  f.gateway.pages.later = page([item(450, 1002), item(399, 1001)], { offset: 'older', hasMore: true })
+  await f.monitor.poll()
+  expect(f.gateway.calls).toEqual(['update:800', 'feed:later'])
+  expect(store.data.catchUp).toBeUndefined()
+  expect(store.data.items).toHaveLength(300)
 })
 
 test('after a restart the first round sums up what arrived meanwhile, only with numbers past 20', async () => {
@@ -222,9 +371,12 @@ test('an expired login stops polling until the account changes', async () => {
   f.gateway.error = new BiliApiError(-101, '账号未登录')
   await f.monitor.poll()
   expect(f.monitor.state().status).toBe('login-required')
+  // The login itself is checked again once, so the top bar and every service hear of the expiry too.
+  expect(f.account.rejections).toBe(1)
   f.gateway.error = undefined; f.gateway.calls = []
   await f.monitor.poll(); await f.monitor.refresh()
   expect(f.gateway.calls).toEqual([])
+  expect(f.account.rejections).toBe(1)
   f.monitor.accountChanged()
   f.gateway.pages[''] = page([item(100, 1001)], { baseline: '100' })
   await f.monitor.poll()
@@ -393,6 +545,88 @@ test('an author\'s own dynamics are read at most every five minutes and tell whe
   expect(f.monitor.state().items.map(i => i.id)).toEqual(['101', '100', '90', '85', '80'])
 })
 
+test('selected refresh bypasses the five-minute cache but shares in-flight requests and a ten-second limit', async () => {
+  const f = await setup()
+  await baseline(f, Array.from({ length: 31 }, (_, i) => item(100 - i, 1001)), '120')
+  f.advance(2000)
+  f.gateway.calls = []
+  f.gateway.followed.set(1001, page([item(115, 1001, 'draw'), item(119, 1002)]))
+  const gate = Promise.withResolvers<void>()
+  f.gateway.gate = gate.promise
+  const first = f.monitor.author(1001)
+  await settle()
+  let done = false
+  const second = f.monitor.refresh(1001).then(() => { done = true })
+  await settle()
+  expect(done).toBe(false)
+  expect(f.gateway.calls).toEqual(['followed:1001'])
+  gate.resolve()
+  await Promise.all([first, second])
+  expect(f.monitor.state().authors[0].checkedAt).toBe(f.clock.now)
+  expect(f.monitor.state().checkedAt).toBe(1_000_000)
+  expect(f.store.data.items[0].id).toBe('115')
+  expect(f.store.data.baseline).toBe('120')
+  expect(f.notices).toEqual([])
+  f.advance(9999)
+  await f.monitor.refresh(1001)
+  f.advance(1)
+  await f.monitor.author(1001)
+  expect(f.gateway.calls).toHaveLength(1)
+  f.gateway.followed.set(1001, page([item(121, 1001)]))
+  await f.monitor.refresh(1001)
+  expect(f.gateway.calls).toEqual(['followed:1001', 'followed:1001'])
+  expect(f.store.data.items[0].id).toBe('121')
+  await expect(f.monitor.refresh('1001')).rejects.toThrow('无效的用户')
+  await expect(f.monitor.refresh(9000)).rejects.toThrow('不在收藏里')
+})
+
+test('removing and re-adding a favorite while loading drops the old request and its throttle', async () => {
+  const f = await setup()
+  await baseline(f)
+  const gate = Promise.withResolvers<void>()
+  f.gateway.gate = gate.promise
+  f.gateway.followed.set(1001, page([item(110, 1001)]))
+  const pending = f.monitor.author(1001)
+  await settle()
+  f.monitor.setFavorites([FAVORITES[1]])
+  f.monitor.setFavorites(FAVORITES)
+  gate.resolve()
+  await pending
+  expect(f.store.data.items[0].id).toBe('100')
+  await f.monitor.author(1001)
+  expect(f.store.data.items[0].id).toBe('110')
+})
+
+test('author failures can retry, and an old account response cannot complete a new account request', async () => {
+  const f = await setup()
+  await baseline(f)
+  f.gateway.error = new TypeError('offline')
+  await expect(f.monitor.author(1001)).rejects.toThrow('offline')
+  expect(f.monitor.state().authors[0].checkedAt).toBeUndefined()
+  f.gateway.error = undefined
+  f.advance(10000)
+  const old = Promise.withResolvers<void>()
+  f.gateway.gate = old.promise
+  f.gateway.followed.set(1001, page([item(105, 1001)]))
+  const previous = f.monitor.author(1001)
+  await settle()
+  f.account.uid = 11
+  f.monitor.accountChanged()
+  const current = Promise.withResolvers<void>()
+  f.gateway.gate = current.promise
+  f.gateway.spaces.set(1001, page([item(108, 1001)]))
+  const next = f.monitor.refresh(1001)
+  await settle()
+  old.resolve()
+  await previous
+  expect(f.store.data.items).toEqual([])
+  expect(f.monitor.state().authors[0].checkedAt).toBeUndefined()
+  current.resolve()
+  await next
+  expect(f.gateway.calls).toEqual(['feed:', 'followed:1001', 'followed:1001', 'author:1001'])
+  expect(f.store.data.items.map(i => i.id)).toEqual(['108'])
+})
+
 test('the follow feed\'s version of a cached item replaces a copy from the space feed', async () => {
   const f = await setup()
   await baseline(f, [item(100, 1001)])
@@ -440,7 +674,7 @@ test('dynamics.json round-trips, coalesces writes and drops damaged entries one 
   store.save({ ...data, baseline: '1' }); store.save(data)
   await new Promise(resolve => setTimeout(resolve, 120))
   const written = JSON.parse(await readFile(file, 'utf8'))
-  expect(written.version).toBe(2)
+  expect(written.version).toBe(3)
   const reopened = new DynamicsStore(file); await reopened.load()
   expect(reopened.get()).toEqual(data)
   // flush() writes what is still waiting.
@@ -455,7 +689,10 @@ test('dynamics.json round-trips, coalesces writes and drops damaged entries one 
   expect(parsed.account).toBeUndefined(); expect(parsed.baseline).toBeUndefined(); expect(parsed.followed).toEqual({})
   expect(parsed.items.map(i => i.id)).toEqual(['1000000000000000000', '2'])
   expect(JSON.stringify(parsed)).not.toContain('script')
-  for (const bad of [null, [], { version: 3 }, 'text']) expect(parseDynamicsData(bad)).toEqual(emptyDynamicsData())
+  for (const bad of [null, [], { version: 4 }, 'text']) expect(parseDynamicsData(bad)).toEqual(emptyDynamicsData())
+  for (const catchUp of [{ offset: 'bad?', until: '1' }, { offset: 'abc', until: '2e3' }, { offset: 'abc', until: '101' }]) {
+    expect(parseDynamicsData({ ...written, baseline: '100', catchUp }).catchUp).toBeUndefined()
+  }
   await writeFile(file, '{ broken')
   const broken = new DynamicsStore(file); await broken.load()
   expect(broken.get()).toEqual(emptyDynamicsData())
@@ -567,6 +804,152 @@ test('cards on screen get their counts read once each, newest request first, and
   expect(f.monitor.state().status).toBe('paused')
   expect(() => f.monitor.refreshStats('90')).toThrow()
 })
+test('a count read that succeeds keeps the escalation of the follow feed\'s pause, and its counts are saved lazily', async () => {
+  const stat = (like: number) => ({ like, liked: false, comment: 1, forward: 0 })
+  const f = await setup({ detail: async id => item(id, 1001, 'draw', { text: '正文', stat: stat(7) }) })
+  await baseline(f, [item(100, 1001, 'draw', { text: '正文', stat: stat(1) })])
+  const lazy: boolean[] = []
+  const save = f.store.save.bind(f.store)
+  f.store.save = (data, later) => { lazy.push(!!later); save(data) }
+  f.gateway.error = new BiliApiError(-352, '风控')
+  await f.monitor.poll()
+  expect(f.monitor.state()).toMatchObject({ status: 'paused', pausedUntil: f.clock.now + 10 * 60_000 })
+  f.advance(10 * 60_000 + 1)
+  f.monitor.refreshStats(['100'])
+  await settle()
+  expect(f.monitor.state().items[0].stat?.like).toBe(7)
+  expect(lazy).toEqual([true])
+  // Still limited: the second pause is the next step up, not the first one again.
+  await f.monitor.poll()
+  expect(f.monitor.state()).toMatchObject({ status: 'paused', pausedUntil: f.clock.now + 20 * 60_000 })
+  // A like is saved at the usual pace.
+  f.monitor.patchLike('100', true)
+  expect(lazy).toEqual([true, false])
+})
+
+test('lazy saves wait longer, ride along with an ordinary one and are written by flush', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dynamics-store-')); dirs.push(dir)
+  const file = join(dir, 'dynamics.json'), store = new DynamicsStore(file, 30, () => {}, 1500)
+  const read = async () => JSON.parse(await readFile(file, 'utf8').catch(() => 'null'))
+  // Polls instead of a fixed sleep (atomic writes with fsync can be slow under load), but gives up well before lazyMs.
+  const written = async (readMark: string) => {
+    const until = Date.now() + 800
+    while (Date.now() < until) {
+      if ((await read().catch(() => null))?.readMark === readMark) return readMark
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    return (await read().catch(() => null))?.readMark
+  }
+  const data = (readMark: string): DynamicsData => ({ ...emptyDynamicsData(), account: 1, readMark })
+  store.save(data('100'), true)
+  await new Promise(resolve => setTimeout(resolve, 80))
+  expect(await read()).toBeNull()
+  // An ordinary change brings the waiting write forward and carries both.
+  store.save(data('101'))
+  expect(await written('101')).toBe('101')
+  // A lazy change after an ordinary one already waiting does not push it back.
+  store.save(data('102')); store.save(data('103'), true)
+  expect(await written('103')).toBe('103')
+  store.save(data('104'), true)
+  await store.flush()
+  expect((await read())?.readMark).toBe('104')
+})
+
+test('a re-read that brings nothing new is neither saved nor pushed and keeps the cached object', async () => {
+  const stat = { like: 5, liked: false, comment: 1, forward: 0 }
+  let reply = item(100, 1001, 'draw', { text: '正文', stat })
+  const f = await setup({ detail: async () => structuredClone(reply) })
+  await baseline(f, [item(100, 1001, 'draw', { text: '正文', stat }), item(90, 1001, 'draw', { text: 'b', stat })])
+  let saves = 0
+  const save = f.store.save.bind(f.store)
+  f.store.save = data => { saves++; save(data) }
+  const before = f.monitor.state(), published = f.states.length
+  f.advance(10 * 60_000)
+  f.monitor.refreshStats(['100'])
+  await settle()
+  expect([f.states.length, saves]).toEqual([published, 0])
+  expect(f.monitor.state().items[0]).toBe(before.items[0])
+  f.monitor.refreshItem(structuredClone(reply))
+  expect([f.states.length, saves]).toEqual([published, 0])
+  // New counts replace only that card; the other keeps its object.
+  reply = item(100, 1001, 'draw', { text: '正文', stat: { ...stat, like: 6 } })
+  f.advance(10 * 60_000)
+  f.monitor.refreshStats(['100'])
+  await settle()
+  expect([f.states.length, saves]).toEqual([published + 1, 1])
+  const after = f.monitor.state()
+  expect(after.items[0].stat?.like).toBe(6)
+  expect(after.items[1]).toBe(before.items[1])
+})
+
+test('a failed round is on the status line until a round succeeds; a manual check that waited for it rejects', async () => {
+  let offline = false
+  const f = await setup({ ensureChecked: async () => { if (offline) throw new Error('获取登录状态失败：网络不通或超时') } })
+  await baseline(f)
+  expect(f.monitor.state()).not.toHaveProperty('failedAt')
+  // The tab can grey out 立即检查 until then.
+  expect(f.monitor.state().refreshAt).toBeUndefined()
+  f.advance(60_000)
+  f.gateway.error = new Error('网络连接失败')
+  await expect(f.monitor.refresh()).rejects.toThrow('网络连接失败')
+  expect(f.monitor.state()).toMatchObject({ status: 'ok', failedAt: f.clock.now, error: '网络连接失败', refreshAt: f.clock.now + 10_000, checkedAt: 1_000_000 })
+  expect(f.states.at(-1)).toMatchObject({ failedAt: f.clock.now, error: '网络连接失败' })
+  // Within ten seconds nothing is asked and nothing is said; afterwards it is allowed again.
+  f.gateway.calls = []
+  await f.monitor.refresh()
+  expect(f.gateway.calls).toEqual([])
+  f.advance(10_000)
+  expect(f.monitor.state().refreshAt).toBeUndefined()
+  // A manual check joining a background round shares its outcome.
+  const background = f.monitor.poll()
+  await expect(f.monitor.refresh()).rejects.toThrow('网络连接失败')
+  await background
+  // A Bilibili error is said without its advice to retry.
+  f.advance(10_000)
+  f.gateway.error = new BiliApiError(-500, 'B 站接口出错，请稍后重试', { brief: 'B 站接口出错' })
+  await expect(f.monitor.refresh()).rejects.toThrow('B 站接口出错')
+  expect(f.monitor.state().error).toBe('B 站接口出错')
+  // The login state could not be checked: also a failed round.
+  offline = true; f.advance(10_000)
+  await expect(f.monitor.refresh()).rejects.toThrow('获取登录状态失败')
+  expect(f.monitor.state()).toMatchObject({ failedAt: f.clock.now, error: '获取登录状态失败：网络不通或超时' })
+  offline = false; f.gateway.error = undefined; f.advance(10_000)
+  await f.monitor.refresh()
+  expect(f.monitor.state()).not.toHaveProperty('failedAt')
+  expect(f.monitor.state().checkedAt).toBe(f.clock.now)
+  // Risk control and an expired login say so themselves; a failure before them is dropped.
+  f.gateway.error = new Error('网络连接失败'); await f.monitor.poll()
+  f.gateway.error = new BiliApiError(-352, '风控'); await f.monitor.poll()
+  expect(f.monitor.state()).toMatchObject({ status: 'paused' })
+  f.advance(10 * 60_000)
+  expect(f.monitor.state()).toMatchObject({ status: 'ok' })
+  expect(f.monitor.state()).not.toHaveProperty('failedAt')
+  // Another account, and turning it off, start without one.
+  f.gateway.error = new Error('网络连接失败'); await f.monitor.poll()
+  expect(f.monitor.state().failedAt).toBe(f.clock.now)
+  f.monitor.accountChanged()
+  expect(f.monitor.state()).not.toHaveProperty('failedAt')
+  await f.monitor.poll()
+  expect(f.monitor.state().failedAt).toBe(f.clock.now)
+  f.monitor.configure({ ...ON, enabled: false }); f.monitor.configure(ON)
+  expect(f.monitor.state()).not.toHaveProperty('failedAt')
+  // With every favorite muted nothing is checked, so an earlier failure is not shown.
+  await f.monitor.poll()
+  expect(f.monitor.state().failedAt).toBe(f.clock.now)
+  f.monitor.setFavorites(FAVORITES.map(favorite => ({ ...favorite, dynamics: false })))
+  await f.monitor.poll()
+  expect(f.monitor.state()).not.toHaveProperty('failedAt')
+})
+
+test('a selected author\'s 立即检查 says until when it does nothing', async () => {
+  const f = await setup()
+  await baseline(f)
+  await f.monitor.refresh(1001)
+  expect(f.monitor.state().authors.map(a => [a.uid, a.refreshAt])).toEqual([[1001, f.clock.now + 10_000], [1002, undefined]])
+  f.advance(10_000)
+  expect(f.monitor.state().authors[0].refreshAt).toBeUndefined()
+})
+
 test('the first check of a run follows the favorites at once instead of waiting a whole interval', async () => {
   const gateway = new FakeGateway(), store = new MemoryStore()
   store.data = { ...emptyDynamicsData({ 1: 1001 }), account: 10, baseline: '100', checkedAt: 123 }
@@ -594,4 +977,86 @@ test('the first check of a run follows the favorites at once instead of waiting 
     await new Promise(resolve => setTimeout(resolve, 800))
     expect(gateway.calls).toEqual([])
   } finally { monitor.dispose() }
+})
+
+test('notifications follow current subscriptions even during a feed read', async () => {
+  for (const action of ['remove', 'mute', 'readd', 'filter', 'empty', 'keep']) {
+    const f = await setup()
+    await baseline(f)
+    f.gateway.count = 2
+    let reply!: (value: DynamicFeedPage) => void
+    f.gateway.feed = () => new Promise(resolve => { reply = resolve })
+    const pending = f.monitor.poll()
+    await settle()
+    if (action === 'mute') f.monitor.setFavorites([{ ...FAVORITES[0], dynamics: false }, FAVORITES[1]])
+    if (action === 'remove' || action === 'readd') f.monitor.setFavorites([FAVORITES[1]])
+    if (action === 'readd' || action === 'keep') f.monitor.setFavorites(FAVORITES)
+    if (action === 'filter') f.monitor.configure({ ...ON, kinds: { ...ON.kinds, video: false } })
+    if (action === 'empty') f.monitor.setFavorites([])
+    reply(page([item(102, 1001), item(101, 1002, 'word')]))
+    await pending
+    expect(f.notices.flatMap(n => n.items.map(i => i.uid))).toEqual(action === 'empty' ? [] : action === 'keep' ? [1001, 1002] : [1002])
+    f.monitor.dispose()
+  }
+})
+
+test('a batch or a single room refusal stops resolution through a disable/enable cycle', async () => {
+  for (const batched of [true, false]) {
+    let calls = 0, now = 1_000_000, refused = true
+    const resolve = async () => { calls++; if (refused) throw new BiliApiError(429, 'slow down'); return 1001 }
+    const monitor = new DynamicsMonitor({ gateway: new FakeGateway(), store: new MemoryStore(), uid: () => 10,
+      resolveUid: resolve, ...(batched ? { resolveUids: async () => { await resolve(); return new Map([[1, 1001]]) } } : {}),
+      publish: () => {}, notify: () => {}, autoPoll: false, pause: async () => {}, now: () => now, log: () => {} })
+    monitor.configure(ON)
+    monitor.setFavorites(Array.from({ length: 40 }, (_, i) => ({ roomId: i + 1, name: '' })))
+    await settle()
+    expect(calls).toBe(1)
+    monitor.configure({ ...ON, enabled: false }); monitor.configure(ON)
+    monitor.setFavorites(FAVORITES)
+    await monitor.poll()
+    expect(calls).toBe(1)
+    expect(monitor.state().status).toBe('paused')
+    refused = false; now += 600_001
+    await monitor.poll(); await settle()
+    expect(monitor.state().resolving).toBe(0)
+    monitor.dispose()
+  }
+})
+
+test('unverified, expired and switched accounts expose only public room mappings', async () => {
+  const store = new MemoryStore()
+  store.data = { ...emptyDynamicsData({ 1: 1001 }), account: 10, items: [item(101, 1001)], baseline: '101', readMark: '100',
+    followed: { 1001: { value: true, at: Date.now() } } }
+  let uid = 10, verify!: () => void
+  const checked = new Promise<void>(resolve => { verify = resolve })
+  const gateway = new FakeGateway()
+  const monitor = new DynamicsMonitor({ gateway, store, uid: () => uid, ensureChecked: () => checked, resolveUid: async () => 1001,
+    publish: () => {}, notify: () => {}, autoPoll: false, log: () => {} })
+  monitor.configure({ ...ON, enabled: false }); monitor.setFavorites([FAVORITES[0]])
+  const hidden = () => {
+    const state = monitor.state()
+    expect(state).toMatchObject({ authors: [{ uid: 1001, unread: 0 }], unread: 0, items: [], authorRead: {} })
+    expect(state.authors[0].followed).toBeUndefined()
+    expect(state.readMark).toBeUndefined()
+  }
+  hidden(); verify(); await checked
+  expect(monitor.state().unread).toBe(1)
+  uid = 0; hidden(); uid = 11; hidden()
+  uid = 10; monitor.configure(ON); gateway.error = new BiliApiError(-101, 'expired')
+  await monitor.poll(); hidden()
+  monitor.dispose()
+})
+
+test('statistics timestamps are bounded to the retained feed', async () => {
+  const f = await setup()
+  await baseline(f)
+  f.gateway.count = 20
+  for (let n = 0; n < 25; n++) {
+    f.gateway.pages[''] = page(Array.from({ length: 20 }, (_, i) => item(120 + n * 20 - i, 1001, 'video', { stat: { like: 1, liked: false, comment: 1, forward: 1 } })))
+    await f.monitor.poll()
+  }
+  const ids = f.monitor.state().items.map(i => i.id)
+  expect(ids.length).toBe(300)
+  expect(new Set(f.monitor['statAt'].keys())).toEqual(new Set(ids))
+  f.monitor.dispose()
 })

@@ -2,7 +2,7 @@ import type { FavoriteRoom } from '@shared/community'
 import type { LiveRoomSnapshot } from '@shared/live'
 import { LIVE_SEARCH_LIMIT, validLiveSearch, type LiveDiscoveryArea, type LiveDiscoveryCard, type LiveDiscoveryQuery, type LiveDiscoveryResult, type LiveSearchMode } from '@shared/liveDiscovery'
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, ExternalLink, LayoutGrid, LoaderCircle, RotateCw, Search, Star } from '@icons'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { RoomContext } from './CommunityPanel'
 import { readFavorites, saveFavorites } from './favorites'
 import { ThumbnailImage } from './ThumbnailImage'
@@ -65,7 +65,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
   const [loading, setLoading] = useState(false)
   const [acting, setActing] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState<ReactNode>()
   const [aliases, setAliases] = useState<Record<number, number>>({})
   const attempted = useRef<LiveDiscoveryQuery>(undefined)
 
@@ -96,7 +96,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
           value.page.cards.length === result.page.cards.length && value.page.cards.length > 0 &&
           value.page.cards.every((card, index) => card.roomId === result.page.cards[index].roomId)) {
           setResult({ kind: 'page', page: { ...result.page, hasMore: false } })
-          setNotice('没有更多结果，已停止翻页。')
+          setNotice('没有更多结果，已停止翻页')
           return
         }
         setQuery(next)
@@ -161,7 +161,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
       if (current.length >= 100) throw new Error('最多收藏 100 个直播间')
       saveFavorites([...current, { roomId: info.roomId, name: info.anchorName || card.name }])
     }
-    setNotice(`已收藏 ${info.anchorName || card.name}`)
+    setNotice(<><Check size={14} aria-hidden/>已收藏 {info.anchorName || card.name}</>)
   }), [act])
   const opens = useMemo(() => new Map(rooms.map(room => [room.roomId, room])), [rooms])
   const saved = useMemo(() => new Set(favorites.map(favorite => favorite.roomId)), [favorites])
@@ -172,7 +172,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
       const live = liveRooms[id]
       const status = opened?.liveStatus ?? live?.liveStatus ?? card.liveStatus
       const isSaved = saved.has(id) || !!(card.shortId && saved.has(card.shortId))
-      return <DiscoveryRow key={card.roomId} card={card} id={id} title={opened?.title || live?.title || card.title} status={status}
+      return <DiscoveryRow key={card.roomId} card={card} id={id} title={(opened?.titleUnavailable ? undefined : opened?.title) ?? (live?.titleUnavailable ? undefined : live?.title) ?? card.title} status={status}
         entry={opened ? preview ? '预览' : '定位' : '打开'} saved={isSaved} acting={acting} opening={!opened && opening.has(id)} openRoom={openRoom} addFavorite={addFavorite}/>
     })}
   </div>
@@ -229,8 +229,8 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
     {loading && !result && <div className="community-loading" role="status"><LoaderCircle size={18} className="spin"/>加载中…</div>}
     {error && <div className="community-error discovery-error" role="alert"><span>{error}</span>{attempted.current && <button type="button" disabled={loading}
       onClick={() => { if (attempted.current) void fetchPage(attempted.current) }}><RotateCw size={12} aria-hidden/>重试查询</button>}</div>}
-    {notice && <div className="community-feedback discovery-notice" role="status"><Check size={14} aria-hidden/>{notice}</div>}
-    {idle && (tab === 'search' ? empty('搜索全站直播', '输入主播名或标题回车搜索；点卡片打开，点星标收藏。')
+    {notice && <div className="community-feedback discovery-notice" role="status">{notice}</div>}
+    {idle && (tab === 'search' ? empty('搜索全站直播', '按 Enter 搜索主播名或标题；点卡片打开，点星标收藏。')
       : !!areas.length && !area.parentId && empty('按分区浏览', '选择上面的一个分区，查看其中正在直播的房间。'))}
     {result?.kind === 'preview' && <>
       {!!result.anchors.length && <><h3 className="discovery-heading">主播<small>{result.anchors.length}</small></h3>{renderCards(result.anchors)}</>}
@@ -238,7 +238,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
       {!result.anchors.length && !result.rooms.length && empty('没有匹配的直播', '换一个关键词，或到 B 站搜索页看看。')}
     </>}
     {page && <>
-      {page.cards.length ? renderCards(page.cards) : empty('此页没有直播间', '可以返回上一页，或换一个分区。')}
+      {page.cards.length ? renderCards(page.cards) : empty('此页没有直播间', '可返回上一页，或换一个分区。')}
       {(page.page > 1 || page.hasMore) && <nav className="discovery-options discovery-pagination" aria-label="翻页">
         <button type="button" disabled={loading || page.page <= 1} onClick={() => turnPage(-1)}><ChevronLeft size={14} aria-hidden/>上一页</button>
         <span role="status">{loading ? <LoaderCircle size={14} className="spin"/> : `第 ${page.page} 页`}</span>

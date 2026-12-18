@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { holdTitle, releaseTitle, retakeTitle } from './titleHold'
 
 const SHOW_DELAY_MS = 320
 const FOLLOW_DELAY_MS = 40
@@ -12,8 +13,8 @@ const OPEN_SELECTOR = '[aria-haspopup][aria-expanded=true], :popover-open'
  * One styled tooltip for native title attributes, available from both pointer and keyboard.
  *
  * The browser draws its own bubble for any `title` under the pointer, so the described element's `title` is held in
- * `data-tip-title` for as long as the pointer or focus stays on it, whether or not our bubble is showing. Giving it
- * back any earlier (on a click, a scroll, Escape) lets the browser's bubble take over from ours.
+ * `data-tip-title` (the title left empty, titleHold.ts) for as long as the pointer or focus stays on it, whether or not
+ * our bubble is showing. Giving it back any earlier (on a click, a scroll, Escape) lets the browser's bubble take over.
  */
 export function TitleTooltip() {
   const id = useId()
@@ -67,26 +68,28 @@ export function TitleTooltip() {
       // The text and position stay for the exit transition.
       setTip(last => last && { ...last, open: false })
     }
-    // A title whose text changes is written back by React while we hold it. Take it again and show the new text.
-    const rewritten = new MutationObserver(() => {
-      const text = current?.getAttribute('title')
-      if (!current || text === null || text === undefined) return
-      current.dataset.tipTitle = text
-      current.removeAttribute('title')
+    // A title whose text changes is written by React while we hold it. Take it again and show the new text; a title
+    // taken away ends the bubble.
+    const retake = (): void => {
+      if (!current) return
+      const text = retakeTitle(current)
       rewritten.takeRecords()
+      if (text === undefined) { conceal(); return }
       if (!shown) return
       if (!text.trim() || !place(current, text)) conceal()
-    })
+    }
+    const rewritten = new MutationObserver(retake)
     /** The pointer or focus has left: the element gets its title back. */
     const release = (): void => {
+      // A change not delivered yet decides what is given back.
+      if (current && rewritten.takeRecords().length) retake()
       conceal()
       rewritten.disconnect()
       fromFocus = false
       wasQuiet = false
       redraw = undefined
       if (!current) return
-      if (!current.hasAttribute('title') && current.dataset.tipTitle !== undefined) current.setAttribute('title', current.dataset.tipTitle)
-      delete current.dataset.tipTitle
+      releaseTitle(current)
       current = undefined
     }
     const show = (target: HTMLElement | undefined, focus = false): void => {
@@ -99,8 +102,7 @@ export function TitleTooltip() {
       if (!target || !title?.trim()) return
       current = target
       fromFocus = focus
-      target.dataset.tipTitle = title
-      target.removeAttribute('title')
+      holdTitle(target, title)
       rewritten.observe(target, { attributes: true, attributeFilter: ['title'] })
       const draw = (): void => {
         const text = target.dataset.tipTitle

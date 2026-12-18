@@ -46,6 +46,11 @@ html.overlay-page, html.overlay-page body { background: transparent; overflow: h
 .overlay-name::after { content: '：'; }
 .kind-gift .overlay-text, .kind-guard .overlay-text { color: #ffd479; }
 .overlay-emote { height: 2em; vertical-align: middle; }
+/* Width set per image from its shape (danmakuParts.ts), as on the picture's danmaku. */
+.overlay-inline-emote { height: 1.25em; object-fit: contain; vertical-align: -0.25em; }
+/* The room's connection while it is down; above the messages, never in the way of a click. */
+.overlay-conn { position: absolute; top: 6px; left: 10px; z-index: 1; display: inline-flex; align-items: center; min-height: 22px; margin: 0; padding: 0 8px;
+  border-radius: var(--radius-2xs); background: rgb(0 0 0 / 70%); color: #ffd479; font-size: 11px; line-height: 1; pointer-events: none; text-shadow: none; }
 .overlay-sc { overflow: hidden; border-radius: var(--radius-xs); text-shadow: none; font-size: 0.9em; }
 .overlay-sc-head { display: flex; justify-content: space-between; gap: 8px; padding: 1px 8px; background: var(--sc-head); color: #333; font-weight: 600; }
 .overlay-sc-body { display: block; padding: 2px 8px 4px; background: var(--sc-body); color: #fff; }

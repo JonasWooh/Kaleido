@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { ArchivedRoom, HistoryPage, HistoryQuery, RoomEventBatch } from '@shared/types'
@@ -10,8 +11,16 @@ export class ArchiveClient implements AsyncArchive {
   private sequence = 0
   private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
   /** `absorb`: databases whose messages the store takes in when it first opens (storage.ts). */
-  constructor(private readonly file: string, private readonly workerFile = join(__dirname, 'archive-worker.js'), private readonly absorb: readonly string[] = []) {}
-  private rpc<T>(method: string, args: unknown[]): Promise<T> {
+  constructor(private file: string, private readonly workerFile = join(__dirname, 'archive-worker.js'), private absorb: readonly string[] = []) {}
+  /**
+   * Where the records are, once a move at start-up has finished (index.ts). Only before anything was asked of the
+   * worker: the database it opened stays the one it uses.
+   */
+  place(file: string, absorb: readonly string[] = []): void {
+    if (this.worker) throw new Error('本地记录已打开')
+    this.file = file; this.absorb = absorb
+  }
+  private rpc<T>(method: string, args: unknown[], signal?: SharedArrayBuffer): Promise<T> {
     if (!this.worker) {
       const worker = new Worker(this.workerFile, { workerData: { file: this.file, absorb: this.absorb } })
       this.worker = worker
@@ -20,7 +29,7 @@ export class ArchiveClient implements AsyncArchive {
         if (!request) return
         this.pending.delete(reply.id)
         if (reply.ok) request.resolve(reply.data)
-        else request.reject(new Error(reply.error))
+        else request.reject(Object.assign(new Error(reply.error), reply.code === undefined ? {} : { code: reply.code }, reply.errcode === undefined ? {} : { errcode: reply.errcode }))
       })
       const fail = (error: Error): void => {
         if (this.worker !== worker) return
@@ -36,10 +45,22 @@ export class ArchiveClient implements AsyncArchive {
     const id = ++this.sequence
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject })
-      try { this.worker!.postMessage({ id, method, args }) }
+      try { this.worker!.postMessage(signal ? { id, method, args, signal } : { id, method, args }) }
       catch (error) { this.pending.delete(id); reject(error) }
     })
   }
+  /**
+   * The session is ending (Windows shutdown or sign-out): the main thread may not get another turn, so it waits here,
+   * blocked, while the worker (a thread of its own) writes. Gives up after `ms`; the worker may still finish.
+   */
+  appendNow(batches: RoomEventBatch[], ms: number): 'saved' | 'failed' | 'timeout' {
+    const signal = new SharedArrayBuffer(4), state = new Int32Array(signal)
+    this.rpc('append', [batches], signal).catch(() => {})
+    Atomics.wait(state, 0, 0, ms)
+    const result = Atomics.load(state, 0)
+    return result === 1 ? 'saved' : result === 2 ? 'failed' : 'timeout'
+  }
+  mergeWarning(): Promise<string | undefined> { return this.absorb.length ? this.rpc('mergeWarning', []) : Promise.resolve(undefined) }
   append(batches: RoomEventBatch[]): Promise<void> { return this.rpc('append', [batches]) }
   boundary(roomId: number): Promise<number> { return this.rpc('boundary', [roomId]) }
   page(roomId: number, query: HistoryQuery): Promise<HistoryPage> { return this.rpc('page', [roomId, query]) }
@@ -50,6 +71,14 @@ export class ArchiveClient implements AsyncArchive {
   context(roomId: number, seq: number, around?: number): Promise<HistoryContext> { return this.rpc('context', [roomId, seq, around]) }
   sessions(roomId: number): Promise<HistorySession[]> { return this.rpc('sessions', [roomId]) }
   exportFile(options: HistoryExportOptions, path: string): Promise<number> { return this.rpc('exportFile', [options, path]) }
+  /**
+   * How many records a keep-for limit of `days` would remove now: of `roomId`, or of every room but `except`. With
+   * nothing saved yet there is nothing to count, and no worker is started for it.
+   */
+  expiredCount(days: number, except: readonly number[] = [], roomId?: number): Promise<number> {
+    if (!this.worker && !existsSync(this.file)) return Promise.resolve(0)
+    return this.rpc('expiredCount', [days, except, roomId])
+  }
   private keepDays = 0
   private keepRooms: Record<string, number> = {}
   private limited(): boolean { return this.keepDays > 0 || Object.values(this.keepRooms).some(days => days > 0) }

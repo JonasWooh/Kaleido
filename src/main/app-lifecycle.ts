@@ -1,9 +1,12 @@
-import { app, dialog, type Notification } from 'electron'
+import { app, dialog, powerMonitor, type Notification } from 'electron'
+import { installSessionEnd } from './session-end'
 import { setReloadGuard, type UiWindow } from './layered-window'
 import { describeActiveWork } from './exit-guard'
+import { withNativeDialog } from './native-dialog'
 import type { AutoSendService } from './auto-send'
 import type { ScReservationService } from './sc-reservations'
 import type { RevenueService } from './bili/revenue'
+import type { PaymentConsentStore } from './payment-consent'
 import type { PlayerViewService } from './player-view'
 import type { StreamProxy } from './stream-proxy'
 import type { OverlayService } from './overlay'
@@ -23,6 +26,7 @@ const QUIT_SAVE_TIMEOUT_MS = 15_000
 
 interface Services {
   mainWindow: UiWindow
+  saveSession?: () => Promise<void>
   onClosed: () => void
   /** The page is being replaced (a reload, or a reload after a crash): what only the old page knew about is let go. */
   onPageReplaced: () => void
@@ -30,6 +34,7 @@ interface Services {
   autoSend: AutoSendService
   reservations: ScReservationService
   revenue: RevenueService
+  paymentConsent: PaymentConsentStore
   playerView: PlayerViewService
   streams: StreamProxy
   overlay: OverlayService
@@ -48,20 +53,45 @@ interface Services {
 }
 
 /** Close, reload, crash and quit must cancel the same tasks in a predictable order. */
-export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manualSendRooms, autoSend, reservations, revenue, playerView,
-  streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore, riskPlanner, notifications, rooms, archive, archiveClient, ledger, recorder }: Services): { relaunch: () => Promise<boolean> } {
+export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageReplaced, manualSendRooms, autoSend, reservations, revenue, paymentConsent, playerView,
+  streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore, riskPlanner, notifications, rooms, archive, archiveClient, ledger, recorder }: Services): { relaunch: () => Promise<boolean>; reopenAfterQuit: () => boolean } {
   /**
    * A native dialog on purpose: it must still work when the page is hung, and closing is where a stuck page matters most.
    * `exitConfirmed` keeps the close and quit paths from asking twice.
    */
   let exitConfirmed = false
-  let asking: Promise<boolean> | undefined
-  const confirmLeaving = (action: string, proceed: string): Promise<boolean> => {
-    const lines = describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying(), recordings: recorder.active() })
-    if (!lines.length) return Promise.resolve(true)
-    asking ??= dialog.showMessageBox(mainWindow, { type: 'warning', title: 'Kaleido', message: `${action}会中断正在进行的任务`, detail: `${lines.join('\n')}\n\n中断的任务不会自动恢复。`,
-      buttons: [proceed, '取消'], defaultId: 1, cancelId: 1, noLink: true }).then(({ response }) => response === 0).finally(() => { asking = undefined })
-    return asking
+  let asking = false
+  const activeWork = () => describeActiveWork({ reservations: reservations.list(), paying: revenue.hasSubmitted(),
+    checking: revenue.isAnyPaying(), recordings: recorder.active() })
+  const resume = () => { revenue.resume(); reservations.resume() }
+  /**
+   * The question is owned by the window: from a minimized window (closed from the taskbar) it would stay out of sight,
+   * with reservations and payments paused until someone found it. Restoring and showing activate the window themselves;
+   * a window already on screen is left alone (the modal question comes to the front with it).
+   */
+  const bringForward = (): void => {
+    if (mainWindow.isDestroyed()) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    if (!mainWindow.isVisible()) mainWindow.show()
+  }
+  const confirmLeaving = async (action: string, proceed: string): Promise<boolean> => {
+    if (asking || closing) return false
+    const lines = activeWork()
+    if (!lines.length) return true
+    asking = true
+    reservations.pause()
+    revenue.pause()
+    let leave = false
+    try {
+      bringForward()
+      const result = await withNativeDialog(() => dialog.showMessageBox(mainWindow, { type: 'warning', title: 'Kaleido', message: `${action}会中断正在进行的任务`, detail: `${lines.join('\n')}\n\n中断的任务不会自动恢复。`,
+        buttons: [proceed, '取消'], defaultId: 1, cancelId: 1, noLink: true }))
+      leave = result.response === 0
+      return leave
+    } finally {
+      asking = false
+      if (!leave) resume()
+    }
   }
   const suspendPageSends = (reason: string): void => {
     revenue.invalidateConfirmations()
@@ -76,7 +106,7 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
     return leave
   })
   mainWindow.on('close', (event) => {
-    if (exitConfirmed || !describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying(), recordings: recorder.active() }).length) return
+    if (exitConfirmed || (!asking && !activeWork().length)) return
     event.preventDefault()
     void confirmLeaving('关闭窗口', '仍然关闭').then(leave => {
       if (!leave || mainWindow.isDestroyed()) return
@@ -89,6 +119,7 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
   mainWindow.webContents.on('did-start-navigation', (details) => {
     if (!details.isMainFrame || details.isSameDocument) return
     suspendPageSends(reloadReason)
+    if (!asking && !closing) resume()
     onPageReplaced()
   })
   mainWindow.webContents.on('did-navigate', () => { streams.dispose() })
@@ -116,20 +147,33 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
 
   let quitting = false
   let closing = false
+  /** Windows is shutting down or signing out: nobody is there to answer a dialog. */
+  let sessionEnding = false
+  /** `app.relaunch` starts one more copy for each call; the restart button and a start during the final save share one. */
+  let relaunchQueued = false
+  const queueRelaunch = (): void => {
+    if (relaunchQueued) return
+    relaunchQueued = true
+    app.relaunch()
+  }
+  installSessionEnd({ window: mainWindow, power: powerMonitor, closing: () => closing, flushRooms: () => rooms.flushForArchive(),
+    archive, flushFiles: () => dynamicsStore.flush(),
+    quit: () => { sessionEnding = true; exitConfirmed = true; app.quit() } })
   app.on('before-quit', (event) => {
     if (quitting) return
     event.preventDefault()
     if (closing) return
-    // The native macOS Quit command reaches before-quit before the window's close guard.
-    if (process.platform === 'darwin' && !exitConfirmed && !mainWindow.isDestroyed() &&
-        describeActiveWork({ reservations: reservations.list(), paying: revenue.isAnyPaying() }).length) {
-      if (asking) return
+    if (!exitConfirmed && !mainWindow.isDestroyed() && (asking || activeWork().length)) {
       void confirmLeaving('退出应用', '仍然退出').then(leave => {
-        if (leave) { exitConfirmed = true; app.quit() }
+        if (!leave) return
+        exitConfirmed = true
+        app.quit()
       })
       return
     }
+    exitConfirmed = true
     closing = true
+    revenue.pause()
     revenue.reset()
     autoSend.dispose()
     riskPlanner.dispose()
@@ -152,11 +196,16 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
     const dynamicsSaved = dynamicsStore.flush()
     // Recordings end on a whole tag or segment: what was received is written out and the files are closed.
     const recordingsClosed = recorder.stopAll().catch(error => { throw new Error(`录像保存失败：${String(error)}`) })
-    void Promise.race([Promise.allSettled([archive.close(), dynamicsSaved, recordingsClosed]).then(results => {
-      for (const result of results) if (result.status === 'rejected') throw result.reason
+    let paymentSaved = false
+    const consent = paymentConsent.flush().then(() => { paymentSaved = true })
+    void Promise.race([Promise.allSettled([consent, archive.close(), dynamicsSaved, recordingsClosed, saveSession?.()]).then(results => {
+      const failures = results.flatMap(result => result.status === 'rejected' ? [String(result.reason)] : [])
+      if (failures.length) throw new Error(failures.join('\n'))
     }), timeout]).catch((error) => {
       console.error('[archive] final save failed', error)
-      dialog.showErrorBox('本地记录未能全部保存', `请检查磁盘空间或权限。尚未写入的消息可能丢失。\n${String(error)}`)
+      if (sessionEnding) return
+      const warning = paymentSaved ? '' : '付款设置可能未保存，重启后请先检查付款开关。\n'
+      dialog.showErrorBox('本地记录未能全部保存', `${warning}请检查磁盘空间或权限。尚未写入的消息可能丢失。\n${String(error)}`)
     }).finally(async () => {
       clearTimeout(timer)
       // An unresponsive worker must never keep the app alive.
@@ -176,8 +225,18 @@ export function installAppLifecycle({ mainWindow, onClosed, onPageReplaced, manu
     relaunch: async () => {
       if (!exitConfirmed && !await confirmLeaving('重启应用', '仍然重启')) return false
       exitConfirmed = true
-      app.relaunch()
+      queueRelaunch()
       app.quit()
+      return true
+    },
+    /**
+     * The app was started again while this copy is saving before it quits (up to 15 s, a recording closing its file):
+     * the new copy has already gone, since only one may run. This one opens again once it is done, so the click is not
+     * lost. `false`: not quitting, the caller brings the window forward as usual.
+     */
+    reopenAfterQuit: (): boolean => {
+      if (!closing || sessionEnding) return false
+      queueRelaunch()
       return true
     },
   }

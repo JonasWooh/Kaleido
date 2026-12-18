@@ -16,6 +16,8 @@ export interface TextPlan { chunks: string[]; replacements: number; skippedCount
 export interface TextPlanner { plan(text: string, limit: number, dictionary: RiskDictionary): Promise<TextPlan>; mask(text: string, dictionary: RiskDictionary): Promise<MaskResult> }
 export const DEFAULT_RISK_DICTIONARY: RiskDictionary = { enabled: true, words: [], disabled: [], allow: [], sources: [], strict: false }
 const immutableDictionaries = new WeakSet<RiskDictionary>()
+/** Made by `normalizeDictionary` in this thread: frozen throughout, so the same object always holds the same words. */
+export const isNormalizedDictionary = (value: RiskDictionary): boolean => immutableDictionaries.has(value)
 export function normalizeDictionary(value: RiskDictionary): RiskDictionary {
   if (!value || typeof value.enabled !== 'boolean') throw new Error('无效的词典')
   const list = (items: string[]): string[] => {
@@ -62,7 +64,7 @@ let cache: { key: string; dictionary: RiskDictionary; index: RiskIndex; allow: R
 let builds = 0
 export const riskMatcherStats = () => ({ builds, loaded: !!lexicons })
 function compiled(dictionary: RiskDictionary) {
-  if (cache?.dictionary === dictionary && immutableDictionaries.has(dictionary)) return cache
+  if (cache?.dictionary === dictionary && isNormalizedDictionary(dictionary)) return cache
   const key = JSON.stringify([dictionary.sources ?? [], dictionary.disabled, dictionary.words, dictionary.allow])
   if (cache?.key === key) { cache.dictionary = dictionary; return cache }
   if (dictionary.sources?.length && !lexicons) throw new Error('风险词库尚未就绪，未规划或发送')

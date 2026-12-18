@@ -26,7 +26,7 @@ if (REAL && new Set(roomIds).size < NEEDED) {
 }
 
 if (!process.versions.electron) {
-  const modules = ['player-view', 'player-dom', 'playback', 'stream-proxy', 'popout', 'overlay', 'overlay-window', 'layered-window', 'bili/stream', 'bili/cookies', 'full-speed']
+  const modules = ['player-view', 'player-dom', 'playback', 'stream-proxy', 'player-gates', 'popout', 'overlay', 'overlay-window', 'layered-window', 'bili/stream', 'bili/cookies', 'full-speed']
   const build = spawnSync('bun', ['tests/build-integration.ts', '--mp4', 'src/preload/index.ts', ...modules.map(name => `src/main/${name}.ts`)], { cwd: root, stdio: 'inherit', windowsHide: true })
   if (build.status !== 0) process.exit(build.status ?? 1)
   // A runtime an earlier study recorded may be gone; the repository's own Electron is the one the app ships with.

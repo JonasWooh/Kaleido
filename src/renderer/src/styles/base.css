@@ -19,7 +19,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
    strong and b would otherwise compute to 700 from the browser's own sheet. */
 :is(h1, h2, h3, h4, h5, h6, strong, b, th) { font-weight: 600; }
 
-::selection { background: var(--accent-soft-strong); }
+/* Let text inherit the highlight from body. Matching html too makes Chromium restyle the message tree
+   when :active-view-transition changes, before the new colors have even been applied. */
+body::selection { background: var(--accent-soft-strong); }
 
 /* Labels, titles and controls are not text to copy: a drag or a double click across them used to leave large parts
    of the window highlighted. Only what a viewer would copy can be selected: messages, posts and replies, a profile's
@@ -60,6 +62,10 @@ button:hover:not(:disabled) { background-image: linear-gradient(var(--surface-ho
 button:active:not(:disabled) { transform: scale(0.97); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 
+.confirm-actions { display: flex; flex: none; gap: 6px; }
+.confirm-actions button { min-height: 26px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
+.confirm-actions .danger { background: var(--danger-soft); color: var(--danger-text); font-weight: 600; }
+
 button.primary {
   border-color: transparent;
   background: var(--brand);
@@ -86,7 +92,7 @@ button.primary:hover:not(:disabled) { background: var(--brand-hover); border-col
 .icon-btn:hover:not(:disabled) { background-image: linear-gradient(var(--surface-hover), var(--surface-hover)); }
 /* The brighter icon carries no weight (:where): an icon button given its own colour (white, over a picture) keeps it. */
 .icon-btn:where(:hover:not(:disabled)) { color: var(--text); }
-.icon-btn.danger:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
+.icon-btn.danger:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger-text); }
 
 /* Icon lines. lucide draws them 2 units wide on a 24-unit grid, so the line grew with the icon: 1 px at 12 px, 1.33 px
    at 16, 2 px at 24 and 2.67 px at 32. From 18 px up the line is held at 1.5 px whatever the size; the smaller icons
@@ -102,7 +108,7 @@ select:hover:not(:disabled):not(:focus-visible) { border-color: color-mix(in srg
 .yen { margin-right: 0.05em; font-size: min(1em, max(0.8em, 11px)); font-weight: inherit; opacity: 0.5; }
 
 .hint { color: var(--text-3); font-size: 12px; }
-.error { color: var(--danger); }
+.error { color: var(--danger-text); }
 
 .chip {
   display: inline-flex;

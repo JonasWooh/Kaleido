@@ -58,7 +58,8 @@ export function PlayerSurfaceInDom({ roomId, variant = 'column', liveStatus, onF
     </div>
   }
   const shownBy = !active && (room?.ownerVariant === 'popout' || room?.ownerVariant === 'overlay') ? room.ownerVariant : undefined
-  const elsewhere = variant !== 'popout' && shownBy !== undefined
+  // Refused at the limit, nothing plays anywhere: the reason and 播放 here too, not 正在…播放.
+  const elsewhere = variant !== 'popout' && shownBy !== undefined && !(room?.error && !view?.surfaceId)
   return <div ref={root} className={`player-surface variant-${variant} is-in-dom${active ? ' is-active' : ''}`} data-room-id={roomId}>
     {elsewhere ? <div className="player-placeholder">
       <span>{shownBy === 'overlay' ? '正在置顶弹幕窗播放' : '正在小窗播放'}</span>

@@ -2,6 +2,7 @@ import { appendFile, mkdir, rename, stat } from 'node:fs/promises'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { inspect } from 'node:util'
+import { homedir } from 'node:os'
 
 /** Two files of this size at most (`main.log` and the one before it), so the folder never passes about 2 MB. */
 export const LOG_FILE_BYTES = 1024 * 1024
@@ -70,6 +71,91 @@ export class LogFile {
     if (!text) return
     try { mkdirSync(this.dir, { recursive: true }); appendFileSync(this.file, text) } catch { /* see flush */ }
   }
+}
+
+/** Lines a page may add to the log in one stretch of PAGE_WINDOW_MS; a page that keeps failing must not push out the rest. */
+export const PAGE_LINES = 20
+export const PAGE_WINDOW_MS = 10 * 60_000
+
+/** The parts of a WebContents the log listens to (structural, so tests need no Electron). */
+export interface WatchedPage {
+  readonly id: number
+  getURL(): string
+  on(event: string, listener: (...args: any[]) => void): unknown
+}
+type Write = (level: 'warn' | 'error', parts: unknown[]) => void
+
+/** Names a page in the log without its address: a packaged page's path holds the user's name. */
+function pageName(page: WatchedPage): string {
+  let url = ''
+  try { url = page.getURL() } catch { /* destroyed */ }
+  const view = /#([\w-]+)/.exec(url)?.[1]
+  return `page ${page.id}${view ? ` #${view}` : ''}`
+}
+const fileName = (source: unknown): string => typeof source === 'string' ? source.split(/[\\/]/).pop()?.split('?')[0] ?? '' : ''
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** The home folder in every spelling a message may carry it (`C:\Users\x`, `C:/Users/x`, `C:/Users/x%20y`). */
+function homePattern(home: string): RegExp | undefined {
+  if (home.length < 4) return undefined
+  const slashed = home.replace(/\\/g, '/')
+  return new RegExp([...new Set([home, slashed, encodeURI(slashed)])].map(escaped).join('|'), 'gi')
+}
+/**
+ * A path or file address inside a message (a stack, "Cannot find module …") is cut to its file name for the same reason:
+ * the home folder goes first (it may hold spaces), then a drive path or `/Users/…` or `/home/…` path keeps its last part.
+ */
+export function withoutPaths(text: string, home: RegExp | undefined): string {
+  return (home ? text.replace(home, '~') : text).replace(
+    /(?:file:\/\/\/?)?(?:\b[A-Za-z]:|~|\/(?:Users|home))(?:[\\/][^\s\\/'"()<>]+)*[\\/]([^\s\\/'"()<>]+)/g, '$1')
+}
+
+/**
+ * What the pages leave in the log: their errors (an uncaught exception, a React fault, a `console.error`), a page that
+ * stops responding or comes back, a preload that fails and a page process that ends (crash, out of memory, killed).
+ * Before this the log held only the main process's side, and a report of 界面意外退出 said nothing about why.
+ * Failed resource loads (an avatar that is gone) are not faults of the app and are left out. All pages together add at
+ * most PAGE_LINES lines in PAGE_WINDOW_MS, a line that repeats the previous one is counted, not written.
+ */
+export function pageDiagnostics(write: Write, now: () => number = Date.now, home = homedir()): (page: WatchedPage) => void {
+  const homeAt = homePattern(home)
+  let since = -Infinity, lines = 0, dropped = 0, last = ''
+  const note = (level: 'warn' | 'error', text: string): void => {
+    const at = now()
+    if (at - since >= PAGE_WINDOW_MS) {
+      if (dropped) write('warn', [`[page] ${dropped} more lines were not kept`])
+      // `last` too: a fault that keeps coming back is written once per stretch, not only the count of it.
+      since = at; lines = 0; dropped = 0; last = ''
+    }
+    if (text === last || lines >= PAGE_LINES) { dropped++; return }
+    last = text; lines++
+    write(level, [text])
+  }
+  return page => {
+    page.on('console-message', (details: { level?: unknown; message?: unknown; lineNumber?: unknown; sourceId?: unknown } | undefined) => {
+      if (details?.level !== 'error') return
+      const raw = String(details.message ?? '')
+      if (/^Failed to load resource\b/.test(raw)) return
+      const message = withoutPaths(raw, homeAt)
+      const source = fileName(details.sourceId)
+      note('error', `[${pageName(page)}] ${message.length > 600 ? `${message.slice(0, 600)}…` : message}${source ? ` (${source}:${String(details.lineNumber ?? '')})` : ''}`)
+    })
+    page.on('unresponsive', () => note('warn', `[${pageName(page)}] not responding`))
+    page.on('responsive', () => note('warn', `[${pageName(page)}] responding again`))
+    // The message only: the stack holds the preload's full path, which holds the user's name.
+    page.on('preload-error', (_event: unknown, path: unknown, error: unknown) =>
+      write('error', [`[${pageName(page)}] preload failed (${fileName(path)}): ${withoutPaths(error instanceof Error ? error.message : String(error), homeAt)}`]))
+    page.on('render-process-gone', (_event: unknown, details: { reason?: unknown; exitCode?: unknown } | undefined) => {
+      if (details?.reason === 'clean-exit') return
+      write('error', [`[${pageName(page)}] page process gone: ${String(details?.reason)} (exit ${String(details?.exitCode)})`])
+    })
+  }
+}
+
+/** A helper process of the app that ended (GPU, network, audio, a utility); `undefined` for an ordinary exit. */
+export function childGone(details: { type?: unknown; reason?: unknown; exitCode?: unknown; name?: unknown; serviceName?: unknown }): string | undefined {
+  if (details.reason === 'clean-exit') return undefined
+  const name = typeof details.name === 'string' && details.name ? details.name : typeof details.serviceName === 'string' ? details.serviceName : ''
+  return `[process] ${String(details.type)}${name ? ` (${name})` : ''} gone: ${String(details.reason)} (exit ${String(details.exitCode)})`
 }
 
 /**

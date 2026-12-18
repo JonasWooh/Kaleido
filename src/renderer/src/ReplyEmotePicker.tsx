@@ -1,6 +1,6 @@
 import { CHARGE_EMOTE_CODE, type DynamicEmote, type ReplyEmote } from '@shared/dynamics'
 import { History, LockKeyhole, RefreshCw, X } from '@icons'
-import { type RefObject, useEffect, useId, useRef, useState } from 'react'
+import { memo, type RefObject, useEffect, useId, useRef, useState } from 'react'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 import { ReplyEmoteStore, resolveRecent } from './replyEmotes'
 import { errorMessage } from './toasts'
@@ -50,8 +50,9 @@ function remember(emote: ReplyEmote): ReplyEmote[] {
  * inserts its code (e.g. `[doge]`) into the comment; Bilibili turns codes into pictures. Locked emotes are shown, not
  * offered, in 最近使用 too. With `upUid`, the 充电表情 of the UP whose post this is come second, after the first pack:
  * the web's panel has no such group, the phone's does. Keyed by `uid` where it is used: another account starts empty.
+ * Memoized: its grid is rendered even while hidden, and typing in the composer beside it must not render it again.
  */
-export function ReplyEmotePicker({ open, uid, upUid, toggle, onPick, onClose }: {
+export const ReplyEmotePicker = memo(function ReplyEmotePicker({ open, uid, upUid, toggle, onPick, onClose }: {
   open: boolean
   /** The account logged in: what was read for another one is dropped. */
   uid: number
@@ -163,4 +164,4 @@ export function ReplyEmotePicker({ open, uid, upUid, toggle, onPick, onClose }: 
       <footer className="emoticon-hint">{pack && pack === extra ? 'UP 主充电表情，点击插入' : value?.fallback ?'账号表情读取失败，已显示默认表情' : '点击插入评论，可连续选择'}</footer>
     </>}
   </section>
-}
+})

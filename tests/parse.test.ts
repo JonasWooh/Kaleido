@@ -17,6 +17,11 @@ function danmaku(overrides: { meta?: Record<number, unknown>; info?: Record<numb
   return { cmd: 'DANMU_MSG', info }
 }
 
+test('ROOM_CHANGE only communicates real titles, including a deliberately empty one', () => {
+  for (const title of [undefined, null, 0, {}]) expect(parseCommand(1, { cmd: 'ROOM_CHANGE', data: { title } })).toEqual({})
+  for (const title of ['', '新标题']) expect(parseCommand(1, { cmd: 'ROOM_CHANGE', data: { title } })).toEqual({ status: { title } })
+})
+
 describe('cssColor', () => {
   test('accepts #RRGGBB(AA) and integer colors only', () => {
     expect(cssColor('#4C7DFF99')).toBe('#4C7DFF99')

@@ -1,3 +1,5 @@
+import type { SuperChatTier } from './types'
+
 /**
  * Reservations ("预约任务"): send a danmaku or an SC once, on live start, on a title change, or at a time.
  * A reserved SC is paid without another click, so every limit for it is deliberately narrow.
@@ -46,6 +48,14 @@ export interface ScReservationRequest {
   trigger: ScReservationTrigger
   /** SC only: the CNY total typed by the user; required for every reserved SC, whatever the amount. */
   amountText?: string
+  /** Bound to one displayed SC confirmation, including the known (possibly empty) title for title triggers. */
+  confirmation?: {
+    id: string
+    uid: number
+    anchorUid: number
+    tier: SuperChatTier
+    baselineTitle?: string
+  }
 }
 
 export type ScReservationPhase =
@@ -81,6 +91,8 @@ export interface ScReservation {
   detectedBy?: 'live' | 'title' | 'anchor'
   /** Countdown end (the order is placed then) or, after detection, the end of the chosen delay. */
   fireAt?: number
+  /** Stable across the countdown and the last cancellable checks, until the POST starts. */
+  countdownAt?: number
   message?: string
   orderId?: string
   finishedAt?: number
@@ -143,9 +155,15 @@ export function normalizeScReservationRequest(value: ScReservationRequest, now: 
     if (typeof trigger.orLive !== 'boolean') throw new Error('无效的标题选项')
     normalized = { kind: 'title', ...watchFields(trigger, '检测到'), keywords, orLive: trigger.orLive }
   } else throw new Error('请选择触发方式')
-  return action === 'superchat'
-    ? { action, roomId: value.roomId, tierId: value.tierId, text: value.text.trim(), amountText: value.amountText!.trim(), trigger: normalized }
-    : { action, roomId: value.roomId, text: value.text.trim(), trigger: normalized }
+  const shared = { roomId: value.roomId, text: value.text.trim(), trigger: normalized }
+  if (action === 'danmaku') return { action, ...shared }
+  const seen = value.confirmation
+  if (!seen || typeof seen.id !== 'string' || !/^[\w-]{1,100}$/.test(seen.id) ||
+      !integer(seen.uid, 1, Number.MAX_SAFE_INTEGER) || !integer(seen.anchorUid, 1, Number.MAX_SAFE_INTEGER) ||
+      !seen.tier || seen.tier.id !== value.tierId) throw new Error('请重新核对预约信息')
+  if (normalized.kind === 'title' && typeof seen.baselineTitle !== 'string') throw new Error('未读到当前标题，请刷新后重新预约')
+  return { action, ...shared, tierId: value.tierId, amountText: value.amountText!.trim(),
+    confirmation: { id: seen.id, uid: seen.uid, anchorUid: seen.anchorUid, tier: { ...seen.tier }, baselineTitle: seen.baselineTitle } }
 }
 
 export function describeTrigger(trigger: ScReservationTrigger): string {

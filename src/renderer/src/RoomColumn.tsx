@@ -5,7 +5,7 @@ import { useColumnVisibility } from './useColumnVisibility'
 import { GiftTicker } from './GiftTicker'
 import { LotteryBadges } from './LotteryBadges'
 import { SessionRankPanel } from './SessionRankPanel'
-import type { ConnState, RevenueSource } from '@shared/types'
+import type { RevenueSource } from '@shared/types'
 import { ChevronDown, Database, ExternalLink, Gift, GripVertical, Maximize2, Minimize2, MonitorPlay, RefreshCw, ShieldCheck, Trophy, X } from '@icons'
 import type { DisplayPreferences } from '@shared/community'
 import { bubbleTextColor, giftsHidden, withGiftsHidden } from './displayPreferences'
@@ -17,14 +17,14 @@ import { EntryHint } from './EntryHint'
 import { memo, Suspense, type CSSProperties, type Dispatch, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RoomMessages } from './RoomMessages'
 import type { RepeatMessage } from './ChatItem'
-import { markSent } from './sendCooldown'
+import { cooldownLeft, markSent } from './sendCooldown'
 import { useTransient } from './useTransient'
 import { useLingering } from './usePresence'
 import { errorMessage } from './toasts'
 import { MessageMenu, type MessageMenuState } from './MessageMenu'
 import { OverlayControl } from './OverlayControl'
 import { setPlayerOpen, usePlayerOpen } from './playerOpen'
-import { SEND_PROBLEM_MS, waitForEcho } from './sendEcho'
+import { type EchoWatch, SEND_PROBLEM_MS, UNCONFIRMED, UNCONFIRMED_SAME, UNCONFIRMED_WAIT, watchForEcho } from './sendEcho'
 import { useRoomColumnResize } from './useRoomColumnResize'
 import { DanmakuInput, type Feedback } from './DanmakuInput'
 import { RoomComposer, type ComposerControls } from './RoomComposer'
@@ -36,15 +36,10 @@ import { RevenueCatalogCache, type CachedCatalog } from './revenueCatalog'
 import type { RoomView } from './useRooms'
 import { MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
 import { RoomPlayerView as RoomPlayer } from './roomPlayerLoader'
+import { ErrorBoundary } from './ErrorBoundary'
 import { morphPlayer } from './focusMorph'
 import { AudienceChip } from './AudienceChip'
-
-const CONN_TEXT: Record<ConnState, string> = {
-  connecting: '连接中',
-  connected: '已连接',
-  reconnecting: '重连中',
-  closed: '已断开',
-}
+import { CONN_TEXT } from './connectionText'
 
 /** Matches the drawer's transition in styles.css. */
 const FOLD_CLOSE_MS = 200
@@ -183,32 +178,55 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const [repeating, setRepeating] = useState(false)
   const repeatLock = useRef(false)
   const repeatSeq = useRef(0)
-  useEffect(() => () => { repeatSeq.current++ }, [selfUid])
   // Every result fades on its own; only the wait for the echo stays until it ends.
   const [repeatFeedback, setRepeatFeedback] = useTransient<Feedback>(2400)
+  // A +1 of the previous account no longer reports here, so its waiting notice goes with it.
+  useEffect(() => () => { repeatSeq.current++; setRepeatFeedback(undefined) }, [selfUid, setRepeatFeedback])
   const repeat = useCallback(async ({ text, emoteId }: RepeatMessage) => {
     if (repeatLock.current || !selfUid) return
     repeatLock.current = true
     const seq = ++repeatSeq.current
+    const roomId = info.roomId
     setRepeating(true)
     setRepeatFeedback(undefined)
+    /** Kept until the echo answers when the send got no reply, so a second +1 cannot repeat what may have gone out. */
+    let held = false
+    let echo: EchoWatch | undefined
     try {
+      // Inside the room's shared interval the +1 waits for it to end (one at a time; the list greys +1 meanwhile)
+      // instead of being refused by the main process.
+      for (let wait = cooldownLeft(roomId); wait > 0; wait = cooldownLeft(roomId)) {
+        await new Promise(resolve => setTimeout(resolve, wait))
+        if (seq !== repeatSeq.current) return
+      }
       // Stickers go through the emoticon sender, which re-checks that this account may use them.
-      // Listen before sending: the copy can arrive while the send request is still returning.
-      const echoed = waitForEcho(info.roomId, selfUid, emoteId ? { emoteId } : { text })
-      const result = emoteId ? await window.api.rooms.sendEmoticon(info.roomId, emoteId) : await window.api.rooms.sendDanmaku(info.roomId, text)
-      markSent(info.roomId)
-      if (result.warning) setRepeatFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS)
-      else {
-        setRepeatFeedback({ tone: 'pending', text: '已发送 +1，等待回显…' }, true)
-        void echoed.then(seen => {
+      echo = watchForEcho(roomId, selfUid, emoteId ? { emoteId } : { text })
+      const result = emoteId ? await window.api.rooms.sendEmoticon(roomId, emoteId) : await window.api.rooms.sendDanmaku(roomId, text)
+      markSent(roomId)
+      if (result.warning) { echo.stop(); setRepeatFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS); return }
+      // With no answer, one seen at any point since the send began counts, and the full wait runs from now.
+      echo.answered()
+      if (result.unconfirmed) {
+        held = true
+        setRepeatFeedback({ tone: 'pending', text: UNCONFIRMED_WAIT }, true)
+        void echo.seen.then(seen => {
+          repeatLock.current = false; setRepeating(false)
           if (seq !== repeatSeq.current) return
-          if (seen) setRepeatFeedback({ tone: 'ok', text: '+1 已出现在直播间' })
+          // Only this account's own copy says it went out; a hidden sender's same words leave it to check.
+          if (seen === 'own') setRepeatFeedback({ tone: 'ok', text: '+1 已出现在直播间' })
+          else setRepeatFeedback({ tone: 'warn', text: seen ? UNCONFIRMED_SAME : UNCONFIRMED }, SEND_PROBLEM_MS)
+        })
+      } else {
+        setRepeatFeedback({ tone: 'pending', text: '已发送 +1，等待回显…' }, true)
+        void echo.seen.then(seen => {
+          if (seq !== repeatSeq.current) return
+          // A +1 copies what the room is saying: someone hidden saying it too is no sign that this one came back.
+          if (seen) setRepeatFeedback({ tone: 'ok', text: seen === 'own' ? '+1 已出现在直播间' : '已发送 +1' })
           else setRepeatFeedback({ tone: 'warn', text: '已发送，暂未收到回显（可能延迟或被屏蔽）' }, SEND_PROBLEM_MS)
         })
       }
-    } catch (err) { setRepeatFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, SEND_PROBLEM_MS) }
-    finally { repeatLock.current = false; setRepeating(false) }
+    } catch (err) { echo?.stop(); setRepeatFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, SEND_PROBLEM_MS) }
+    finally { if (!held) { repeatLock.current = false; setRepeating(false) } }
   }, [info.roomId, selfUid, setRepeatFeedback])
   const columnRef = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -238,7 +256,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const renderComposer = useCallback(({ collapsed, onInputState, onAutoSendState }: ComposerControls) => <>
     <AutoSendControl key={`auto-send:${selfUid}`} roomId={info.roomId} uid={selfUid} onStateChange={onAutoSendState}
       extra={<><span className="composer-history-slot" ref={setHistorySlot}/><DanmakuReservationButton room={{ ...info, liveStatus: composerLiveStatus }} uid={selfUid}/></>} />
-    <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={historyLimit} collapsed={collapsed} onStateChange={onInputState} notice={repeatFeedback} historySlot={historySlot}/>
+    <DanmakuInput key={selfUid} roomId={info.roomId} selfUid={selfUid} historyLimit={historyLimit} collapsed={collapsed} onStateChange={onInputState} notice={repeatFeedback} historySlot={historySlot} roomName={title}/>
     <div className="revenue-actions">
       <RevenueButtons uid={selfUid} locked={paymentsLocked} active={activeRevenue} onIntent={warmRevenue} onOpen={openRevenue}/>
     </div>
@@ -249,8 +267,11 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
     <div ref={slotRef} className={`room-slot ${reordering ? 'is-dragging' : ''} ${leaving ? 'is-leaving' : ''} ${focused ? 'is-focused' : ''}`} data-room-id={info.roomId}
       style={focused ? undefined : { flex: `0 0 ${width}px`, width }} inert={leaving}>
     {/* A stable slot before the column, so entering focus never remounts the column (its list, scroll and drafts). */}
-    {focused && <Suspense fallback={<div className="focus-stage" aria-busy="true" />}><RoomPlayer focus={{ info, status, title, uid: selfUid, onRevenue: openRevenue, onRevenueIntent: warmRevenue, revenueSource: activeRevenue,
-      onRefresh: () => void refresh(), refreshing, onExit: () => onFocusChange(roomId, false), navigation: focusNavigation }}/></Suspense>}
+    {/* A failure inside the stage leaves this room's chat on the right and the rest of the window as they are. */}
+    {focused && <ErrorBoundary where="focus-stage" fallback={<div className="focus-stage focus-stage-error" role="alert"><p>聚焦画面出错</p>
+      <button type="button" onClick={() => onFocusChange(roomId, false)}>返回</button></div>}>
+      <Suspense fallback={<div className="focus-stage" aria-busy="true" />}><RoomPlayer focus={{ info, status, title, uid: selfUid, onRevenue: openRevenue, onRevenueIntent: warmRevenue, revenueSource: activeRevenue,
+      onRefresh: () => void refresh(), refreshing, onExit: () => onFocusChange(roomId, false), navigation: focusNavigation }}/></Suspense></ErrorBoundary>}
     <section ref={columnRef} className={`room-column ${live ? 'is-live' : ''}${preferences.chatCompact ? ' density-compact' : ''}${preferences.showMessageTime ? '' : ' hide-message-time'}`} data-custom-self-bubble={preferences.selfBubbleColor ? '' : undefined}
       style={{ '--chat-font': `${preferences.chatFontSize}px`, ...(preferences.selfBubbleColor ? { '--self-bubble-bg': preferences.selfBubbleColor, '--self-bubble-fg': bubbleTextColor(preferences.selfBubbleColor) } : {}) } as CSSProperties} onClick={event=>{
       const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-user-uid]')
@@ -283,7 +304,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           </div>
           <div className="room-actions">
             <button type="button" className="icon-btn focus-toggle" aria-pressed={focused} onClick={() => onFocusChange(roomId, !focused)}
-              title={focused ? '退出聚焦（Esc）' : `聚焦（${keyLabel('focus')} / 双击标题栏）`} aria-label={focused ? '退出聚焦' : '聚焦这个直播间'}>
+              title={focused ? '退出聚焦（Esc）' : `聚焦（${keyLabel('focus')} / 双击标题栏）`} aria-label={focused ? '退出聚焦' : '聚焦本直播间'}>
               {focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
             <button type="button" className="icon-btn player-toggle" aria-pressed={showPlayer} onClick={() => void morphPlayer(info.roomId, !showPlayer, () => setPlayerOpen(info.roomId, !showPlayer))}
@@ -311,7 +332,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           </button>
           <button type="button" className="chip display-filter-trigger" aria-label="打开显示设置" aria-haspopup="dialog" onClick={onFilters} title="屏蔽与高亮设置"><ShieldCheck size={12}/>屏蔽</button>
           {/* This room's own record switch: lit while its messages are being saved to this computer. */}
-          <button type="button" className="chip chip-toggle record-toggle" aria-pressed={recording === true} aria-label={recording ? '停止保存这个房间的本地记录' : '保存这个房间的本地记录'}
+          <button type="button" className="chip chip-toggle record-toggle" aria-pressed={recording === true} aria-label={recording ? '停止保存本房间的本地记录' : '保存本房间的本地记录'}
             title={recording ? '正在保存本地记录，点击停止' : `未保存本地记录，点击开启（内存仅留 ${room.limit.toLocaleString()} 条）`}
             onClick={() => onRecordingChange?.(roomId, !recording)}><Database size={12} aria-hidden/></button>
           <RecordVideoButton roomId={roomId}/>

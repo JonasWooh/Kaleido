@@ -153,6 +153,9 @@ module.exports = async ({ ui, data, send, win }) => {
     await ui.click('.jump-latest')
     await ui.wait(bottom)
     assert.equal(await ui.evaluate('document.querySelector("[data-event-id=after-upward-gesture]") !== null'), true)
+    // The divider does not fade: it stays readable until it is taken out, instead of a blank gap the list later closes.
+    await ui.evaluate('new Promise(resolve => setTimeout(resolve, 200))')
+    assert.equal(await ui.evaluate('(() => { const divider = document.querySelector(".new-divider"); return divider && getComputedStyle(divider).opacity })()'), '1', 'with reduced motion the new-messages divider stays visible')
 
     await reduced('no-preference')
     const watchAnimation = (key, selector, name) => ui.evaluate(`(() => {
@@ -238,6 +241,28 @@ module.exports = async ({ ui, data, send, win }) => {
         await switchTheme()
         await ui.wait('window.themeTest.animation?.playState === "paused"')
         assert.equal(await ui.evaluate('window.themeTest.animation.effect.getTiming().duration'), 480)
+        const reveal = await ui.evaluate(`(() => {
+          const list = document.querySelector('.event-list'), box = list.getBoundingClientRect()
+          const chunks = Array.from(list.querySelectorAll('.event-chunk'), chunk => {
+            const rect = chunk.getBoundingClientRect()
+            const drawn = chunk.querySelector('[data-event-id]').checkVisibility({ contentVisibilityAuto: true })
+            return { drawn, visible: rect.bottom > box.top && rect.top < box.bottom }
+          })
+          return { chunks, start: window.themeTest.animation.effect.getKeyframes()[0].clipPath }
+        })()`)
+        assert.match(reveal.start, /^circle\([1-9]/, 'the first frame already covers the icon')
+        assert(reveal.chunks.some(chunk => !chunk.drawn), 'offscreen messages can stay skipped during capture')
+        assert(reveal.chunks.every(chunk => !chunk.visible || chunk.drawn), 'every visible chunk is drawn')
+        // A highlight on html forces the old message tree through another style pass at capture.
+        // Both themes must still highlight selectable text and inputs through body.
+        const [root, body, text, field] = await ui.evaluate(`[document.documentElement, document.body,
+          document.querySelector('.ev-danmaku .text'), document.querySelector('.join-form input')]
+          .map(el => getComputedStyle(el, '::selection').backgroundColor)`)
+        assert.notEqual(root, body)
+        assert.equal(text, body)
+        assert.equal(field, body)
+        assert.equal(await ui.evaluate(`document.getAnimations().some(a =>
+          a instanceof CSSTransition && /color|shadow/.test(a.transitionProperty))`), false)
         forward([say(id, '切换期间仍立即显示')])
         await ui.wait(`document.querySelector('${row(id)}') && ${bottom}`)
         assert.equal(await ui.evaluate(`document.querySelector('${row(id)}').classList.contains('ev-new')`), false)

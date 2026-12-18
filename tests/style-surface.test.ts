@@ -38,8 +38,7 @@ const GRADIENTS: Record<string, string> = {
   '.popout-bar': 'scrim that keeps white controls readable over video',
   '.image-viewer-bar': 'scrim that keeps white controls readable over a picture',
   '.wall-bar': 'scrim that keeps white controls readable over video',
-  ".picture-danmaku-options input[type='range']::-webkit-slider-runnable-track": 'the filled part of a slider',
-}
+  ".picture-danmaku-options input[type='range']::-webkit-slider-runnable-track": 'the filled part of a slider',}
 
 /** Colours that mean something. As a blurred shadow they are a glow; as a ring (no blur) they mark a state. */
 const HUES = /var\(--(brand|accent|gold|guard|sc-body|danger|warn|ok|phase|fact|lottery|medal|bubble)/
@@ -97,6 +96,16 @@ describe('quiet surfaces', () => {
     for (const gone of ['--brand-shadow', '--brand-glow', '--brand-highlight', '--bg-glow', '--live-gradient', '--accent-wash', '--topbar-shadow', '--blue']) {
       expect(css.includes(`${gone}:`) || css.includes(`var(${gone}`)).toBe(false)
     }
+  })
+
+  test('switches, the chosen segment and pressed toggles keep their state in a Windows contrast theme', () => {
+    // Drawn only with fills, they vanished there: the system replaces every background with its own colour.
+    const css = readdirSync(DIR).filter(name => name.endsWith('.css')).map(name => readFileSync(join(DIR, name), 'utf8')).join('\n')
+    const forced = [...css.matchAll(/@media \(forced-colors: active\) \{([\s\S]*?)\r?\n\}/g)].map(match => match[1]).join('\n')
+    for (const state of ['.pop-menu-switch.is-on', ".settings-toggle input[type='checkbox']:checked", ".menu-switch input[type='checkbox']:checked",
+      ".entry-setting input[type='checkbox']:checked", '.segmented > i', "[aria-pressed='true']"]) expect(forced).toContain(state)
+    expect(forced).toMatch(/background: Highlight/)
+    expect(forced).toMatch(/outline: 2px solid Highlight/)
   })
 
   test('plain buttons and chips are a fill without an outline', () => {

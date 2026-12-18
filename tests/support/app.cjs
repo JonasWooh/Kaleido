@@ -8,7 +8,7 @@ const { page, trapErrors } = require('./ui.cjs')
 // scenarios are about something else and begin unlocked, the payment scenario walks through the lock itself.
 module.exports = async ({ dir, built, url }, { guide = false, shell = false, payments = true, egg = false } = {}) => {
   const load = name => require(join(built, `main/${name}.js`))
-  const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '集成检查', liveStatus: 0, historyBefore: 1 }
+  const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '集成检查', liveStatus: 0, historyBefore: 1, superChats: [] }
   const image = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="pink"/></svg>').toString('base64')
   const sticker = { id: 'room-sticker', name: '房间表情', image, kind: 'standalone', allowed: true, width: 60, height: 60 }
   const catalog = { roomId: 456, uid: 123, packs: Array.from({ length: 18 }, (_, i) => ({ id: 'pack-' + i, name: '表情包' + i, cover: image, recentIds: [],
@@ -30,7 +30,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     // it and pushes it the way the main process does while files grow.
     recorder: { settings: { qn: 10000, splitMinutes: 0, autoRooms: [] }, folder: 'C:\\Users\\测试\\Videos\\Kaleido', custom: false, recordings: [], finished: [], preview: { liveStatus: 1, freeBytes: 256 * 1073741824 }, calls: [], refuse: '' } }
   const recorderSnapshot = () => ({ settings: { ...data.recorder.settings, autoRooms: [...data.recorder.settings.autoRooms], ...(data.recorder.custom ? { folder: data.recorder.folder } : {}) },
-    folder: data.recorder.folder, defaultFolder: 'C:\\Users\\测试\\Videos\\Kaleido', recordings: data.recorder.recordings.map(item => ({ ...item })), finished: data.recorder.finished.map(item => ({ ...item })) })
+    folder: data.recorder.folder, defaultFolder: 'C:\\Users\\测试\\Videos\\Kaleido', recordings: data.recorder.recordings.map(item => ({ ...item })), finished: data.recorder.finished.map(item => ({ ...item })),
+    ...(data.recorder.watched ? { watched: data.recorder.watched.map(item => ({ ...item })) } : {}), ...(data.recorder.liveCheck ? { liveCheck: { ...data.recorder.liveCheck } } : {}) })
   data.recorderPush = () => send('recorder:changed', recorderSnapshot())
   const channels = [], checks = [], settingsStore = new (load('settings').SettingsStore)(join(dir, 'settings.json'))
   const { readPreferences, writePreferences } = load('preferences-files')
@@ -40,29 +41,38 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
   const planner = new (load('risk-planner').RiskPlannerService)(join(built, 'main/risk-worker.js'))
   const scheduler = new (load('auto-send').AutoSendService)({ planner, dictionary: () => data.dictionary, uid: () => 123,
     hasRoom: id => data.rooms.has(id), room: () => room, config: async () => ({ canSend: true, maxLength: 20 }), availableIn: () => 0,
-    send: async (_id, text, check) => { check(); data.sends.push(text); return {} }, emoticons: async () => catalog,
+    // `data.autoSendError`: how the next 独轮车 sends fail (thrown after the last check, as B 站's refusal would be).
+    send: async (_id, text, check) => { check(); if (data.autoSendError) throw data.autoSendError; data.sends.push(text); return {} }, emoticons: async () => catalog,
     sendEmoticon: async (_id, id, check) => { check(); data.stickers.push(id); return {} }, publish: value => send('auto-send:changed', value) })
-  const ledger = new (load('ledger').LedgerService)({ db: new (load('ledger-db').SqliteLedgerDb)(join(dir, 'ledger.sqlite')),
+  const ledger = new (load('ledger').LedgerService)({ getUid: () => 123, db: new (load('ledger-db').SqliteLedgerDb)(join(dir, 'ledger.sqlite')),
     publish: () => {}, publishUpdate: value => send('ledger:update', value), onError: error => { throw error } })
-  const revenue = new (load('bili/revenue').RevenueService)({ room: async () => room, wallet: async () => ({ gold: 100000 }),
+  const revenue = new (load('bili/revenue').RevenueService)({
+    room: async () => ({ ...room, anchorUid: data.payeeUid ?? room.anchorUid }), wallet: async () => ({ gold: data.walletGold ?? 100000 }),
     gifts: async () => ({ tabs: [{ id: 'guard', name: '航海', giftIds: [10003] }, { id: 'gift', name: '礼物', giftIds: [35638] }], gifts: [{ id: 10003, name: '舰长', image, unitGold: 198000,
       coinType: 'gold', maxQuantity: 1, disabledReason: '大航海需要独立购买流程，请在 B 站操作', guardDescription: '开通1个月舰长' },
     // A card with sub-options: one dearer, one not unlocked yet.
-    { id: 35638, name: '送花花', image, unitGold: 1000, coinType: 'gold', maxQuantity: 5000, presets: [1], variants: [{ giftId: 35640, label: '贴贴' }, { giftId: 35639, label: '摸摸头' }] },
+    { id: 35638, name: '送花花', image, unitGold: data.giftUnitGold ?? 1000, coinType: 'gold', maxQuantity: 5000, presets: [1], variants: [{ giftId: 35640, label: '贴贴' }, { giftId: 35639, label: '摸摸头' }] },
     { id: 35640, name: '贴贴', image, unitGold: 1500, coinType: 'gold', maxQuantity: 5000, presets: [1, 10] },
-    { id: 35639, name: '摸摸头', image, unitGold: 1500, coinType: 'gold', maxQuantity: 1, disabledReason: '粉丝团 5 级解锁' }] }), bag: async () => [],
+    { id: 35639, name: '摸摸头', image, unitGold: 1500, coinType: 'gold', maxQuantity: 1, disabledReason: '粉丝团 5 级解锁' }] }), bag: async () => data.bag ?? [],
     // B 站's answer as BiliApiError carries it (an Error with its code): bili/http is not one of the integration build's files.
     tiers: async () => { if (data.tiersError) throw new Error(data.tiersError); if (data.scClosed) throw Object.assign(new Error('该房间未开通留言功能! [100001]'), { code: 100001 }); return tierList() },
-    post: async (_room, _path, form, beforePost) => { beforePost(); data.postCount++; data.lastPost = form; assert.equal(form.pay_gold, data.expectGold ?? 30000); await data.postGate; return { code: 0, data: { status: 5, order_id: 'local-order' } } },
-  }, async () => ({ uid: 123, csrf: 'fixture' }), Date.now, ledger, uid => paymentConsent.allowed(uid), () => settingsStore.scAnyAmount)
+    post: async (_room, _path, form, beforePost) => {
+      beforePost(); data.postCount++; data.lastPost = form
+      if (form.gift_id === undefined) assert.equal(form.pay_gold, data.expectGold ?? 30000)
+      await data.postGate
+      return { code: 0, data: { status: 5, order_id: 'local-order' } }
+    },
+  }, async () => ({ uid: 123, csrf: 'fixture' }), Date.now, ledger, uid => paymentConsent.allowed(uid), uid => paymentConsent.confirmations(uid), uid => paymentConsent.revision(uid))
   function tierList() { return load('bili/revenue-api').parseSuperChatConfig({ rate: 1000, price_configs: [
       { id: 2, price: 2, limit: 40, second: 5, type_detail: data.qualification === 'unknown' ? {} : { can_buy: data.qualification === 'available', not_buy_desc: '今日已用' } },
-      { id: 30, price: 30, limit: 40, second: 60 } ] }) }
+      ...(data.tier30Disabled ? [] : [{ id: 30, price: 30, limit: 40, second: data.tier30Seconds ?? 60 }]) ] }) }
   const paymentConsent = new (load('payment-consent').PaymentConsentStore)(join(dir, 'payment-consent.json'))
   if (payments) await paymentConsent.set(123, true)
   const reservations = new (load('sc-reservations').ScReservationService)({ uid: () => 123, catalog: id => revenue.catalog(id, 'superchat', true),
     roomInfo: async () => room, watch: (_room, status) => { data.watchStatus = status; return () => {} },
     pay: () => assert.fail('cancelled reservation must not pay'), paymentsAllowed: uid => paymentConsent.allowed(uid),
+    paymentVersion: uid => paymentConsent.revision(uid), paymentBusy: () => revenue.isAnyPaying(),
+    countdownVisible: id => !!data.visibleCountdowns?.includes(id),
     publish: value => send('sc-reservation:changed', value) })
   const overlay = new (load('overlay').OverlayService)({ file: join(dir, 'overlay.json'),
     displays: () => ({ workAreas: [{ x: 0, y: 0, width: 1920, height: 1080 }], primary: { x: 0, y: 0, width: 1920, height: 1080 } }),
@@ -79,7 +89,9 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     return legacy
   }
   for (const [channel, fn] of Object.entries({
-    'auth:status': () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }),
+    // `data.auth`: what the next check answers; logging out is counted and answered as the main process does.
+    'auth:status': () => data.auth ?? ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }),
+    'auth:logout': () => { data.logouts = (data.logouts ?? 0) + 1 },
     'settings:get': () => settingsView(settingsStore.get()),
     'settings:update': async value => {
       if (data.legacySettings && Object.hasOwn(value, 'blockLotteryDanmaku')) throw Error('旧版主进程拒绝未知设置')
@@ -108,7 +120,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'room:emoticons': (id, refresh) => { data.emoticonReads.push({ id, refresh }); return catalog },
     'live:watch': () => [], 'history:rooms': () => data.archivedRooms,
     'dynamics:state': open => open === false ? data.dynamics.unread : data.dynamics, 'dynamics:read': uid => { data.dynamicsReads.push(uid ?? null) },
-    'dynamics:refresh': () => { data.dynamicsRefreshes++ }, 'dynamics:more': () => data.dynamicsMore,
+    'dynamics:refresh': uid => { data.dynamicsRefreshes++; data.dynamicsRefreshUid = uid }, 'dynamics:more': () => data.dynamicsMore,
     'dynamics:author': uid => { data.dynamicsAuthors.push(uid) },
     'dynamics:detail': id => { data.interactions.push(['detail', id]); const item = data.dynamicDetail(id); if (!item) throw Error('这条动态无法显示'); return item },
     'dynamics:like': async (id, liked) => { data.interactions.push(['like', id, liked]); await data.likeGate; return { liked } },
@@ -120,50 +132,68 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'replies:emotes': refresh => { data.interactions.push(refresh ? ['emotes', 'refresh'] : ['emotes']); return data.replyEmotes },
     'replies:charge-emotes': (up, refresh) => { data.interactions.push(refresh ? ['charge-emotes', up, 'refresh'] : ['charge-emotes', up]); return data.replyChargeEmotes?.(up) ?? null },
     'history:page': (...args) => data.historyRead(...args), 'history:clear': roomId => send('history:cleared', roomId),
-    'history:search': async query => { data.historySearches.push(query); const result = searchPage(query, 100 - data.historySearches.length); await data.searchGate; return result },
+    // `data.searchResult(query)`: what the next requests answer instead of one hit each.
+    'history:search': async query => { data.historySearches.push(query); const result = data.searchResult?.(query) ?? searchPage(query, 100 - data.historySearches.length); await data.searchGate; return result },
+    // `data.expiredCount`: what a keep-for limit would remove now (an Error: the count fails); each request is kept.
+    'history:expired-count': (days, roomId) => { (data.expiredCounts ??= []).push([days, roomId]); if (data.expiredCount instanceof Error) throw data.expiredCount; return data.expiredCount ?? 0 },
     'history:context': (id, seq, around) => data.historyContext?.(id, seq, around) ?? { events: [], hitId: '', before: seq },
     'history:sessions': roomId => data.historySessions?.(roomId) ?? [],
     'player:attach': () => [], 'player:detach': () => {}, 'player:view-state': () => undefined,
     'player:ui-state': () => undefined, 'popout:state': () => ({ open: false }),
     // These suites stub the players; the page runs the native mode they were written for (player-dom.ts is not here).
     'player:host': () => ({ inDom: false, hidden: false }),
-    'player:playback-state': () => ({ mode: 'multi-single', limit: 3, rooms: [], revision: 0 }),
+    'player:playback-state': () => data.playback ?? ({ mode: 'multi-single', limit: 3, rooms: [], revision: 0 }),
     'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
     'display:update': value => overlay.setDisplay(value),
     // `data.joinGate(id)`: a scenario holds a join open (and decides how it ends) to act while the room is still opening.
     'room:join': async input => { const id = Number(input); data.joins.push(id); await data.joinGate?.(id); data.rooms.add(id); return { ...room, roomId: id } },
     'room:leave': id => { if (id === data.failLeave) throw Error('模拟退出失败'); if (revenue.isPaying(id)) throw Error('付款正在处理'); data.rooms.delete(id); scheduler.leave(id); overlay.roomClosed(id) },
+    // What the page keeps once it has restored its rooms (room-reconcile.ts closes the rest of a reloaded page's rooms).
+    'room:reconcile': keep => { (data.reconciled ??= []).push(keep); return [] },
     'room:send-config': async id => { await data.configGate; await data.readConfig?.(id); return { canSend: true, maxLength: 20 } },
     'room:send-danmaku': (_id, text) => { data.sentDanmaku.push(text); if (data.sendOutcome instanceof Error) throw data.sendOutcome; return data.sendOutcome },
     'room:send-emoticon': (_id, id) => { data.stickers.push(id); return data.emoteOutcome },
-    'auto-send:list': () => scheduler.list(), 'auto-send:state': id => scheduler.state(id),
+    // `data.autoSendList` / `data.reservationList`: what the lists answer instead, for a step that needs them empty.
+    'auto-send:list': () => data.autoSendList ?? scheduler.list(), 'auto-send:state': id => scheduler.state(id),
     'auto-send:start': value => scheduler.start(value), 'auto-send:control': (id, action) => scheduler.control(id, action),
     'risk-dictionary:get': () => data.dictionary, 'risk-dictionary:preview': (text, limit, mode) => planner.preview(text, limit, data.dictionary, mode),
     'risk-dictionary:update': value => { data.dictionary = value; scheduler.dictionaryUpdated(); send('risk-dictionary:changed', value); return value },
     'revenue:catalog': (id, source, fresh) => { data.catalogReads.push({ id, source }); return revenue.catalog(id, source, fresh) },
     'revenue:prepare': value => revenue.prepare(value),
-    'revenue:confirm': (id, amount) => revenue.confirm(id, amount), 'revenue:cancel': id => revenue.cancel(id),
-    'ledger:get': () => data.ledgerRead ? data.ledgerRead() : ledger.snapshot(), 'sc-reservation:list': () => reservations.list(),
+    'revenue:confirm': (id, amount, direct) => {
+      data.lastDirect = direct
+      return revenue.confirm(id, amount, undefined, direct === true ? 'direct' : 'manual')
+        .catch(error => ({ state: 'failed', message: `未发送：${error.message}` }))
+    },
+    'revenue:cancel': id => revenue.cancel(id),
+    'ledger:get': () => data.ledgerRead ? data.ledgerRead() : ledger.snapshot(), 'sc-reservation:list': () => data.reservationList ?? reservations.list(),
+    // As in the main process: a report may start a countdown waiting to be seen.
+    'sc-reservation:visible': ids => { data.visibleCountdowns = ids; reservations.countdownSeen() },
     'sc-reservation:create': value => reservations.create(value), 'sc-reservation:cancel': id => reservations.cancel(id),
     'payments:get': uid => paymentConsent.enabledAt(uid),
-    'payments:set': (uid, on) => { assert.equal(uid, 123); const saved = paymentConsent.set(uid, on); if (on === false) reservations.cancelPayments(uid); return saved },
+    'payments:set': (uid, on) => { assert.equal(uid, 123); const saved = paymentConsent.set(uid, on); if (on === false) { revenue.invalidateConfirmations(); reservations.cancelPayments(uid) } return saved },
+    'payments:confirmations': uid => paymentConsent.confirmations(uid),
+    'payments:set-confirmations': (uid, value) => { assert.equal(uid, 123); return paymentConsent.setConfirmations(uid, value) },
     'overlay:state': () => overlay.state(), 'overlay:open': id => overlay.open(id, room.anchorName),
     'overlay:close': () => overlay.close(), 'overlay:lock': locked => overlay.setLocked(locked), 'overlay:update': value => overlay.update(value),
     'overlay:resize': (width, height) => overlay.resize(width, height),
     'overlay:video-preview': position => overlay.previewVideoPosition(position),
     'app:info': () => ({ version: '0.0.0-test', electron: '1', chrome: '2', node: '3', system: 'test', dataPath: dir }),
-    'storage:problem': () => undefined, 'storage:info': () => data.storage, 'app:check-update': (repository, force) => { data.updateChecks = [...(data.updateChecks ?? []), [repository, force ?? null]]; if (data.updateFailure && force) throw new Error(data.updateFailure); return data.update ?? { current: '1.0.0', checkedAt: 0 } },
+    'storage:problem': () => undefined, 'storage:info': () => data.storage, 'app:check-update': (repository, force) => { data.updateChecks = [...(data.updateChecks ?? []), [repository, force ?? null]]; if (data.updateFailure && force === true) throw new Error(data.updateFailure); return data.update ?? { current: '1.0.0', checkedAt: 0 } },
     // 设置 → 关于 → 下载并更新: the page's side only. The scenario holds the download open, pushes progress and decides how it ends.
     'app:download-update': async (repository, tag) => { data.updateDownloads = [...(data.updateDownloads ?? []), [repository, tag]]; await data.downloadGate; if (data.downloadFailure) throw new Error(data.downloadFailure); return { staged: String(tag).replace(/^v/, '') } },
     'app:cancel-update': () => { data.updateCancels = (data.updateCancels ?? 0) + 1 },
     'app:relaunch': () => { data.relaunches = (data.relaunches ?? 0) + 1 },
-    'storage:compact': () => (data.storage = { ...data.storage, recordsBytes: data.storage.recordsBytes - 60 * 1048576 }),
+    'storage:compact': async () => { await data.compactHold; return (data.storage = { ...data.storage, recordsBytes: data.storage.recordsBytes - 60 * 1048576 }) },
     'storage:clear-cache': () => { data.cacheClears++; return (data.storage = { ...data.storage, cacheBytes: 0 }) },
     'storage:choose-records': () => data.pickedRecords ? (data.storage = { ...data.storage, recordsPending: data.pickedRecords }) : null,
     'storage:reset-records': () => { const { recordsPending, ...rest } = data.storage; return (data.storage = rest) },
     'lottery:state': id => ({ roomId: id, lotteries: data.lotteries, icon: true, popup: data.lotteryPopup }),
     'room:open-page': id => { if (data.openPageFails) throw Error('没有默认浏览器'); data.openedPages.push(id) },
     'community:room': input => ({ ...room, roomId: Number(input) }),
+    // As CommunityService.roomStates: the batch read, no avatars. `data.roomStateReads`: each request's rooms.
+    'community:room-states': ids => { (data.roomStateReads ??= []).push(ids); return { rooms: ids.map(id => ({ roomId: id, anchorName: room.anchorName, title: room.title, liveStatus: room.liveStatus, fetchedAt: Date.now() })), failed: [] } },
+    'window:fullscreen': () => false,
     'community:rank': (_id, kind) => { data.rankReads.push(kind); return Promise.resolve(data.readRank?.(kind)).then(() => ({ kind, count: kind === 'today' ? 0 : 7000, fetchedAt: Date.now(),
       ...(kind === 'today' ? { scoresUnavailable: true } : {}), entries: [{ uid: 5, name: '榜一', rank: 1, score: kind === 'today' ? 0 : 300 }, { uid: 123, name: '测试账号', rank: 2, score: kind === 'today' ? 0 : 20 }] })) },
     'session-rank:get': id => ({ roomId: id, startedAt: Date.now(), interrupted: true, totalGold: 30000, entries: [{ key: 'u5', uid: 5, name: '榜一', paidGold: 30000, giftGold: 30000, superChatGold: 0, guardGold: 0 }] }),
@@ -185,7 +215,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
   try {
     await ledger.ready()
     win = load('layered-window').createLayeredWindow({ show: false, width: 1050, height: 820,
-      webPreferences: { preload: join(built, 'preload/index.js'), contextIsolation: true, sandbox: true, offscreen: true, backgroundThrottling: false } })
+      webPreferences: { preload: join(built, 'preload/index.js'), additionalArguments: ['--kaleido-main-ui'], contextIsolation: true, sandbox: true, offscreen: true, backgroundThrottling: false } })
     const ui = page(win.webContents)
     checks.push(trapErrors(win.webContents, message => {
       if (expectedEntryFailures && message.includes('[startup] 界面加载失败') && message.includes('Failed to fetch dynamically imported module')) { expectedEntryFailures--; return true }

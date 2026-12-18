@@ -1,15 +1,15 @@
 import { CircleAlert, CircleCheck, Info, X } from '@icons'
 import { type CSSProperties, useEffect, useState } from 'react'
 import { DEFAULT_LIVE_REMINDERS, type LiveReminderPosition } from '@shared/live'
+import { fitToasts } from './toastLimits'
 
 export type ToastTone = 'error' | 'info' | 'ok'
 interface ToastAction { label: string; run: () => void }
-/** Reminders (开播, 动态) appear at the corner chosen for live reminders; everything else at the bottom right. */
-export type ToastKind = 'live' | 'dynamic'
+/** Reminders. 开播 and 动态 appear at the corner chosen for live reminders; 高亮 and everything else at the bottom right. */
+export type ToastKind = 'live' | 'dynamic' | 'highlight'
+const atReminderCorner = (kind: ToastKind | undefined): boolean => kind === 'live' || kind === 'dynamic'
 interface Toast { id: number; tone: ToastTone; text: string; leaving?: boolean; action?: ToastAction; kind?: ToastKind; duration: number }
 
-/** At most this many at once; the oldest goes first. */
-const MAX_TOASTS = 3
 const AUTO_DISMISS_MS = 3200
 const ERROR_DISMISS_MS = 12_000
 /** Matches the toast-out animation in styles.css. */
@@ -22,13 +22,14 @@ const emit = (): void => { for (const listener of listeners) listener(toasts) }
 
 /**
  * App-wide notices. Errors stay longer than the rest, and hovering holds any of them. Messages that belong to
- * one column (a failed send, a refresh error) stay in that column instead.
+ * one column (a failed send, a refresh error) stay in that column instead. Reminders (anything with a `kind`) and
+ * the rest are limited apart, see toastLimits.ts.
  */
 export function toast(text: string, tone: ToastTone = 'error', options: { duration?: number; action?: ToastAction; kind?: ToastKind } = {}): void {
   const id = ++sequence
   // The same message again replaces the old one instead of stacking.
   const duration = options.duration ?? (tone === 'error' ? ERROR_DISMISS_MS : AUTO_DISMISS_MS)
-  toasts = [...toasts.filter((item) => item.text !== text), { id, tone, text, action: options.action, kind: options.kind, duration }].slice(-MAX_TOASTS)
+  toasts = fitToasts([...toasts.filter((item) => item.text !== text), { id, tone, text, action: options.action, kind: options.kind, duration }])
   for (const [id, clock] of clocks) {
     if (!toasts.some(item => item.id === id)) { clearTimeout(clock.timer); clocks.delete(id) }
   }
@@ -76,7 +77,7 @@ export function Toaster({ livePosition = DEFAULT_LIVE_REMINDERS.position }: { li
   // Combine notices at a shared corner so independent stacks cannot cover each other.
   const positions: LiveReminderPosition[] = livePosition === 'bottom-right' ? ['bottom-right'] : ['bottom-right', livePosition]
   return <>{positions.map(position => {
-    const items = list.filter(item => (item.kind ? livePosition : 'bottom-right') === position)
+    const items = list.filter(item => (atReminderCorner(item.kind) ? livePosition : 'bottom-right') === position)
     if (!items.length) return null
     return <div key={position} className="toast-stack" data-position={position} aria-label="通知">
       {items.map((item) => {

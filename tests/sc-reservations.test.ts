@@ -1,19 +1,23 @@
 import { expect, test } from 'bun:test'
-import { ScReservationService, type ScReservationPayment } from '../src/main/sc-reservations'
+import { countdownNotice, payThroughRevenue, reservationResultNotice, ScReservationService, type ScReservationPayment } from '../src/main/sc-reservations'
 import { normalizeScReservationRequest, parseTitleKeywords, titleMatches, type ScReservation, type ScReservationRequest } from '../src/shared/scReservation'
-import type { RevenueReceipt, RoomInfo, RoomStatus } from '../src/shared/types'
+import type { RevenueQuote, RevenueReceipt, RoomInfo, RoomStatus } from '../src/shared/types'
 import { PAYMENTS_LOCKED, PAYMENTS_LOCKED_RESERVATION } from '../src/shared/payments'
 import { SUPER_CHAT_CLOSED } from '../src/shared/superChatEligibility'
 
 const HOUR = 3600_000
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
+const tier = { id: 30, price: 30, maxLength: 40, seconds: 60 }
+const confirmation = () => ({ id: crypto.randomUUID(), uid: 123, anchorUid: 789, tier, baselineTitle: '日常杂谈' })
 const liveRequest = (patch: Partial<ScReservationRequest> = {}): ScReservationRequest => ({ roomId: 456, tierId: 30, text: '开播快乐',
+  confirmation: { ...confirmation(), tier: { ...tier, id: patch.tierId ?? tier.id } },
   amountText: '30', trigger: { kind: 'live', delaySeconds: 5, pollSeconds: 15, validHours: 6 }, ...patch })
 
-function fixture() {
+function fixture(pay?: ReturnType<typeof payThroughRevenue>) {
   let now = 1_000_000, uid = 123, liveStatus = 0, gold = 100_000, seq = 0, title = '日常杂谈', available = 0
   let canSend = true
   let paymentsOn = true
+  let paymentVersion = 0, visible = true, busy = false
   let scClosed = false
   let sending: (text: string, beforePost: () => void) => Promise<{ warning?: string }> = async (_text, beforePost) => { beforePost(); return {} }
   const danmaku: string[] = []
@@ -31,21 +35,28 @@ function fixture() {
     catalog: async () => (await catalogHold, { room: { ...room, liveStatus, title } as RoomInfo, source: 'superchat', wallet: { gold }, gifts: [], tabs: [],
       ...(scClosed ? { tiers: [], customAmount: false, superChatClosed: true }
         : { tiers: [{ id: 30, price: 30, maxLength: 40, seconds: 60 }, { id: 2, price: 2, maxLength: 40, seconds: 5, eligibility: { status: 'unavailable' as const, reason: '今日已用' } }] }) }),
-    roomInfo: async (roomId) => { roomReads.push(now); await roomHold; if (roomError) throw roomError; return { roomId, anchorUid: 789, liveStatus: liveStatus as 0, title, anchorName: '测试主播' } },
+    roomInfo: async () => { roomReads.push(now); await roomHold; if (roomError) throw roomError; return { ...room, liveStatus: liveStatus as 0, title } },
     danmakuConfig: async () => canSend ? { canSend: true, maxLength: 20 } : { canSend: false, maxLength: 20, reason: '你已被禁言' },
     sendDanmaku: async (_roomId, text, beforePost) => { const result = await sending(text, () => { beforePost(); danmaku.push(text) }); available = 1500; return result },
     availableIn: () => available,
     watch: (_room, status) => { const watcher = { status, stopped: false }; watchers.push(watcher); return () => { watcher.stopped = true } },
     // Like payThroughRevenue, whose prepare reads the room again and refuses a closed SC (run for real in revenue.test.ts).
-    pay: async (payment, beforeSubmit) => { await preparing; if (scClosed) throw new Error(SUPER_CHAT_CLOSED); beforeSubmit(); payments.push(payment); return paying(payment) },
+    pay: pay ?? (async (payment, beforeSubmit) => { await preparing; if (scClosed) throw new Error(SUPER_CHAT_CLOSED); beforeSubmit(); payments.push(payment); return paying(payment) }),
     paymentsAllowed: (id) => paymentsOn && id === uid,
+    paymentVersion: () => paymentVersion,
+    paymentBusy: () => busy,
+    // Seen: the banner of what the page last received. A countdown not yet started is asked about one starting now.
+    countdownVisible: (id, fireAt) => visible && published.at(-1)?.some(entry => entry.id === id && (entry.countdownAt ?? now + 10_000) === fireAt) === true,
     publish: (list) => published.push(list),
     now: () => now,
     setTimer: (run, ms) => { const id = ++seq; timers.set(id, { at: now + ms, run }); return id as unknown as ReturnType<typeof setTimeout> },
     clearTimer: (timer) => { timers.delete(timer as unknown as number) },
   })
   return {
-    service, payments, published, roomReads, watchers, timers, danmaku, now: () => now,
+    service, payments, published, roomReads, watchers, timers, danmaku, room, now: () => now,
+    consentChanged: () => { paymentVersion++ },
+    visible: (value: boolean) => { visible = value },
+    busy: (value: boolean) => { busy = value },
     sending: (fn: typeof sending) => { sending = fn },
     set: (patch: { uid?: number; live?: number; gold?: number; roomError?: Error | undefined; title?: string; canSend?: boolean; available?: number; payments?: boolean; scClosed?: boolean }) => {
       if (patch.payments !== undefined) paymentsOn = patch.payments
@@ -135,7 +146,7 @@ test('a live push is rechecked over HTTP after the delay, then counts down and p
   expect(f.payments).toHaveLength(0)
   await f.advance(9_999); expect(f.payments).toHaveLength(0)
   await f.advance(1)
-  expect(f.payments).toEqual([{ roomId: 456, tierId: 30, text: '开播快乐', uid: 123, anchorUid: 789, totalGold: 30_000, amountText: '30', requireLive: true }])
+  expect(f.payments).toEqual([{ roomId: 456, tierId: 30, tier, text: '开播快乐', uid: 123, anchorUid: 789, totalGold: 30_000, amountText: '30', requireLive: true }])
   expect(f.latest()[0]).toMatchObject({ phase: 'sent', orderId: 'o-1', message: '已派发' })
   await f.advance(10 * HOUR)
   expect(f.payments).toHaveLength(1)
@@ -217,11 +228,13 @@ test('login changes, failed payments and expiry never pay or retry', async () =>
   f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(5000)
   f.set({ uid: 999 })
   await f.advance(10_000)
-  expect(f.latest()[0]).toMatchObject({ phase: 'failed', message: '登录账号已变化，未发送' })
+  expect(f.latest()).toEqual([])
+  f.set({ uid: 123 })
+  expect(f.service.list()[0]).toMatchObject({ phase: 'failed', message: '登录账号已变化，未发送' })
   expect(f.payments).toHaveLength(0)
 
   const failing = fixture()
-  failing.paying(async () => { throw new Error('余额不足') })
+  failing.paying(async () => ({ state: 'failed', message: '未发送：余额不足' }))
   await failing.service.create(liveRequest())
   failing.set({ live: 1 }); failing.service.observe(456, 1); await failing.advance(15_000)
   expect(failing.latest()[0]).toMatchObject({ phase: 'failed', message: '未发送：余额不足' })
@@ -329,13 +342,14 @@ test('expiry while an order is in flight preserves every real receipt instead of
     let release!: (receipt: RevenueReceipt) => void
     f.paying(() => new Promise(resolve => { release = resolve }))
     const task = await f.service.create(liveRequest({ trigger: { kind: 'live', delaySeconds: 0, pollSeconds: 15, validHours: 6 } }))
-    f.jump(task.expiresAt - f.now() - 11000)
+    // The last moment a countdown may start: it ends 20 seconds before the expiry, which then passes mid-order.
+    f.jump(task.expiresAt - f.now() - 30000)
     f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(0)
     expect(f.latest()[0].phase).toBe('countdown')
     await f.advance(10000)
     expect(f.payments).toHaveLength(1)
     expect(f.latest()[0].phase).toBe('sending')
-    await f.advance(1000)
+    await f.advance(20000)
     expect(f.latest()[0].phase).toBe('sending')
     release({ state, message: '实际订单结果', orderId: 'last-second-order' }); await settle()
     expect(f.latest()[0]).toMatchObject({ phase, message: '实际订单结果', orderId: 'last-second-order' })
@@ -350,10 +364,10 @@ test('expiry during preparation cancels the reservation before any POST', async 
   let release!: () => void
   f.preparing(new Promise<void>(resolve => { release = resolve }))
   const task = await f.service.create(liveRequest({ trigger: { kind: 'live', delaySeconds: 0, pollSeconds: 15, validHours: 6 } }))
-  f.jump(task.expiresAt - f.now() - 11000)
+  f.jump(task.expiresAt - f.now() - 30000)
   f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(0); await f.advance(10000)
   expect(f.latest()[0].phase).toBe('checking')
-  await f.advance(1000)
+  await f.advance(20000)
   expect(f.latest()[0]).toMatchObject({ phase: 'expired', message: '预约已超过有效期，未发送' })
   release(); await settle()
   expect(f.payments).toHaveLength(0)
@@ -424,6 +438,33 @@ test('a title push the HTTP recheck does not confirm goes back to waiting; polli
   expect(f.latest()[0].phase).toBe('countdown')
 })
 
+test('repeated contradictory pushes back off across socket restarts without blocking a new matching signal', async () => {
+  for (const by of ['live', 'title']) {
+    const f = fixture()
+    await f.service.create(liveRequest({ trigger: titleTrigger({ orLive: true }) }))
+    const signal = () => f.watchers.at(-1)!.status({ roomId: 456, state: 'connected',
+      ...(by === 'live' ? { liveStatus: 1 } : { title: '过期标题' }) })
+    signal()
+    await f.advance(0)
+    for (const delay of [15, 30, 60, 120, 120]) {
+      const count = f.watchers.length
+      await f.advance(delay * 1000 - 1)
+      for (let duplicate = 0; duplicate < 5; duplicate++) { signal(); await f.advance(0) }
+      expect(f.latest()[0].phase).toBe('waiting')
+      expect(f.watchers.length).toBe(count)
+      await f.advance(1)
+      signal()
+      await f.advance(0)
+      expect(f.watchers.length).toBe(count + 1)
+    }
+    f.set({ title: '真正的新标题' })
+    f.service.observe(456, by === 'live' ? 1 : 0, '真正的新标题')
+    await f.advance(0)
+    expect(f.latest()[0]).toMatchObject({ phase: 'countdown', detectedBy: 'title' })
+    f.service.dispose()
+  }
+})
+
 test('"开播时也触发": whichever comes first; a live start requires live at payment; refused while already live', async () => {
   const f = fixture()
   await f.service.create(liveRequest({ trigger: titleTrigger({ orLive: true }) }))
@@ -475,6 +516,64 @@ test('reserved danmaku waits out the send interval, never re-posts, and reports 
   await f.service.create(danmakuRequest({ trigger: { kind: 'time', at: f.now() + 60_000, requireLive: false } }))
   await f.advance(62_000)
   expect(f.latest()[0]).toMatchObject({ phase: 'failed', message: '未发送：你已被禁言 [1003]' })
+})
+
+test('reserved danmaku remain cancellable and expire while waiting for the room cooldown', async () => {
+  for (const action of ['reset', 'cancel', 'expire', 'suspend'] as const) {
+    const f = fixture(), task = await f.service.create(danmakuRequest())
+    if (action === 'expire' || action === 'suspend') f.jump(task.expiresAt - f.now() - 1000)
+    f.set({ available: 1500, live: 1 })
+    f.service.observe(456, 1)
+    await f.advance(100)
+    expect(f.latest()[0].phase).toBe('checking')
+    if (action === 'reset') f.service.reset('界面已刷新，预约已取消')
+    if (action === 'cancel') f.service.cancel(task.id)
+    if (action === 'suspend') f.jump(2000)
+    await f.advance(2000)
+    expect(f.latest()[0].phase).toBe(action === 'reset' || action === 'cancel' ? 'cancelled' : 'expired')
+    expect(f.danmaku).toHaveLength(0)
+    expect(f.timers.size).toBe(0)
+  }
+})
+
+test('a timed danmaku rechecks cancellation and its deadline after signing, even before late timers run', async () => {
+  for (const action of ['reset', 'cancel', 'expire', 'signing-error'] as const) {
+    const f = fixture()
+    const task = await f.service.create(danmakuRequest({ trigger: { kind: 'time', at: f.now() + 60_000, requireLive: false } }))
+    let release!: () => void
+    const signing = new Promise<void>(resolve => { release = resolve })
+    f.sending(async (_text, beforePost) => {
+      await signing
+      if (action === 'signing-error') throw Error('签名失败')
+      beforePost()
+      return {}
+    })
+    await f.advance(60_000)
+    expect(f.latest()[0].phase).toBe('checking')
+    if (action === 'reset') f.service.reset()
+    if (action === 'cancel') f.service.cancel(task.id)
+    if (action === 'expire') f.jump(task.expiresAt - f.now())
+    release(); await settle()
+    expect(f.latest()[0].phase).toBe(action === 'signing-error' ? 'failed' : action === 'expire' ? 'expired' : 'cancelled')
+    expect(f.danmaku).toHaveLength(0)
+    expect(f.timers.size).toBe(0)
+  }
+})
+
+test('a danmaku already posted keeps its result through reset and expiry, without posting again', async () => {
+  const f = fixture(), task = await f.service.create(danmakuRequest())
+  let release!: () => void
+  const response = new Promise<void>(resolve => { release = resolve })
+  f.sending(async (_text, beforePost) => { beforePost(); await response; return {} })
+  f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(0)
+  expect(() => f.service.cancel(task.id)).toThrow('正在发送')
+  f.service.reset()
+  await f.advance(task.expiresAt - f.now())
+  expect(f.latest()[0].phase).toBe('sending')
+  release(); await settle()
+  expect(f.latest()[0].phase).toBe('sent')
+  expect(f.danmaku).toEqual(['来了来了'])
+  expect(f.timers.size).toBe(0)
 })
 
 test('tasks share one background connection per room; limits are counted per kind', async () => {
@@ -555,4 +654,334 @@ test('switching payments off while an SC reservation is being made refuses it', 
   release()
   await expect(making).rejects.toThrow(PAYMENTS_LOCKED)
   expect(f.service.list()).toHaveLength(0)
+})
+
+test('SC creation binds the displayed payer, room, payee and tier, even when the price is unchanged', async () => {
+  const f = fixture()
+  await expect(f.service.create(liveRequest({ confirmation: undefined }))).rejects.toThrow('核对预约')
+  await expect(f.service.create(liveRequest({ roomId: 457 }))).rejects.toThrow('房间')
+  await expect(f.service.create(liveRequest({ confirmation: { ...confirmation(), uid: 999 } }))).rejects.toThrow('付款账号')
+  await expect(f.service.create(liveRequest({ confirmation: { ...confirmation(), anchorUid: 999 } }))).rejects.toThrow('主播')
+  for (const patch of [{ seconds: 120 }, { maxLength: 60 }, { level: 9 }, { price: 40 }]) {
+    await expect(f.service.create(liveRequest({ confirmation: { ...confirmation(), tier: { ...tier, ...patch } } }))).rejects.toThrow('档位')
+  }
+  expect(f.service.list()).toEqual([])
+  expect(f.watchers).toHaveLength(0)
+})
+
+test('a title must be known and match the displayed baseline, including title-or-live and a real empty title', async () => {
+  const f = fixture()
+  const request = liveRequest({ trigger: titleTrigger({ orLive: true }), confirmation: { ...confirmation(), baselineTitle: '' } })
+  f.set({ title: '' })
+  f.room.titleUnavailable = true
+  await expect(f.service.create(request)).rejects.toThrow('未读到当前标题')
+  await expect(f.service.create(danmakuRequest({ trigger: titleTrigger() }))).rejects.toThrow('未读到当前标题')
+  f.room.titleUnavailable = false
+  f.set({ title: '日常杂谈' })
+  await expect(f.service.create(request)).rejects.toThrow('标题已变化')
+  await expect(f.service.create({ ...request, confirmation: { ...confirmation(), baselineTitle: undefined } })).rejects.toThrow('未读到当前标题')
+  await f.advance(60_000)
+  expect(f.service.list()).toEqual([])
+  f.set({ title: '' })
+  await expect(f.service.create(request)).resolves.toMatchObject({ baselineTitle: '' })
+  await f.advance(30_000)
+  expect(f.latest()[0].phase).toBe('waiting')
+  f.set({ title: '开播啦' })
+  await f.advance(25_000)
+  expect(f.payments).toHaveLength(1)
+})
+
+test('a title that reverts, stops matching or becomes unknown during countdown cannot be paid', async () => {
+  for (const title of ['日常杂谈', '其他内容', undefined]) {
+    const f = fixture()
+    await f.service.create(liveRequest({ trigger: titleTrigger({ keywords: ['歌回'] }) }))
+    f.set({ title: '今晚歌回' })
+    f.service.observe(456, 0, '今晚歌回')
+    await f.advance(0)
+    expect(f.latest()[0].phase).toBe('countdown')
+    f.room.titleUnavailable = title === undefined
+    if (title) f.set({ title })
+    await f.advance(10_000)
+    expect(f.latest()[0].phase).toBe('failed')
+    expect(f.payments).toHaveLength(0)
+  }
+})
+
+test('the same confirmation cannot create a second task in flight, after success or after dismissal', async () => {
+  const f = fixture(), request = liveRequest()
+  let release!: () => void
+  f.holdCatalog(new Promise(resolve => { release = resolve }))
+  const first = f.service.create(request)
+  await expect(f.service.create(request)).rejects.toThrow('重复预约')
+  release()
+  const created = await first
+  await expect(f.service.create(request)).rejects.toThrow('重复预约')
+  f.service.cancel(created.id)
+  f.service.dismiss(created.id)
+  await expect(f.service.create(request)).rejects.toThrow('重复预约')
+  expect(f.service.list()).toEqual([])
+})
+
+test('revocation while creating an SC invalidates it even if re-enabled before the catalog returns', async () => {
+  for (const action of ['revoke', 'revision', 'reload', 'exit']) {
+    const f = fixture()
+    let release!: () => void
+    f.holdCatalog(new Promise(resolve => { release = resolve }))
+    const creating = f.service.create(liveRequest())
+    if (action === 'revoke') { f.set({ payments: false }); f.service.cancelPayments(123); f.set({ payments: true }) }
+    if (action === 'revision') f.consentChanged()
+    if (action === 'reload') f.service.reset()
+    if (action === 'exit') { f.service.pause(); f.service.resume() }
+    release()
+    await expect(creating).rejects.toThrow()
+    expect(f.service.list()).toEqual([])
+  }
+})
+
+test('an old or previously held host message cannot trigger, and sleep during detection or recheck expires it', async () => {
+  for (const stage of ['delay', 'recheck']) {
+    const f = fixture()
+    f.jump(500)
+    await f.service.create(liveRequest({ trigger: { kind: 'anchor', delaySeconds: 10, pollSeconds: 15, validHours: 6 } }))
+    const event = { kind: 'danmaku' as const, id: 'host', roomId: 456, uid: 789, uname: '主播', text: '来了', ts: f.now() }
+    f.service.observeEvent({ ...event, ts: f.now() - 122 })
+    f.service.observeEvent({ ...event, recent: true })
+    f.service.observeEvent(event, f.now() - 1)
+    expect(f.service.list()[0].phase).toBe('waiting')
+    f.service.observeEvent(event)
+    let release!: () => void
+    f.holdRoom(new Promise(resolve => { release = resolve }))
+    if (stage === 'recheck') await f.advance(10_000)
+    f.jump(2 * HOUR)
+    release()
+    await f.advance(15_000)
+    expect(f.latest()[0].phase).toBe('expired')
+    expect(f.payments).toHaveLength(0)
+    expect(f.published.some(list => list.some(task => task.phase === 'countdown'))).toBe(false)
+  }
+})
+
+test('a failed host-message check ignores a replay of the same event when the watcher reattaches', async () => {
+  const f = fixture()
+  await f.service.create(liveRequest({ trigger: { kind: 'anchor', delaySeconds: 0, pollSeconds: 15, validHours: 6 } }))
+  const event = { kind: 'danmaku' as const, id: 'host-1', roomId: 456, uid: 789, uname: '主播', text: '来了', ts: f.now() }
+  f.set({ roomError: new Error('网络中断') })
+  f.service.observeEvent(event)
+  await f.advance(0)
+  f.set({ roomError: undefined })
+  f.service.observeEvent(event)
+  await f.advance(0)
+  expect(f.latest()[0].phase).toBe('waiting')
+  f.service.observeEvent({ ...event, id: 'host-2' })
+  await f.advance(0)
+  expect(f.latest()[0].phase).toBe('countdown')
+})
+
+test('visibility, consent and exit are checked at the last possible moment, before the POST', async () => {
+  for (const action of ['hidden', 'lost', 'lock', 'revision', 'exit']) {
+    const f = fixture()
+    await f.service.create(liveRequest())
+    let release!: () => void
+    f.preparing(new Promise(resolve => { release = resolve }))
+    f.set({ live: 1 }); f.service.observe(456, 1)
+    if (action === 'hidden') f.visible(false)
+    await f.advance(15_000)
+    if (action === 'lost') f.visible(false)
+    if (action === 'lock') f.service.cancelPayments(123)
+    if (action === 'revision') f.consentChanged()
+    if (action === 'exit') f.service.pause()
+    release()
+    await f.advance(60_000)
+    expect(f.payments).toHaveLength(0)
+    if (action === 'hidden' || action === 'lost' || action === 'exit') {
+      // Never seen, out of sight at the POST boundary, or asking whether to quit there: nothing is sent and the
+      // countdown waits to be seen again.
+      expect(f.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: undefined, countdownAt: undefined })
+      expect(f.latest()[0].message).toBe(action === 'lost' ? '倒计时中断，回到应用后重新计时' : action === 'exit' ? '等待退出确认' : undefined)
+      if (action === 'exit') {
+        // Still asking: seen or not, it does not start.
+        f.service.countdownSeen()
+        expect(f.latest()[0].countdownAt).toBeUndefined()
+        f.service.resume()
+      } else { f.visible(true); f.service.countdownSeen() }
+      await f.advance(9_999); expect(f.payments).toHaveLength(0)
+      await f.advance(1); expect(f.payments).toHaveLength(1)
+    } else expect(['failed', 'cancelled']).toContain(f.latest()[0].phase)
+  }
+})
+
+test('the countdown runs only while seen: it starts when seen, starts over after going out of sight, and ends unpaid if never seen', async () => {
+  const f = fixture()
+  f.visible(false)
+  await f.service.create(liveRequest())
+  f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(5000)
+  expect(f.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: undefined })
+  // Minimized while it waited: still nothing, however long (within the deadline).
+  await f.advance(60_000); f.service.countdownSeen()
+  expect(f.payments).toHaveLength(0)
+  f.visible(true); f.service.countdownSeen()
+  expect(f.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: f.now() + 10_000, countdownAt: f.now() + 10_000 })
+  await f.advance(4000)
+  f.visible(false); f.service.countdownSeen()
+  expect(f.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: undefined, message: '倒计时中断，回到应用后重新计时' })
+  await f.advance(20_000); expect(f.payments).toHaveLength(0)
+  // Back in front: a full 10 seconds again, then paid once.
+  f.visible(true); f.service.countdownSeen()
+  await f.advance(9_999); expect(f.payments).toHaveLength(0)
+  await f.advance(1); expect(f.payments).toHaveLength(1)
+  await f.advance(HOUR); expect(f.payments).toHaveLength(1)
+  expect(f.timers.size).toBe(0)
+
+  // Never seen: the reservation ends unpaid once a full countdown, plus the reads before the POST, could no longer end
+  // before the deadline (5 minutes after the trigger).
+  const lastStart = 5 * 60_000 - 10_000 - 20_000
+  for (const kind of ['live', 'time'] as const) {
+    const g = fixture()
+    g.visible(false)
+    if (kind === 'time') {
+      await g.service.create(liveRequest({ trigger: { kind, at: g.now() + 60_000, requireLive: false } }))
+      await g.advance(60_000)
+    } else {
+      await g.service.create(liveRequest())
+      g.set({ live: 1 }); g.service.observe(456, 1); await g.advance(5000)
+    }
+    await g.advance(lastStart - 1)
+    expect(g.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: undefined })
+    await g.advance(1)
+    expect(g.latest()[0]).toMatchObject({ phase: 'expired', message: '期限内未看到完整倒计时，未发送' })
+    expect(g.payments).toHaveLength(0)
+    expect(g.timers.size).toBe(0)
+  }
+})
+
+test('background notices say whether the countdown runs by itself, and stay quiet for the user\'s cancel and for quitting', async () => {
+  const f = fixture()
+  await f.service.create(liveRequest())
+  const item = f.latest()[0]
+  expect(countdownNotice(item, true).body).toBe('测试主播 · ¥30，约 10 秒后付款；点击回到应用可取消')
+  expect(countdownNotice(item, false).body).toBe('测试主播 · ¥30，回到应用后倒计时 10 秒再付款，可取消')
+  f.service.cancel(item.id)
+  expect(reservationResultNotice(f.latest()[0])).toBeUndefined()
+  await f.service.create(liveRequest())
+  f.service.reset()
+  expect(reservationResultNotice(f.latest()[0])).toEqual({ title: '预约 SC 已取消', body: '测试主播 · ¥30：登录状态已变化，预约已取消' })
+  await f.service.create(liveRequest())
+  f.service.dispose()
+  expect(f.latest()[0].message).toBe('应用已退出，预约已取消')
+  expect(reservationResultNotice(f.latest()[0])).toBeUndefined()
+})
+
+test('a countdown seen at the last moment it may start still leaves time to pay', async () => {
+  const f = fixture()
+  f.visible(false)
+  await f.service.create(liveRequest())
+  f.set({ live: 1 }); f.service.observe(456, 1); await f.advance(5000)
+  // 20 seconds of reads after the countdown: the room read and the payment's own prepare take this long.
+  let release!: () => void
+  f.holdRoom(new Promise(resolve => { release = resolve }))
+  await f.advance(5 * 60_000 - 10_000 - 20_000 - 1)
+  expect(f.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: undefined })
+  f.visible(true); f.service.countdownSeen()
+  expect(f.latest()[0].countdownAt).toBe(f.now() + 10_000)
+  await f.advance(10_000)
+  await f.advance(20_000)
+  release(); await settle()
+  expect(f.payments).toHaveLength(1)
+  expect(f.latest()[0].phase).toBe('sent')
+})
+
+test('simultaneous reservations serialize, remain cancellable in the queue, and re-read the room', async () => {
+  for (const action of ['pay', 'cancel', 'offline', 'expired', 'locked']) {
+    const f = fixture()
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    f.paying(async () => { await gate; return { state: 'accepted', message: '已受理' } })
+    const first = await f.service.create(liveRequest())
+    const second = await f.service.create(liveRequest({ text: '第二笔' }))
+    f.set({ live: 1 }); f.service.observe(456, 1)
+    await f.advance(15_000)
+    expect(f.service.submittedCount()).toBe(1)
+    expect(f.payments).toHaveLength(1)
+    expect(f.service.list().find(task => task.id === second.id)?.message).toContain('等待')
+    if (action === 'cancel') f.service.cancel(second.id)
+    if (action === 'offline') f.set({ live: 0 })
+    if (action === 'expired') await f.advance(30_000)
+    if (action === 'locked') f.service.cancelPayments(123)
+    release()
+    await settle()
+    await f.advance(1000)
+    expect(f.service.submittedCount()).toBe(0)
+    expect(f.service.list().find(task => task.id === first.id)?.phase).toBe('sent')
+    expect(f.payments).toHaveLength(action === 'pay' ? 2 : 1)
+    expect(f.service.list().find(task => task.id === second.id)?.phase).toBe(
+      action === 'pay' ? 'sent' : action === 'offline' ? 'failed' : action === 'expired' ? 'expired' : 'cancelled')
+  }
+})
+
+test('pausing for exit and manual payment contention block new orders and preserve deadlines', async () => {
+  for (const action of ['exit', 'late', 'busy']) {
+    const f = fixture()
+    await f.service.create(liveRequest())
+    f.set({ live: 1 }); f.service.observe(456, 1)
+    await f.advance(5000)
+    if (action === 'busy') f.busy(true)
+    else f.service.pause()
+    await f.advance(12_000)
+    expect(f.payments).toHaveLength(0)
+    if (action === 'late') f.jump(2 * HOUR)
+    f.busy(false)
+    f.service.resume()
+    await f.advance(1000)
+    expect(f.payments).toHaveLength(action === 'busy' ? 1 : 0)
+    if (action !== 'exit') continue
+    // The exit question stopped the countdown at its end; answered "取消", it starts over in full.
+    expect(f.latest()[0]).toMatchObject({ phase: 'countdown', fireAt: f.now() + 9000 })
+    await f.advance(8_999); expect(f.payments).toHaveLength(0)
+    await f.advance(1); expect(f.payments).toHaveLength(1)
+  }
+})
+
+test('another account cannot list, cancel or dismiss previous reservations', async () => {
+  const f = fixture(), task = await f.service.create(liveRequest())
+  f.set({ uid: 999 })
+  expect(f.service.list()).toEqual([])
+  expect(() => f.service.cancel(task.id)).toThrow('已结束')
+  f.service.reset()
+  expect(f.latest()).toEqual([])
+  expect(f.service.dismiss(task.id)).toEqual([])
+  f.set({ uid: 123 })
+  expect(f.service.list()[0]).toMatchObject({ id: task.id, phase: 'cancelled' })
+})
+
+test('a manual payment during preparation discards its quote; new quotes still require the confirmed room and tier', async () => {
+  for (const action of ['available', 'tier', 'room', 'payee', 'uid', 'amount']) {
+    const quote: RevenueQuote = { id: 'first', tier, room: { roomId: 456, anchorUid: 789, shortId: 0, liveStatus: 1, title: '测试', anchorName: '主播' },
+      uid: 123, text: '开播快乐', source: 'superchat', description: 'SC', totalGold: 30_000, unitGold: 30_000, quantity: 1,
+      requiresAmountInput: true, sessionSpentGold: 0, unsettledGold: 0, wallet: { gold: 100_000 }, expiresAt: 2_000_000 }
+    let reads = 0, submits = 0
+    const discarded: string[] = []
+    const f = fixture(payThroughRevenue({
+      isAnyPaying: () => reads === 1,
+      prepare: async () => ++reads === 1 ? quote : { ...quote, id: 'second' },
+      cancel: id => { discarded.push(id) },
+      confirm: async (id, _amount, beforeSubmit) => {
+        const fresh = { ...quote, id, room: { ...quote.room } }
+        if (action === 'tier') fresh.tier = { ...tier, seconds: 30 }
+        if (action === 'room') fresh.room.roomId++
+        if (action === 'payee') fresh.room.anchorUid++
+        if (action === 'uid') fresh.uid++
+        if (action === 'amount') fresh.totalGold++
+        beforeSubmit!(fresh)
+        submits++
+        return { state: 'accepted', message: '已受理' }
+      },
+    }))
+    await f.service.create(liveRequest())
+    f.set({ live: 1 }); f.service.observe(456, 1)
+    await f.advance(16_000)
+    expect(discarded).toEqual(['first'])
+    expect(reads).toBe(2)
+    expect(submits).toBe(action === 'available' ? 1 : 0)
+    expect(f.latest()[0].phase).toBe(action === 'available' ? 'sent' : 'failed')
+  }
 })

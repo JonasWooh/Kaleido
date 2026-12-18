@@ -3,6 +3,8 @@
 // were written by reading the code and are kept in scripts/ui-text-notes.json (keyed by the text's file and words, so
 // they survive a line moving).
 //   bun scripts/ui-text-sheet.mjs [--overwrite]
+//   bun scripts/ui-text-sheet.mjs --notes    lists rows without a note and notes whose text is gone, writes nothing
+//   bun scripts/ui-text-sheet.mjs --prune    moves the notes of reworded texts and drops the rest of the stale ones
 import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -18,14 +20,55 @@ const rows = JSON.parse(readFileSync(join(scratch, 'rows.json'), 'utf8'))
 rmSync(scratch, { recursive: true, force: true })
 
 // The same words in the same place of a file more than once are told apart by their order.
-const notes = JSON.parse(readFileSync(join(ROOT, 'scripts', 'ui-text-notes.json'), 'utf8'))
+const NOTES = join(ROOT, 'scripts', 'ui-text-notes.json')
+const notes = JSON.parse(readFileSync(NOTES, 'utf8'))
 const nth = new Map()
-let missing = 0
 for (const row of rows) {
   const base = `${row.file}\u0001${row.place}\u0001${row.text}`, at = nth.get(base) ?? 0
   nth.set(base, at + 1)
-  row.note = notes[`${base}\u0001${at}`]
+  row.key = `${base}\u0001${at}`
+}
+// A note is keyed by the words, so rewording a text leaves its note behind. `--prune` moves the notes to the new words
+// when a file and place has as many stale notes as rows without a note (a group of list items reworded together), pairing
+// them in order, then drops the rest. Each move is printed so a wrong pairing can be put right by hand.
+const used = new Set(rows.map(row => row.key))
+const staleKeys = () => Object.keys(notes).filter(key => !used.has(key))
+const placeOf = key => key.split('\u0001').slice(0, 2).join('\u0001')
+if (process.argv.includes('--prune')) {
+  const unnoted = new Map()
+  for (const row of rows.filter(row => !notes[row.key]).sort((a, b) => a.line - b.line)) {
+    const place = `${row.file}\u0001${row.place}`
+    unnoted.set(place, [...(unnoted.get(place) ?? []), row])
+  }
+  const stale = new Map()
+  for (const key of staleKeys()) stale.set(placeOf(key), [...(stale.get(placeOf(key)) ?? []), key])
+  let moved = 0
+  for (const [place, old] of stale) {
+    const fresh = unnoted.get(place) ?? []
+    if (old.length !== fresh.length) continue
+    old.forEach((key, i) => {
+      notes[fresh[i].key] = notes[key]
+      delete notes[key]
+      moved++
+      console.log(`  换键  ${fresh[i].file}:${fresh[i].line}  ${key.split('\u0001')[2].slice(0, 30)} → ${fresh[i].text.slice(0, 30)}`)
+    })
+  }
+  const dropped = staleKeys()
+  for (const key of dropped) delete notes[key]
+  writeFileSync(NOTES, JSON.stringify(notes, null, 1))
+  console.log(`scripts/ui-text-notes.json：${moved} 条注释随改写的文字换了键，删除 ${dropped.length} 条找不到文字的注释`)
+}
+let missing = 0
+for (const row of rows) {
+  row.note = notes[row.key]
   if (!row.note) missing++
+}
+const stale = staleKeys()
+if (process.argv.includes('--notes') || process.argv.includes('--prune')) {
+  console.log(`${rows.length} 行；${missing} 行没有注释，${stale.length} 条注释找不到文字${stale.length ? '（--prune 清理）' : ''}`)
+  for (const row of rows.filter(row => !row.note)) console.log(`  缺注释  ${row.file}:${row.line}  ${row.text.slice(0, 40)}`)
+  for (const key of stale) console.log(`  过期    ${key.split('\u0001').slice(0, 3).join(' | ').slice(0, 120)}`)
+  process.exit(0)
 }
 // What never reaches the screen goes last, out of the way of what is to be reworded.
 const hidden = row => row.note?.kind === '内部用'
@@ -136,5 +179,5 @@ if (existsSync(OUT) && !process.argv.includes('--overwrite')) {
   process.exit(1)
 }
 writeFileSync(OUT, zip(parts))
-console.log(`${rows.length} 行 → docs/ui-text-review.xlsx${missing ? `；${missing} 行没有位置和功能说明` : ''}`)
-if (missing) for (const row of rows.filter(row => !row.note).slice(0, 20)) console.log(`  ${row.id}  ${row.text.slice(0, 40)}`)
+console.log(`${rows.length} 行 → docs/ui-text-review.xlsx${missing ? `；${missing} 行没有位置和功能说明` : ''}${stale.length ? `；${stale.length} 条注释找不到文字（--prune 清理）` : ''}`)
+if (missing) for (const row of rows.filter(row => !row.note).slice(0, 20)) console.log(`  ${row.file}:${row.line}  ${row.text.slice(0, 40)}`)

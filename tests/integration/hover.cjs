@@ -51,7 +51,9 @@ exports.run = async ({ ui, win, send, join, reservations, room }) => {
       await ui.click('.sc-tier[data-tier-id="30"]'); await ui.frames(); await check('SC panel (tier chosen)', '.revenue-modal')
       await escape(2)
 
-      await reservations.create({ action: 'superchat', roomId: room.roomId, tierId: 30, text: '到点发的一条 SC', amountText: '30', trigger: { kind: 'time', at: Date.now() + 3600_000, requireLive: false } })
+      await reservations.create({ action: 'superchat', roomId: room.roomId, tierId: 30, text: '到点发的一条 SC', amountText: '30',
+        confirmation: { id: 'test-hover-reservation', uid: 123, anchorUid: room.anchorUid, tier: { id: 30, price: 30, maxLength: 40, seconds: 60 } },
+        trigger: { kind: 'time', at: Date.now() + 3600_000, requireLive: false } })
       await ui.wait('document.querySelector(".reserve-chip")'); await ui.click('.reserve-chip'); await ui.wait('document.querySelector(".reserve-popover")'); await check('reservations', '.topbar')
       await ui.click('.reserve-chip')
 
@@ -64,9 +66,16 @@ exports.run = async ({ ui, win, send, join, reservations, room }) => {
       await ui.click('.layout-chip'); await ui.wait('document.querySelector(".layout-popover")')
       // An empty menu has nothing enabled in it: one saved layout gives it its row, its tools and the delete question.
       await ui.fill('.layout-save input', '悬停'); await ui.evaluate('document.querySelector(".layout-save").requestSubmit()'); await ui.wait('document.querySelector(".layout-item .layout-apply")')
+      // The save leaves a toast; focus inside holds it while its close button is measured, without a click outside the menu.
+      // Marks this save's toast, not an earlier one still on screen or leaving.
+      const savedToast = '[...document.querySelectorAll(".toast-ok:not(.is-leaving)")].find(toast => toast.textContent.includes("已保存「悬停」") && toast.querySelector(".icon-btn"))'
+      await ui.wait(savedToast); await ui.evaluate(`{const toast=${savedToast};toast.dataset.hoverToast="";toast.querySelector(".icon-btn").focus()};void 0`); await check('toast', '.toast-ok[data-hover-toast]')
+      await ui.evaluate('document.activeElement?.blur();void 0')
       await ui.fill('.layout-save input', '另一个'); await check('layout menu', '.layout-popover')
-      await ui.click('.layout-item .layout-tools .icon-btn[title="删除"]'); await ui.wait('document.querySelector(".layout-tools .payment-danger")'); await check('layout menu (delete)', '.layout-popover')
-      await ui.click('.layout-tools .payment-danger'); await ui.wait('!document.querySelector(".layout-item")'); await ui.fill('.layout-save input', '')
+      await ui.click('.layout-item .layout-tools .icon-btn[title="重命名"]'); await ui.wait('document.querySelector(".layout-rename input")'); await check('layout menu (rename)', '.layout-popover')
+      await ui.button('.layout-rename', '取消'); await ui.wait('document.querySelector(".layout-item .layout-tools")')
+      await ui.click('.layout-item .layout-tools .icon-btn[title="删除"]'); await ui.wait('document.querySelector(".layout-tools .confirm-actions")'); await check('layout menu (delete)', '.layout-popover')
+      await ui.button('.layout-tools', '确认删除'); await ui.wait('!document.querySelector(".layout-item")'); await ui.fill('.layout-save input', '')
       await ui.click('.layout-chip'); await ui.wait('!document.querySelector(".layout-popover")')
       await ui.click('.account .playback-menu-trigger'); await ui.wait('document.querySelector(".playback-panel:popover-open")'); await check('playback menu', '.playback-panel:popover-open')
       await ui.evaluate('document.querySelector(".playback-panel:popover-open").hidePopover();void 0')
@@ -91,6 +100,8 @@ exports.run = async ({ ui, win, send, join, reservations, room }) => {
       await ui.evaluate(`localStorage.setItem('favoriteRooms.v1',${JSON.stringify(JSON.stringify(Array.from({ length: 3 }, (_, i) => ({ roomId: 98000 + i, name: '收藏的主播' + i }))))});void 0`)
       const panel = '.community-backdrop:not([hidden]) .community-panel'
       await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===3'); await check('directory favourites', panel)
+      await ui.click('[aria-label="移除收藏 收藏的主播0"]'); await ui.wait('document.querySelector(".favorite-removal")'); await check('remove favourite', panel)
+      await ui.button('.favorite-removal', '取消')
       await ui.button('.directory-modes', 'B 站关注'); await ui.wait('document.querySelectorAll(".following-card").length>=5'); await check('directory following', panel)
       await ui.button('.directory-modes', '发现'); await delay(300); await check('directory discover', panel)
       await ui.click('.community-tabs [data-tab=medals]'); await ui.wait('document.querySelector(".medal-row")'); await check('medals', panel)
@@ -103,6 +114,13 @@ exports.run = async ({ ui, win, send, join, reservations, room }) => {
       await ui.click('.wall-exit'); await ui.wait('!document.querySelector(".monitor-wall")')
 
       await ui.click(`${column} .room-header .focus-toggle`); await ui.wait(`document.querySelector('${column}.is-focused') && !document.documentElement.classList.contains('focus-morphing')`); await check('focus mode')
+      await ui.click('.focus-navigation-toolbar')
+      await ui.button('.focus-navigation-tabs', '直播列表')
+      await ui.click('.focus-navigation [aria-label="移除收藏 收藏的主播0"]')
+      await ui.wait('document.querySelector(".focus-navigation .favorite-removal")')
+      await check('focus mode remove favourite', '.focus-navigation')
+      await ui.button('.favorite-removal', '取消')
+      await ui.click('.focus-navigation-toolbar'); await ui.wait('!document.querySelector(".focus-navigation")')
       await ui.click(`${column} .focus-exit`); await ui.wait('!document.querySelector(".app.is-focus") && !document.documentElement.classList.contains("focus-morphing")')
     })
   } finally { for (const channel of extra) ipcMain.removeHandler(channel) }

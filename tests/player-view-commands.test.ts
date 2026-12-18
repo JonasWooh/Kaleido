@@ -1,0 +1,126 @@
+import { afterAll, beforeAll, expect, mock, test } from 'bun:test'
+import { IPC } from '../src/shared/ipc'
+import type { PlayerSurfaceSpec, PlayerViewState } from '../src/shared/player'
+
+// layered-window.ts finds the app's windows through Electron. Every test file that mocks Electron reads the same list,
+// so the order the files load in does not matter.
+const windows: unknown[] = ((globalThis as { __kaleidoTestWindows?: unknown[] }).__kaleidoTestWindows ??= [])
+mock.module('electron', () => ({ app: {}, Menu: {}, BaseWindow: { getAllWindows: () => (globalThis as { __kaleidoTestWindows?: unknown[] }).__kaleidoTestWindows ?? [] }, BrowserWindow: class {}, WebContentsView: class {} }))
+let PlayerViewService: typeof import('../src/main/player-view').PlayerViewService
+beforeAll(async () => { ({ PlayerViewService } = await import('../src/main/player-view')) })
+afterAll(() => { windows.length = 0 })
+
+class Contents {
+  sent: [string, unknown][] = []
+  constructor(readonly id: number) {}
+  send(channel: string, payload?: unknown) { this.sent.push([channel, payload]) }
+  isDestroyed() { return false }
+  on() { return this }
+  once() { return this }
+}
+class Win {
+  constructor(readonly id: number, readonly webContents: Contents) {}
+  on() { return this }
+  once() { return this }
+  isDestroyed() { return false }
+  isMinimized() { return false }
+  isVisible() { return true }
+}
+
+/** Option B: the main page places every picture; the overlay's page only shows one room's controls. */
+function setup({ pageTrusted = true } = {}) {
+  const page = new Contents(1), overlay = new Contents(2)
+  const pageWindow = new Win(1, page), overlayWindow = new Win(2, overlay)
+  windows.length = 0
+  windows.push(overlayWindow)
+  if (pageTrusted) windows.push(pageWindow)
+  const published: PlayerViewState[] = []
+  const service = new PlayerViewService({ preload: '', load: () => {}, publish: state => published.push(state),
+    room: id => ({ roomId: id, anchorName: `主播 ${id}`, title: '', liveStatus: 1 }) as never })
+  service.setDomHost(page as never)
+  const spec = (roomId: number, variant: PlayerSurfaceSpec['variant'] = 'column', activate = true): PlayerSurfaceSpec =>
+    ({ id: `dom-${roomId}`, roomId, variant, bounds: { x: 0, y: 0, width: 2, height: 2 }, visible: true, effect: 'clear', activate })
+  const attach = (...specs: PlayerSurfaceSpec[]) => service.attach(pageWindow as never, specs)
+  const commands = () => page.sent.filter(([channel]) => channel === IPC.playerCommand).map(([, command]) => command)
+  return { service, page, overlay, pageWindow, published, spec, attach, commands }
+}
+
+test('a picture refused at the limit says why to every window, and 播放 from the overlay asks the page to try again', () => {
+  const { service, overlay, published, spec, attach, commands, page } = setup()
+  service.setLimit(1)
+  attach(spec(201))
+  const [refused] = attach(spec(202, 'overlay'))
+  expect(refused.error).toBe('已播放 1 路，请先暂停其他画面或调高上限')
+  // The overlay's page never placed it: it reads the reason from the room's state.
+  expect(service.state(202)).toMatchObject({ roomId: 202, error: refused.error })
+  expect(service.state(202).surfaceId).toBeUndefined()
+  expect(published.at(-1)).toMatchObject({ roomId: 202, error: refused.error })
+  service.command(overlay as never, { roomId: 202, action: 'play' })
+  expect(commands()).toEqual([{ roomId: 202, action: 'play' }])
+  // A room nothing refused has no page to ask.
+  service.command(overlay as never, { roomId: 203, action: 'play' })
+  expect(commands()).toHaveLength(1)
+  // A place freed, the page's next try starts it, and the reason is gone.
+  service.command(page as never, { roomId: 201, action: 'pause' })
+  const [started] = attach(spec(202, 'overlay'))
+  expect(started.state?.surfaceId).toBe('dom-202')
+  expect(service.state(202).error).toBeUndefined()
+  expect(published.at(-1)?.error).toBeUndefined()
+})
+
+test('the reason goes with the last surface that showed the refused room', () => {
+  const { service, published, spec, attach, pageWindow } = setup()
+  service.setLimit(1)
+  attach(spec(201))
+  attach(spec(202, 'overlay'))
+  const count = published.length
+  service.detach(pageWindow as never, 'dom-202')
+  expect(service.state(202).error).toBeUndefined()
+  expect(published.slice(count).map(state => [state.roomId, state.error])).toEqual([[202, undefined]])
+  // Nothing refused, nothing published on a later detach.
+  service.detach(pageWindow as never, 'dom-201')
+  expect(published.slice(count).filter(state => state.roomId === 202)).toHaveLength(1)
+})
+
+test("the room's own player passes on the system's 播放 and 暂停 keys, and nothing else", () => {
+  const { service, page, spec, attach, commands } = setup({ pageTrusted: false })
+  attach(spec(201))
+  const heard = () => service.playbackState().rooms.find(room => room.roomId === 201)?.listening
+  expect(heard()).toBe(true)
+  service.command(page as never, { roomId: 201, action: 'volume', value: 0.2 })
+  expect(commands()).toEqual([])
+  // 暂停: as the bar's, the stream stops.
+  service.command(page as never, { roomId: 201, action: 'pause' })
+  expect(commands()).toEqual([{ roomId: 201, action: 'pause' }])
+  expect(service.canStream(201)).toBe(false)
+  // 播放 after it: the picture and its sound come back together.
+  service.command(page as never, { roomId: 201, action: 'play', resume: true })
+  expect(service.canStream(201)).toBe(true)
+  expect(heard()).toBe(true)
+  // Pressed again while it plays: nothing restarts the stream.
+  service.command(page as never, { roomId: 201, action: 'play', resume: true })
+  expect(commands()).toEqual([{ roomId: 201, action: 'pause' }])
+})
+
+test("the bar's own 播放 after its 暂停 still leaves the sound off", () => {
+  const { service, page, spec, attach } = setup()
+  attach(spec(201))
+  service.command(page as never, { roomId: 201, action: 'pause' })
+  service.command(page as never, { roomId: 201, action: 'play' })
+  expect(service.canStream(201)).toBe(true)
+  expect(service.playbackState().rooms.find(room => room.roomId === 201)?.listening).toBe(false)
+})
+
+test('the page that plays a picture is not sent its own state back; the other windows are', () => {
+  const { service, page, overlay, spec, attach } = setup()
+  attach(spec(201))
+  const state = { roomId: 201, phase: 'playing', qualities: [], audioOnly: false, volume: { volume: 0.6, muted: false }, latency: 'normal', starting: false, round: false, buffer: { ahead: 1.2, target: 1 } } as never
+  const uiSent = (contents: { sent: [string, unknown][] }) => contents.sent.filter(([channel]) => channel === IPC.playerUiChanged).map(([, payload]) => payload)
+  service.report(page as never, state)
+  expect(service.uiState(201)).toBe(state)
+  expect(uiSent(overlay)).toEqual([state])
+  expect(uiSent(page)).toEqual([])
+  // Only the page that plays it may report it.
+  service.report(overlay as never, { ...(state as object), phase: 'paused' } as never)
+  expect(service.uiState(201)).toBe(state)
+})

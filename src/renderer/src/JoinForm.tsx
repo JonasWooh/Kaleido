@@ -1,6 +1,6 @@
 import { keyLabel } from './keyLabel'
 import { ClipboardPaste, Plus, Search } from '@icons'
-import { type FormEvent, memo, type RefObject, useState } from 'react'
+import { type FormEvent, memo, type RefObject, useRef, useState } from 'react'
 import { errorMessage, toast } from './toasts'
 
 interface Props {
@@ -15,11 +15,14 @@ interface Props {
  */
 export const JoinForm = memo(function JoinForm({ inputRef, onJoin }: Props) {
   const [roomInput, setRoomInput] = useState('')
-  const [joining, setJoining] = useState(false)
+  /** Rooms asked for here that have not answered yet. Each has its column's placeholder; the box takes the next one. */
+  const [joining, setJoining] = useState(0)
   const [pasting, setPasting] = useState(false)
+  const typed = useRef(roomInput)
+  typed.current = roomInput
 
   const pasteRoom = async (): Promise<void> => {
-    if (joining || pasting) return
+    if (pasting) return
     setPasting(true)
     try {
       const text = (await window.api.clipboard.read()).trim()
@@ -32,15 +35,20 @@ export const JoinForm = memo(function JoinForm({ inputRef, onJoin }: Props) {
 
   const submit = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
-    if (!roomInput.trim() || joining || pasting) return
-    setJoining(true)
+    const input = roomInput
+    if (!input.trim() || pasting) return
+    // Cleared at once, so the next room can be typed while this one opens (the rooms take their places in the order
+    // they were asked for, see useRooms).
+    setRoomInput('')
+    setJoining(count => count + 1)
     try {
-      await onJoin(roomInput)
-      setRoomInput('')
+      await onJoin(input)
     } catch (err) {
       toast(`打开直播间失败：${errorMessage(err)}`)
+      // Given back to correct, unless something else was typed meanwhile.
+      if (!typed.current) setRoomInput(input)
     } finally {
-      setJoining(false)
+      setJoining(count => count - 1)
     }
   }
 
@@ -55,9 +63,9 @@ export const JoinForm = memo(function JoinForm({ inputRef, onJoin }: Props) {
         placeholder="直播间号或链接"
         aria-label="直播间号或链接"
       />
-      <button type="button" className="icon-btn join-paste" aria-label="从剪贴板粘贴直播间号或链接" title="从剪贴板粘贴" disabled={joining || pasting} onClick={() => void pasteRoom()}><ClipboardPaste size={16}/></button>
-      <button type="submit" className="primary" aria-label={joining ? '正在添加直播间' : '添加直播间'} disabled={joining || pasting || !roomInput.trim()}>
-        <Plus size={16} aria-hidden /><span className="join-submit-label">{joining ? '连接中…' : '添加直播间'}</span>
+      <button type="button" className="icon-btn join-paste" aria-label="从剪贴板粘贴直播间号或链接" title="从剪贴板粘贴" disabled={pasting} onClick={() => void pasteRoom()}><ClipboardPaste size={16}/></button>
+      <button type="submit" className="primary" aria-label="添加直播间" aria-busy={joining > 0 || undefined} disabled={pasting || !roomInput.trim()}>
+        <Plus size={16} aria-hidden /><span className="join-submit-label">添加直播间</span>
       </button>
     </form>
   )

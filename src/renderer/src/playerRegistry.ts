@@ -60,13 +60,27 @@ function start(): void {
   if (started) return
   started = true
   window.api.player.onViewChanged(acceptView)
-  window.api.player.onUiChanged(state => {
-    const room = state && rooms.get(state.roomId)
-    if (!room || !room.view?.surfaceId) return
-    room.ui = state
-    publish(room, false)
+  // 播放 from a window that shows a refused room without placing it (the overlay's controls), passed on by the main
+  // process: tried again as this page's own 播放 does. A room with a session has a player that hears its own commands.
+  window.api.player.onCommand(command => {
+    const room = command?.action === 'play' ? rooms.get(command.roomId) : undefined
+    if (room && !room.view?.surfaceId && room.surfaces.size) { room.activate = true; room.error = undefined; publish(room); report(room) }
   })
+  // The players of this page tell their state here themselves (`acceptPlayerUi`); the main process does not send it back.
+  window.api.player.onUiChanged(acceptPlayerUi)
   onPageVisibility(() => { for (const room of rooms.values()) report(room) })
+}
+
+/**
+ * A room's player state, for the controls of every surface of that room (and only that room's). Told by the room's
+ * `LivePlayer` in this page as it changes, before it reports to the main process: that saves the controls a round trip
+ * through the main process, twice a second for each picture while its buffer moves.
+ */
+export function acceptPlayerUi(state: PlayerUiState | undefined): void {
+  const room = state && rooms.get(state.roomId)
+  if (!room || !room.view?.surfaceId) return
+  room.ui = state
+  publish(room, false)
 }
 
 function park(): HTMLDivElement {
@@ -128,6 +142,7 @@ function acceptView(state: PlayerViewState): void {
   room.view = state
   if (state.surfaceId) room.error = undefined
   else {
+    if (state.error) room.error = state.error
     room.ui = undefined; room.told = undefined
     if (!room.surfaces.size) { remove(room); return }
   }

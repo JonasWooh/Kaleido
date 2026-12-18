@@ -1,8 +1,8 @@
 import type { DisplayPreferences } from './community'
 import type { RiskDictionary, TextPlan } from './textPlan'
-import type { CommunityUser, FollowingList, FollowingPage, InteractionNotice, MedalPage, RankKind, RoomRank, SessionRank } from './community'
+import type { CommunityUser, FollowingList, FollowingPage, InteractionNotice, MedalPage, RankKind, RoomRank, RoomStates, SessionRank } from './community'
 import type { LotteryState } from './lottery'
-import type { RecordOptions, RecordPreview, RecorderSnapshot } from './recorder'
+import type { RecordOptions, RecordPreview, RecorderSnapshot, ShiftTimeline } from './recorder'
 import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
@@ -13,19 +13,20 @@ import type {
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
 import type { ScReservation, ScReservationRequest } from './scReservation'
 import type { LedgerFilter, LedgerPreferences, LedgerSnapshot, LedgerUpdate, LedgerVerdict } from './ledger'
-import type { PlaybackMode, PlaybackState, PlayerHostState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfo, VideoDecoders } from './player'
+import type { PlaybackMode, PlaybackState, PlayerHostState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfoResult, VideoDecoders } from './player'
 import type { OverlayPreferences, OverlayState } from './overlay'
+import type { PaymentConfirmations } from './payments'
 
 /** For the About page. */
 export interface AppInfo { version: string; electron: string; chrome: string; node: string; system: string; dataPath: string }
-/** What the app keeps on disk. 
-ecordsPending is a folder chosen for the records that takes effect at the next start. */
+export type UpdateSource = 'auto' | 'github' | 'cnb'
 /** latest and url are set only when a newer version than current is published. */
 export interface UpdateInfo {
   current: string; latest?: string; url?: string; checkedAt: number
   attemptedAt?: number
+  partial?: boolean
   /** `latest` can be installed from inside the app: only the app's own code changed. Its download size and release tag. */
-  code?: { size: number; tag: string }
+  code?: { size: number; tag: string; source?: 'github' | 'cnb' }
   /** A version that is downloaded and takes over at the next start. */
   staged?: string
   /** A downloaded version that could not start; the app went back to `current`. */
@@ -45,7 +46,11 @@ export interface UserInfo {
 }
 
 export interface SessionStorageStatus { mode: 'unknown' | 'encrypted' | 'memory' | 'error'; message?: string }
-export type AuthStatus = ({ loggedIn: false } | { loggedIn: true; user: UserInfo }) & { storage?: SessionStorageStatus }
+/**
+ * `unconfirmed`: a login is stored but its check has not succeeded yet (offline, timeout); the app runs anonymously
+ * and checks again on its own. `problem`: why the check asked for just now failed (only on `auth.status()`).
+ */
+export type AuthStatus = ({ loggedIn: false; unconfirmed?: boolean } | { loggedIn: true; user: UserInfo }) & { storage?: SessionStorageStatus; problem?: string }
 
 export interface QrCodeTicket {
   /** Content to encode into the QR code (opened by the Bilibili mobile app). */
@@ -53,17 +58,22 @@ export interface QrCodeTicket {
   key: string
 }
 
-export type QrPollState = 'waiting' | 'scanned' | 'expired' | 'success'
+/** `unreachable`: this one poll got no answer (network, timeout, a busy server); the code is still good to poll again. */
+export type QrPollState = 'waiting' | 'scanned' | 'expired' | 'success' | 'unreachable'
 
 export interface QrPollResult {
   state: QrPollState
   user?: UserInfo
+  /** With `unreachable`: what went wrong, for when the page stops trying. */
+  message?: string
 }
 
 /** 0: offline, 1: live, 2: rotating replay */
 export type LiveStatus = 0 | 1 | 2
 
 export interface RoomInfo {
+  /** No trustworthy title was returned. Never use a fallback as a reservation baseline. */
+  titleUnavailable?: boolean
   /** An already-connected reservation socket may be reused while opening a column. */
   connectionState?: ConnState
   /** Explanatory room switches; account tiers and the payment endpoint remain authoritative. */
@@ -75,7 +85,7 @@ export interface RoomInfo {
   anchorFace?: string
   title: string
   liveStatus: LiveStatus
-  /** SCs already pinned in the room when it was opened. */
+  /** SCs already pinned in the room when it was opened. Absent after the fallback lookup (`room_init`), which has none. */
   superChats?: SuperChatEvent[]
   areaId?: number
   parentAreaId?: number
@@ -100,10 +110,10 @@ export interface AppSettings {
   historyKeepDays?: number
   /** Rooms with a limit of their own, in days; 0 keeps that room's records for good. Only the exceptions are stored. */
   historyKeepRooms?: Record<string, number>
-  /** Ask GitHub once a day whether a newer version is published; absent means off (on by default until 2026-12-06). */
+  /** Check once a day unless explicitly switched off. */
   checkUpdates?: boolean
-  /** Experimental: an SC amount typed in by hand need not be a multiple of ten 电池. Off unless switched on. */
-  scAnyAmount?: boolean
+  /** Absent on older installs: use both official sources. */
+  updateSource?: UpdateSource
 }
 export interface HistoryQuery {
   before?: number
@@ -121,7 +131,7 @@ export interface HistoryQuery {
   afterId?: string
 }
 export interface HistoryPage { events: ChatEvent[]; before: number; hasMore: boolean }
-export interface ArchivedRoom { roomId: number; name: string; count: number; contentBytes: number; lastTs: number }
+export interface ArchivedRoom { temporary?: boolean; roomId: number; name: string; count: number; contentBytes: number; lastTs: number }
 
 export type ConnState = 'connecting' | 'connected' | 'reconnecting' | 'closed'
 
@@ -288,6 +298,11 @@ export interface RoomSendConfig {
 export interface SendDanmakuResult {
   /** Set when the server accepted the danmaku but it is likely hidden from others. */
   warning?: string
+  /**
+   * Manual sends over IPC only: the request reached B 站 but no answer came back, so it may or may not have gone out.
+   * The room's interval still runs; the page checks the echo before offering the text again.
+   */
+  unconfirmed?: true
 }
 
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string }
@@ -401,6 +416,8 @@ export type RevenueRequest =
   | { source: 'superchat'; roomId: number; customBatteries: number; text: string }
 
 export interface RevenueQuote {
+  /** Actual SC tier, including the tier chosen for a custom amount. */
+  tier?: SuperChatTier
   id: string
   expiresAt: number
   uid: number
@@ -412,6 +429,8 @@ export interface RevenueQuote {
   unitGold: number
   bagRemaining?: number
   requiresAmountInput: boolean
+  /** Only a fresh quote for an account that opted out of review can permit this. */
+  canPayDirectly?: boolean
   sessionSpentGold: number
   unsettledGold: number
   wallet: WalletInfo
@@ -431,6 +450,10 @@ export interface RevenueLedgerInfo {
 }
 
 export interface RevenueReceipt {
+  /**
+   * `failed`: nothing was charged. Stopped before the POST (the main process turns every such refusal into one) or
+   * refused by B 站; the order may be edited and confirmed again. A POST whose outcome is not known is `unknown`.
+   */
   state: 'accepted' | 'pending' | 'failed' | 'unknown'
   message: string
   orderId?: string
@@ -492,7 +515,8 @@ export interface BiliApi {
     onOpen(listener: () => void): () => void
     /** Without a uid everything cached is read; with one, only that author. */
     read(uid?: number): Promise<void>
-    refresh(): Promise<void>
+    /** With a uid refresh that author alone, independent of the global update count. */
+    refresh(uid?: number): Promise<void>
     more(): Promise<DynamicsMoreResult>
     /** One favorite's own dynamics; at most once per five minutes each. */
     author(uid: number): Promise<void>
@@ -518,7 +542,10 @@ export interface BiliApi {
   community: {
     discover(scope: string, intent: number, query: import('./liveDiscovery').LiveDiscoveryQuery): Promise<import('./liveDiscovery').LiveDiscoveryResult>
     cancelDiscovery(scope: string, intent: number): Promise<void>
-    room(input: string, refresh?: boolean): Promise<RoomInfo>
+    /** `background` (with `refresh`): a risk refusal fails at once, without the room_init fallback. */
+    room(input: string, refresh?: boolean, background?: boolean): Promise<RoomInfo>
+    /** Up to 100 rooms' live states, twenty to a request, without avatars. */
+    roomStates(roomIds: number[], refresh?: boolean): Promise<RoomStates>
     following(refresh?: boolean): Promise<FollowingList>
     followingPage(page: number): Promise<FollowingPage>
     user(roomId: number, uid: number): Promise<CommunityUser>
@@ -581,15 +608,21 @@ export interface BiliApi {
     sessions(roomId: number): Promise<HistorySession[]>
     /** Asks where to save; resolves with the saved path and row count, or null if cancelled. */
     exportFile(options: HistoryExportOptions): Promise<{ path: string; count: number } | null>
+    /** Records a keep-for limit of `days` would remove now: of one room, or of the rooms that follow the limit for all. */
+    expiredCount(days: number, roomId?: number): Promise<number>
     onError(listener: (message: string) => void): () => void
   }
   clipboard: { copy(text: string): Promise<void>; read(): Promise<string> }
   auth: {
     onStorageChanged(listener: (status: SessionStorageStatus) => void): () => void
+    /** The login changed or was confirmed without this window asking (expired, a background check, another window). */
+    onChanged(listener: (status: AuthStatus) => void): () => void
+    /** Never rejects for a failed check: answers `unconfirmed` with `problem` instead. */
     status(): Promise<AuthStatus>
     startQr(): Promise<QrCodeTicket>
     pollQr(key: string): Promise<QrPollResult>
-    logout(): Promise<void>
+    cancelQr(key: string): Promise<void>
+    logout(): Promise<string | undefined>
   }
   rooms: {
     /** `wallOnly`: opened from the monitor wall, with no column; nothing of it is saved locally until it gets one. */
@@ -597,6 +630,11 @@ export interface BiliApi {
     /** A wall-only room that gets a column (or the reverse). */
     setWallOnly(roomId: number, on: boolean): Promise<void>
     leave(roomId: number): Promise<void>
+    /**
+     * After a reload, once the page has restored its rooms: the rooms the old page left open that this page neither
+     * asked for nor keeps (`keep`) are closed. Resolves with the ones closed.
+     */
+    reconcile(keep: number[]): Promise<number[]>
     /** Reconnects with a fresh token; resolves with re-read room info, or null if that lookup failed. */
     refresh(roomId: number): Promise<RoomInfo | null>
     sendConfig(roomId: number): Promise<RoomSendConfig>
@@ -607,12 +645,13 @@ export interface BiliApi {
     onStatus(listener: (status: RoomStatus) => void): () => void
   }
   assets: {
-    get(): Promise<StyleAssets>
+    /** `retry`: ask again now if the last answer was missing a part. */
+    get(retry?: boolean): Promise<StyleAssets>
   }
   revenue: {
     catalog(roomId: number, source: RevenueSource, fresh?: boolean): Promise<RevenueCatalog>
     prepare(request: RevenueRequest): Promise<RevenueQuote>
-    confirm(quoteId: string, amountText?: string): Promise<RevenueReceipt>
+    confirm(quoteId: string, amountText?: string, direct?: boolean): Promise<RevenueReceipt>
     cancel(quoteId: string): Promise<void>
   }
   /** The payment lock, per account: when payments were switched on, or null while they are locked. */
@@ -620,8 +659,11 @@ export interface BiliApi {
     get(uid: number): Promise<number | null>
     /** Only for the account signed in now. Switching off also cancels that account's reserved SCs. */
     set(uid: number, on: boolean): Promise<number | null>
+    confirmations(uid: number): Promise<PaymentConfirmations>
+    setConfirmations(uid: number, value: PaymentConfirmations): Promise<PaymentConfirmations>
   }
   scReservations: {
+    visible(ids: string[]): Promise<void>
     list(): Promise<ScReservation[]>
     create(request: ScReservationRequest): Promise<ScReservation>
     cancel(id: string): Promise<ScReservation[]>
@@ -634,7 +676,7 @@ export interface BiliApi {
     preferences(patch: Partial<LedgerPreferences>): Promise<LedgerSnapshot>
     /** `verdict` undefined keeps it, null removes it; `note` undefined keeps it. */
     mark(id: string, verdict?: LedgerVerdict | null, note?: string): Promise<LedgerSnapshot>
-    clear(): Promise<LedgerSnapshot>
+    clear(uid: number): Promise<LedgerSnapshot>
     /** Asks where to save; resolves with the saved path, or null if cancelled. */
     exportCsv(filter: LedgerFilter): Promise<string | null>
     /** A failed ledger write; payments are never affected by it. */
@@ -660,23 +702,44 @@ export interface BiliApi {
     playbackState(): Promise<PlaybackState>
     setMode(mode: PlaybackMode): Promise<PlaybackState>
     setLimit(limit: number | null): Promise<PlaybackState>
+    muteAll(): Promise<void>
     onPlaybackChanged(listener: (state: PlaybackState) => void): () => void
     /**
      * Live status and qualities for the room; the stream itself is read from `streamUrl()`. `decoders` says which codecs
      * beyond H.264 this computer can play, so the main process can pick a stream it decodes.
      */
-    info(roomId: number, qn: number, decoders?: VideoDecoders, options?: import('./player').StreamAttemptOptions): Promise<StreamInfo>
+    info(roomId: number, qn: number, decoders?: VideoDecoders, options?: import('./player').StreamAttemptOptions): Promise<StreamInfoResult>
     /** null means the last received revision is still current. */
     diagnostics(roomId: number, knownRevision?: number): Promise<import('./player').StreamDiagnostics | null | undefined>
     signal(roomId: number, owner: string, kind: 'first-frame' | 'media-error'): Promise<void>
+    /**
+     * 回看 (prototype): where the room's recording can be played from for a picture wanted at `at` (ms on the
+     * recording's clock): the keyframe at or before it, to be read from `shiftUrl()`, or with `hls` (that part was
+     * saved from an HLS stream) from `shiftListUrl()`. Fails when nothing is recorded.
+     */
+    shift(roomId: number, owner: string, at: number, tape: string): Promise<{ startMs: number; hls?: boolean }>
+    /** The exact first playable frame after the bytes already delivered, if any. */
+    shiftNext(roomId: number, owner: string, tape: string, startMs: number): Promise<number | undefined>
+    /** Recorder metadata for standalone player windows. Never includes file paths. */
+    timelines(): Promise<ShiftTimeline[]>
+    onTimelinesChanged(listener: (timelines: ShiftTimeline[]) => void): () => void
+    /**
+     * 回看: the keyframe of the room's recording at or before `at`, as a video decoder takes it (`ms`: where it is on
+     * the recording's clock), for a small picture of that place. Nothing when there is none, or none that can be read.
+     */
+    shiftFrame(roomId: number, at: number, tape: string): Promise<{ ms: number; until: number; codec: string; description: Uint8Array; data: Uint8Array } | undefined>
     /** The main page, once per load and before it plays anything: whether it hosts the pictures itself (option B). */
     declareHost(inDom: boolean): Promise<PlayerHostState>
   }
   appWindow: {
     /** Option B only: whether the main window is minimized or hidden. The page itself always reads as visible there. */
     onVisibility(listener: (hidden: boolean) => void): () => void
-    /** Puts the main window in (or out of) full screen; resolves with the requested state. */
-    fullscreen(on: boolean): Promise<boolean>
+    /**
+     * Puts the main window in (or out of) full screen and resolves with its state then; with no argument, only reads it.
+     * `onFullscreen` is the source of truth: it also hears of changes nobody here asked for (a picture's own full screen).
+     */
+    fullscreen(on?: boolean): Promise<boolean>
+    onFullscreen(listener: (on: boolean) => void): () => void
     /** Bilibili's own page for the room, in the system browser. */
     openRoomPage(roomId: number): Promise<void>
     openLiveSearch(keyword: string): Promise<void>
@@ -693,8 +756,8 @@ export interface BiliApi {
     chooseRecordsFolder(): Promise<StorageInfo | null>
     resetRecordsFolder(): Promise<StorageInfo>
     relaunch(): Promise<void>
-    /** The newest published version, from GitHub. Asked at most once a day unless `force`; only `force` reports a failure. */
-    checkUpdate(repository: string, force?: boolean): Promise<UpdateInfo>
+    /** The About page reads the cache only. A manual check (true) always asks and reports errors. */
+    checkUpdate(repository: string, force?: boolean | 'cached'): Promise<UpdateInfo>
     /**
      * Downloads the code of release `tag` and checks it; resolves once it is ready for the next start. Only on the
      * user's request, and only for a release whose check said `code`. Nothing is installed while the app runs.

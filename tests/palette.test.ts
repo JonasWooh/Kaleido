@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { DEFAULT_PALETTE, PALETTES, validPalette } from '../src/shared/palette'
 import { sortSuperChatHistory, type PinnedSuperChat } from '../src/renderer/src/superChats'
 import { normalizeDisplay } from '../src/shared/display'
@@ -41,6 +41,62 @@ test('gift price colors remain readable in dark mode and every light palette', (
   }
 })
 
+// Dialogs, menus, toasts and floating panels sit on --surface-3; their 12 px hints are --text-3.
+const readable = (t: Record<string, string>): string[] => ['--text', '--text-2', '--text-3', '--accent']
+  .flatMap(text => ['--bg', '--surface-1', '--surface-2', '--surface-3'].filter(surface => contrast(t[text], t[surface]) < 4.5).map(surface => `${text} on ${surface}: ${contrast(t[text], t[surface]).toFixed(2)}`))
+
+test('dark: all reading text stays readable on the page, the raised surfaces and dialogs', () => {
+  // --text-3 was 4.43:1 on the dialog surface before 2026-12-17.
+  expect(readable(block(':root'))).toEqual([])
+})
+
+test('the pointer tooltip takes its colours from the theme and reads in each', () => {
+  // It was a fixed green-tinted dark bubble with green-tinted white words in every scheme (docs/ui-surface.md: one hue).
+  const rule = readFileSync(new URL('../src/renderer/src/styles/activity.css', import.meta.url), 'utf8').match(/\.app-tooltip \{[^}]*\}/)![0]
+  expect(rule).toContain('background: var(--tooltip-bg)')
+  expect(rule).toContain('color: var(--tooltip-fg)')
+  const resolve = (t: Record<string, string>, value: string): string => {
+    const ref = value.match(/^var\((--[\w-]+)\)$/)
+    if (ref) return resolve(t, t[ref[1]])
+    const rgb = value.match(/^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)%\)$/)
+    if (!rgb) return value
+    const back = t['--bg'], alpha = Number(rgb[4]) / 100
+    return '#' + [1, 2, 3].map((at, i) => Math.round(Number(rgb[at]) * alpha + parseInt(back.slice(1 + i * 2, 3 + i * 2), 16) * (1 - alpha)).toString(16).padStart(2, '0')).join('')
+  }
+  for (const t of [block(':root'), ...Object.values(tokens).map(light => ({ ...block(':root'), ...light }))]) {
+    expect(contrast(resolve(t, t['--tooltip-fg']), resolve(t, t['--tooltip-bg']))).toBeGreaterThanOrEqual(7)
+  }
+})
+
+describe('the start-up page, painted before the stylesheets load', () => {
+  const html = readFileSync(new URL('../src/renderer/index.html', import.meta.url), 'utf8')
+  const shell = (selector: string): Record<string, string> => {
+    const body = html.match(new RegExp(`${selector.replace(/[[\]]/g, '\\$&')} \\{([^}]*)\\}`))?.[1] ?? ''
+    return Object.fromEntries([...body.matchAll(/(--shell-[\w-]+):\s*([^;]+);/g)].map(match => [match[1], match[2].trim()]))
+  }
+  const dark = shell(':root'), green = { ...dark, ...shell(':root[data-theme="light"]') }
+  const schemes: [string, Record<string, string>, Record<string, string>][] = [
+    ['dark', dark, block(':root')],
+    ['green', green, tokens.green],
+    ['pink', { ...green, ...shell(':root[data-theme="light"][data-palette="pink"]') }, tokens.pink],
+    ['purple', { ...green, ...shell(':root[data-theme="light"][data-palette="purple"]') }, tokens.purple],
+  ]
+
+  for (const [id, own, app] of schemes) test(`${id}: the shell and its error page take the theme's page and text colours`, () => {
+    expect([own['--shell-bg'], own['--shell-text'], own['--shell-strong']]).toEqual([app['--bg'], app['--text-2'], app['--text']])
+  })
+
+  test('the error page has no colour of its own, and the theme is read under the keys the app writes', () => {
+    // It was fixed dark: a light-theme user met a black window exactly when asked to recover their settings.
+    const error = [...html.matchAll(/\.startup-error[^{]*\{([^}]*)\}/g)].map(match => match[1]).join('')
+    expect(error).not.toMatch(/#[0-9a-f]{3,6}\b|rgb\(/i)
+    const entry = readFileSync(new URL('../src/renderer/src/main.tsx', import.meta.url), 'utf8')
+    expect(entry).toContain('STORAGE_KEYS.theme')
+    expect(entry).toContain('STORAGE_KEYS.palette')
+    expect(entry).not.toMatch(/getItem\('/)
+  })
+})
+
 describe('light palettes', () => {
   test('every scheme has a token block and the default is pink', () => {
     expect(DEFAULT_PALETTE).toBe('pink')
@@ -51,12 +107,8 @@ describe('light palettes', () => {
 
   for (const palette of PALETTES) {
     const t = tokens[palette.id]
-    test(`${palette.id}: all reading text stays readable on the page and raised surfaces`, () => {
-      for (const text of ['--text', '--text-2', '--text-3', '--accent']) {
-        for (const surface of ['--surface-1', '--surface-2', '--bg']) {
-          expect(contrast(t[text], t[surface])).toBeGreaterThanOrEqual(4.5)
-        }
-      }
+    test(`${palette.id}: all reading text stays readable on the page, the raised surfaces and dialogs`, () => {
+      expect(readable(t)).toEqual([])
     })
     test(`${palette.id}: the swatches shown in settings are the scheme's real colors`, () => {
       expect(palette.swatches).toEqual([t['--surface-2'], t['--brand-tint'], t['--brand'], t['--accent']] as never)
@@ -64,11 +116,65 @@ describe('light palettes', () => {
   }
 
   test('small button labels stay readable on every normal and hover gradient endpoint', () => {
+    // The 动态 badge is a --brand fill like the room chip's unread count, so it takes --accent-fg too (white on the pale
+    // green was 1.65:1).
+    const dynamics = readFileSync(new URL('../src/renderer/src/styles/dynamics.css', import.meta.url), 'utf8')
+    expect(dynamics).toMatch(/\.dynamics-count, \.community-tab-count \{[^}]*background: var\(--brand\); color: var\(--accent-fg\)/)
     for (const id of ['green', 'pink', 'purple']) {
       expect(contrast(tokens[id]['--accent-fg'], tokens[id]['--brand'])).toBeGreaterThanOrEqual(4.5)
       expect(contrast(tokens[id]['--accent-fg'], tokens[id]['--brand-strong'])).toBeGreaterThanOrEqual(4.5)
       expect(contrast(tokens[id]['--accent-fg'], tokens[id]['--brand-hover'])).toBeGreaterThanOrEqual(4.5)
     }
+  })
+})
+
+describe('warning, success and danger words', () => {
+  const dark = block(':root')
+  const schemes: Record<string, Record<string, string>> = { dark, ...Object.fromEntries(Object.entries(tokens).map(([id, t]) => [id, { ...dark, ...t }])) }
+  const mix = (front: string, back: string, opacity: number): string => '#' + [1, 3, 5].map(at => Math.round(parseInt(front.slice(at, at + 2), 16) * opacity + parseInt(back.slice(at, at + 2), 16) * (1 - opacity)).toString(16).padStart(2, '0')).join('')
+  const hex = (rgb: string): [string, number] => {
+    const [r, g, b, a] = rgb.match(/[\d.]+/g)!.map(Number)
+    return ['#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join(''), a / 100]
+  }
+
+  for (const [id, t] of Object.entries(schemes)) {
+    test(`${id}: each reads at 4.5:1 on the page, the raised surfaces and its own soft fill`, () => {
+      // The soft fills behind these words: --warn-soft / --danger-soft, and --ok mixed in at up to 16%.
+      const soft: Record<string, [string, number]> = { ok: [t['--ok'], 0.16], warn: hex(t['--warn-soft']), danger: hex(t['--danger-soft']) }
+      for (const kind of ['ok', 'warn', 'danger']) {
+        const text = t[`--${kind}-text`]
+        expect(text).toMatch(/^#[0-9a-f]{6}$/)
+        for (const surface of ['--surface-1', '--surface-2', '--bg']) {
+          expect(contrast(text, t[surface])).toBeGreaterThanOrEqual(4.5)
+          expect(contrast(text, mix(soft[kind][0], t[surface], soft[kind][1]))).toBeGreaterThanOrEqual(4.5)
+        }
+      }
+    })
+    test(`${id}: a white label reads at 4.5:1 on the danger fill`, () => {
+      expect(contrast('#ffffff', t['--danger-fill'])).toBeGreaterThanOrEqual(4.5)
+    })
+  }
+
+  test('no rule colours words with the fill step', () => {
+    const dir = new URL('../src/renderer/src/styles/', import.meta.url)
+    const found: string[] = []
+    for (const name of readdirSync(dir).filter(file => file.endsWith('.css'))) {
+      readFileSync(new URL(name, dir), 'utf8').split('\n').forEach((line, at) => {
+        if (/(?<![-\w])color:\s*var\(--(ok|warn|danger)\)/.test(line)) found.push(`${name}:${at + 1}`)
+        // White on the plain danger colour was 2.99:1 in the dark theme.
+        if (/background:\s*var\(--danger\)/.test(line) && /(?<![-\w])color:\s*#fff\b/.test(line)) found.push(`${name}:${at + 1}`)
+      })
+    }
+    expect(found).toEqual([])
+  })
+
+  test('an error on the always-black player surface keeps a fixed light red in every theme', () => {
+    // --danger-text is dark in the light themes (3.25:1 on the black surface), so the placeholder error must not use it.
+    const styles = new URL('../src/renderer/src/styles/', import.meta.url)
+    const surface = readFileSync(new URL('integrations.css', styles), 'utf8').match(/\.player-surface \{[^}]*background: (#[0-9a-f]{6})/)![1]
+    const rule = readFileSync(new URL('player.css', styles), 'utf8').match(/\.player-placeholder \.error \{[^}]*\}/)![0]
+    const color = rule.match(/(?<![-\w])color:\s*(#[0-9a-f]{6})/)![1]
+    expect(contrast(color, surface)).toBeGreaterThanOrEqual(4.5)
   })
 })
 

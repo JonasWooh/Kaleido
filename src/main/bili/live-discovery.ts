@@ -2,6 +2,7 @@ import type { LiveDiscoveryArea, LiveDiscoveryCard, LiveDiscoveryQuery, LiveDisc
 import { validLiveSearch } from '../../shared/liveDiscovery'
 import { biliData } from './http'
 import { signWbi } from './wbi'
+import { biliImage } from '../../shared/biliImage'
 
 const SEARCH_PAGE = 'https://search.bilibili.com/zh-Hans/live'
 const LIVE_PAGE = 'https://live.bilibili.com/'
@@ -24,16 +25,6 @@ const plain = (value: unknown, limit: number): string => typeof value !== 'strin
   .slice(0, limit * 8).replace(/<[^<>]*>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, token =>
     ({ '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" })[token] ?? token).trim().slice(0, limit)
 
-function image(value: unknown): string | undefined {
-  if (typeof value !== 'string' || value.length > 2048) return undefined
-  try {
-    const url = new URL(value, LIVE_PAGE)
-    if (!/^https?:$/.test(url.protocol) || !url.hostname.endsWith('.hdslb.com') || url.username || url.password || url.port) return undefined
-    url.protocol = 'https:'
-    return url.href
-  } catch { return undefined }
-}
-
 function cards(value: unknown, fromArea = false): LiveDiscoveryCard[] {
   if (!Array.isArray(value)) throw new Error('B 站直播列表格式变化')
   const found = new Map<number, LiveDiscoveryCard>()
@@ -44,7 +35,7 @@ function cards(value: unknown, fromArea = false): LiveDiscoveryCard[] {
     const liveStatus = status === 1 || status === '1' ? 1 : status === '0' ? 0 : status === '2' ? 2 : undefined
     found.set(roomId, { roomId, shortId: positive(row.short_id) || undefined, name, title: plain(row.title, 240),
       area: plain(row.area_v2_name ?? row.area_name ?? row.cate_name ?? row.area, 80),
-      picture: image(row.uface) ?? image(row.face) ?? image(row.show_cover) ?? image(row.cover) ?? image(row.user_cover), liveStatus })
+      picture: biliImage(row.uface) ?? biliImage(row.face) ?? biliImage(row.show_cover) ?? biliImage(row.cover) ?? biliImage(row.user_cover), liveStatus })
   }
   return [...found.values()]
 }

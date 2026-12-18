@@ -66,3 +66,18 @@ test('suite options reject typos, duplicate suites and accidental desktop checks
   expect(options(['--suite=chat,player', '--repeat=20'], 'integration')).toEqual({ suites: ['chat', 'player'], repeat: 20 })
   for (const args of [['--suite=desktop'], ['--suite=chat,chat'], ['--repeat=0'], ['--repeat=101'], ['--repeet=20']]) expect(() => options(args, 'integration')).toThrow()
 })
+
+test('a temporary profile still held by a stopped child is handed off instead of throwing over the real error', () => {
+  const { removeNow } = require('./support/temp-dir.cjs')
+  const { existsSync, mkdtempSync } = require('node:fs')
+  const { tmpdir } = require('node:os')
+  const { join } = require('node:path')
+  const dir = mkdtempSync(join(tmpdir(), 'kaleido-temp-dir-'))
+  expect(removeNow(dir)).toBe(true)
+  expect(existsSync(dir)).toBe(false)
+  const later: string[] = [], tries: object[] = []
+  const busy = (_: string, options: object) => { tries.push(options); throw Object.assign(Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }) }
+  expect(removeNow('held', { rm: busy, later: (path: string) => later.push(path) })).toBe(false)
+  expect(later).toEqual(['held'])
+  expect(tries[0]).toMatchObject({ recursive: true, force: true, maxRetries: 3, retryDelay: 250 })
+})

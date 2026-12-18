@@ -1,4 +1,5 @@
 import { closeSync, existsSync, mkdirSync, openSync, renameSync, rmSync, writeSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { setImmediate as yieldToWorker } from 'node:timers/promises'
@@ -6,14 +7,34 @@ import type { ArchivedRoom, ChatEvent, HistoryPage, HistoryQuery, RoomEventBatch
 import { exportHeader, exportLine, ftsQuery, historyKind, indexedFields, SessionBuilder, type HistoryContext, type HistoryExportOptions, type HistorySearchHit, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '../shared/history'
 import { MAX_HISTORY_WINDOW_IDS } from '../shared/messageMemory'
 
+/** writeSync can make partial progress, even in the middle of a multi-byte character. */
+export function writeExportChunk(fd: number, text: string, write = writeSync): void {
+  const bytes = Buffer.from(text)
+  for (let offset = 0; offset < bytes.length;) {
+    const n = write(fd, bytes, offset, bytes.length - offset)
+    if (!Number.isSafeInteger(n) || n <= 0 || n > bytes.length - offset) throw new Error('导出文件写入失败')
+    offset += n
+  }
+}
+
 const MAX_WINDOW_IDS = MAX_HISTORY_WINDOW_IDS
 const SEARCH_PAGE = 50
 /** Most records on each side of a hit that one read returns. */
 const MAX_CONTEXT = 60
 /** Fewer removed records than this are never worth a pass over the search index. */
 const TIDY_MIN = 20_000
-/** Filters run after the index; this keeps a common word with a narrow filter from walking everything. */
-const SEARCH_SCAN_LIMIT = 20_000
+/**
+ * Search reads the index newest first in stretches of sequence numbers, starting with this many; a stretch that was
+ * quick makes the next one twice as long. Room and type are checked inside SQLite, so a common word in a small room
+ * does not hand every other room's record to JS.
+ * The budget is only checked between stretches, so the longest stretch bounds how far one request can run over it
+ * when a word rare in recent records is common further back: 1M sequence numbers are about one budget even when a
+ * third of them match.
+ */
+const SEARCH_SPAN = 100_000
+const MAX_SEARCH_SPAN = 1_000_000
+/** One request reads stretches for about this long, then says how far it got; the worker serves other requests between. */
+const SEARCH_BUDGET_MS = 250
 const EVENT_TIME = "CASE WHEN json_valid(payload) THEN COALESCE(json_extract(payload, '$.ts'), 0) ELSE 0 END"
 const EXPORT_CHUNK = 2000
 const SESSION_CACHE_ROOMS = 8
@@ -32,6 +53,17 @@ export class ArchiveStore {
   private readonly sessionCache = new Map<number, { seq: number; sessions: HistorySession[]; builder: SessionBuilder }>()
   private deletionGeneration = 0
   private readonly leftovers: string[]
+  private unmerged = false
+  /** Set when the worker is closing: long reads (exports, summaries) give up at their next step. */
+  private stopping = false
+  stopReads(): void { this.stopping = true }
+  private checkStopping(): void { if (this.stopping) throw new Error('应用正在退出，已取消') }
+
+  /** Only called at startup when a previous database was actually found. */
+  mergeWarning(): string | undefined {
+    this.database()
+    return this.unmerged ? '部分记录库未能合并，已保留原文件' : undefined
+  }
   /** `absorb`: databases of runs that could not reach this one (storage.ts), oldest first. */
   constructor(private readonly file: string, absorb: readonly string[] = []) { this.leftovers = [...absorb] }
 
@@ -44,18 +76,32 @@ export class ArchiveStore {
     for (const file of this.leftovers.splice(0)) {
       if (!existsSync(file)) continue
       try {
-        const other = new DatabaseSync(file)
+        const other = new DatabaseSync(file, { readOnly: true })
         try {
           const tables = new Set(other.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(row => String(row.name)))
-          if (tables.has('events')) {
+          const fields = other.prepare('PRAGMA table_info(events)').all()
+          const known = new Set(['events', 'sqlite_sequence', 'room_names', 'room_totals', 'totals_backfill', 'fts_backfill', 'index_debt',
+            'events_fts', 'events_fts_data', 'events_fts_idx', 'events_fts_content', 'events_fts_docsize', 'events_fts_config', 'sqlite_stat1', 'sqlite_stat4'])
+          const unique = other.prepare(`SELECT 1 FROM pragma_index_list('events') i WHERE i.[unique] = 1 AND i.partial = 0
+            AND (SELECT group_concat(name) FROM pragma_index_info(i.name)) = 'room,id'`).get()
+          if (!unique || !tables.has('events') || [...tables].some(table => !known.has(table)) || other.prepare('PRAGMA user_version').get()?.user_version !== 0 ||
+            fields.map(field => field.name).join(',') !== 'seq,room,id,payload' || fields[0].pk !== 1 || fields.slice(1).some(field => !field.notnull) ||
+            fields.map(field => String(field.type).toUpperCase()).join(',') !== 'INTEGER,INTEGER,TEXT,TEXT') {
+            throw new Error('无法识别记录库，已保留原文件')
+          }
+          {
             const insert = db.prepare('INSERT OR IGNORE INTO events(room, id, payload) VALUES (?, ?, ?)')
             const index = db.prepare('INSERT INTO events_fts(rowid, body, sender) VALUES (?, ?, ?)')
             const name = db.prepare('INSERT INTO room_names(room,name) VALUES (?,?) ON CONFLICT(room) DO UPDATE SET name=excluded.name')
+            const exists = db.prepare('SELECT 1 FROM events WHERE room = ? AND id = ?')
             db.exec('BEGIN')
             try {
               for (const row of other.prepare('SELECT room, id, payload FROM events ORDER BY seq').iterate()) {
                 const saved = insert.run(Number(row.room), String(row.id), String(row.payload))
-                if (!saved.changes) continue
+                if (!saved.changes) {
+                  if (!exists.get(Number(row.room), String(row.id))) throw new Error('合并记录失败，已保留原文件')
+                  continue
+                }
                 let fields
                 try { fields = indexedFields(JSON.parse(String(row.payload)) as ChatEvent) } catch { continue } // Damaged record: kept, not indexed.
                 if (fields) index.run(Number(saved.lastInsertRowid), fields.text, fields.name)
@@ -66,7 +112,10 @@ export class ArchiveStore {
           }
         } finally { other.close() }
         for (const part of ['', '-wal', '-shm']) rmSync(file + part, { force: true })
-      } catch (error) { console.error('[archive] could not take in', file, error) }
+      } catch (error) {
+        this.unmerged = true
+        console.error('[archive] could not take in', file, error)
+      }
     }
   }
 
@@ -151,29 +200,73 @@ export class ArchiveStore {
     return !this.totalsReady
   }
 
-  search(query: HistorySearchQuery): HistorySearchResult {
+  /**
+   * Newest first, a page at a time. A page is full at `SEARCH_PAGE` hits; otherwise the request stops after about
+   * `budget` ms and says where it got to (`before`, and the time of that record as `reached`), so a word that is
+   * everywhere except in the chosen room costs a few short requests instead of one long one.
+   */
+  search(query: HistorySearchQuery, budget = SEARCH_BUDGET_MS, firstSpan = SEARCH_SPAN): HistorySearchResult {
     if (!query || typeof query.text !== 'string' || query.text.length > 200) throw new Error('无效的搜索内容')
     const match = ftsQuery(query.text), db = this.database()
+    const indexing = Number(db.prepare('SELECT cursor FROM fts_backfill WHERE id = 1').get()?.cursor ?? 0) > 0
     const before = Number.isSafeInteger(query.before) && query.before! > 0 ? query.before! : Number.MAX_SAFE_INTEGER
-    const kinds = query.kinds?.length ? new Set<string>(query.kinds) : undefined
-    const row = db.prepare('SELECT e.room, e.payload, n.name FROM events e LEFT JOIN room_names n ON n.room = e.room WHERE e.seq = ?')
+    const roomId = Number.isSafeInteger(query.roomId) && query.roomId! > 0 ? query.roomId! : undefined
+    const kinds = Array.isArray(query.kinds) && query.kinds.length ? JSON.stringify(query.kinds) : undefined
+    // Separate subqueries: each is one step in an index, where MIN and MAX together would read the whole room.
+    const range = roomId === undefined ? db.prepare('SELECT (SELECT MIN(seq) FROM events) AS low, (SELECT MAX(seq) FROM events) AS high').get()
+      : db.prepare('SELECT (SELECT MIN(seq) FROM events WHERE room = ?) AS low, (SELECT MAX(seq) FROM events WHERE room = ?) AS high').get(roomId, roomId)
+    if (range?.low == null || range.high == null) return { hits: [], hasMore: false, indexing }
+    const low = Number(range.low)
+    // The index outside, in its own order (CROSS JOIN keeps SQLite from turning it round); each match is one step in
+    // the records' primary key. The JSON test keeps a damaged record from failing the whole query.
+    const stretch = db.prepare(`SELECT f.rowid AS seq, e.room, e.payload, n.name FROM events_fts f CROSS JOIN events e ON e.seq = f.rowid
+      LEFT JOIN room_names n ON n.room = e.room
+      WHERE f.events_fts MATCH ? AND f.rowid < ? AND f.rowid >= ?${roomId === undefined ? '' : ' AND e.room = ?'}${kinds === undefined ? ''
+        : " AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload, '$.kind') END IN (SELECT value FROM json_each(?))"}
+      ORDER BY f.rowid DESC`)
+    const filters = [...(roomId === undefined ? [] : [roomId]), ...(kinds === undefined ? [] : [kinds])]
     const hits: HistorySearchHit[] = []
-    let scanned = 0, last = before, stopped = false
-    for (const found of db.prepare('SELECT rowid AS seq FROM events_fts WHERE events_fts MATCH ? AND rowid < ? ORDER BY rowid DESC').iterate(match, before)) {
-      const seq = Number(found.seq)
-      last = seq
-      if (hits.length >= SEARCH_PAGE || ++scanned > SEARCH_SCAN_LIMIT) { stopped = true; break }
-      const record = row.get(seq)
-      if (!record || (query.roomId && Number(record.room) !== query.roomId)) continue
-      let event: ChatEvent
-      try { event = JSON.parse(String(record.payload)) as ChatEvent } catch { continue }
-      if (kinds && !kinds.has(event.kind)) continue
-      if (query.uid && !('uid' in event && event.uid === query.uid)) continue
-      if ((query.from !== undefined && event.ts < query.from) || (query.to !== undefined && event.ts > query.to)) continue
-      hits.push({ seq, roomId: Number(record.room), roomName: String(record.name ?? ''), event })
+    const started = performance.now()
+    let high = Math.min(before, Number(range.high) + 1), span = firstSpan, cursor: number | undefined
+    while (high > low) {
+      const from = Math.max(low, high - span), began = performance.now()
+      for (const found of stretch.iterate(match, high, from, ...filters)) {
+        const seq = Number(found.seq)
+        if (hits.length >= SEARCH_PAGE) { cursor = seq + 1; break }
+        let event: ChatEvent
+        try { event = JSON.parse(String(found.payload)) as ChatEvent } catch { continue }
+        if (query.uid && !('uid' in event && event.uid === query.uid)) continue
+        if ((query.from !== undefined && event.ts < query.from) || (query.to !== undefined && event.ts > query.to)) continue
+        hits.push({ seq, roomId: Number(found.room), roomName: String(found.name ?? ''), event })
+      }
+      if (cursor !== undefined) break
+      high = from
+      if (hits.length >= SEARCH_PAGE || performance.now() - started >= budget) break
+      const took = performance.now() - began
+      if (took < budget / 16) span = Math.min(MAX_SEARCH_SPAN, span * 2)
+      else if (took > budget / 2) span = Math.max(firstSpan / 10, Math.floor(span / 2))
     }
-    return { hits, hasMore: stopped, ...(stopped ? { before: last + 1 } : {}),
-      indexing: Number(db.prepare('SELECT cursor FROM fts_backfill WHERE id = 1').get()?.cursor ?? 0) > 0 }
+    if (cursor === undefined && high > low) cursor = high
+    if (cursor === undefined) return { hits, hasMore: false, indexing }
+    // Of any room: everything saved since that record has been looked through.
+    const reached = Number(db.prepare(`SELECT ${EVENT_TIME} AS ts FROM events WHERE seq >= ? ORDER BY seq LIMIT 1`).get(cursor)?.ts ?? 0)
+    return { hits, hasMore: true, before: cursor, ...(reached > 0 ? { reached } : {}), indexing }
+  }
+
+  /**
+   * How many records a keep-for limit of `cutoff` would remove now: of `roomId`, or of every room but `except` (the
+   * rooms with a limit of their own). Counted in the time indexes, without reading a record.
+   */
+  expiredCount(cutoff: number, except: readonly number[] = [], roomId?: number): number {
+    if (!this.db && !existsSync(this.file)) return 0
+    if (roomId !== undefined) this.checkRoom(roomId)
+    const db = this.database()
+    const all = db.prepare(`SELECT COUNT(*) AS n FROM events WHERE ${EVENT_TIME} < ?`)
+    const room = db.prepare(`SELECT COUNT(*) AS n FROM events WHERE room = ? AND ${EVENT_TIME} < ?`)
+    const count = (id?: number): number => Number((id === undefined ? all.get(cutoff) : room.get(id, cutoff))?.n ?? 0)
+    if (roomId !== undefined) return count(roomId)
+    const own = [...new Set(except)].filter(id => Number.isSafeInteger(id) && id > 0)
+    return Math.max(0, count() - own.reduce((sum, id) => sum + count(id), 0))
   }
 
   /** The messages around a search hit. */
@@ -193,6 +286,7 @@ export class ArchiveStore {
   /** Reuse unchanged summaries, or scan one WAL snapshot and yield so paging and recording can continue. */
   async sessions(roomId: number): Promise<HistorySession[]> {
     this.checkRoom(roomId)
+    this.checkStopping()
     const db = this.database()
     const generation = this.deletionGeneration
     const cached = this.sessionCache.get(roomId)
@@ -215,6 +309,7 @@ export class ArchiveStore {
         if (++scanned === 1024) {
           scanned = 0
           await yieldToWorker()
+          this.checkStopping()
         }
       }
       sessions = builder.snapshot()
@@ -232,8 +327,9 @@ export class ArchiveStore {
   /** Writes to a temporary file first, so a failure never leaves a half-written export under the chosen name. */
   async exportFile(options: HistoryExportOptions, path: string): Promise<number> {
     this.checkRoom(options.roomId)
-    const temporary = `${path}.part`, kinds = new Set<string>(options.kinds)
-    const fd = openSync(temporary, 'w')
+    this.checkStopping()
+    const temporary = `${path}.${randomUUID()}.part`, kinds = new Set<string>(options.kinds)
+    const fd = openSync(temporary, 'wx')
     let count = 0, closed = false
     let reader: DatabaseSync | undefined
     try {
@@ -243,9 +339,10 @@ export class ArchiveStore {
       let chunk = exportHeader(options), scanned = 0
       for (const row of reader.prepare('SELECT payload FROM events WHERE room = ? ORDER BY seq').iterate(options.roomId)) {
         if (++scanned === EXPORT_CHUNK) {
-          if (chunk) writeSync(fd, chunk)
+          if (chunk) writeExportChunk(fd, chunk)
           chunk = ''; scanned = 0
           await yieldToWorker()
+          this.checkStopping()
         }
         let event: ChatEvent
         try { event = JSON.parse(String(row.payload)) as ChatEvent } catch { continue }
@@ -256,7 +353,7 @@ export class ArchiveStore {
         if (!line) continue
         chunk += line; count++
       }
-      if (chunk) writeSync(fd, chunk)
+      if (chunk) writeExportChunk(fd, chunk)
       closeSync(fd); closed = true
       if (!count) throw new Error('没有符合条件的记录')
       renameSync(temporary, path)

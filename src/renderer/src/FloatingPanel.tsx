@@ -42,7 +42,7 @@ function savePosition(key: string, position: SavedPosition): void {
  * A non-modal window inside the app: the page behind stays usable, the title bar drags it, and it closes from its
  * close button (or Esc while focus is inside). It shares `ModalHandle` so content can close it the same way as a Modal.
  */
-export function FloatingPanel({ ref, actions, className, title, subtitle, titleId, storageKey, anchor, canClose = () => true, onClose, children }: {
+export function FloatingPanel({ ref, actions, className, title, subtitle, titleId, storageKey, anchor, canClose = () => true, closeDisabled, onClose, children }: {
   ref?: Ref<ModalHandle>
   actions?: Ref<FloatingActions>
   /** Classes of the scrolling body (for example `revenue-modal`). */
@@ -56,6 +56,7 @@ export function FloatingPanel({ ref, actions, className, title, subtitle, titleI
   anchor?: DOMRect
   /** For example `false` while a payment is in flight. */
   canClose?: () => boolean
+  closeDisabled?: boolean
   onClose: () => void
   children: ReactNode
 }) {
@@ -135,7 +136,8 @@ export function FloatingPanel({ ref, actions, className, title, subtitle, titleI
   useEffect(() => {
     const entry = { host, close: requestClose }
     panelStack.push(entry)
-    return () => { panelStack.splice(panelStack.indexOf(entry), 1) }
+    // Only if still there: `splice(-1, 1)` would drop the topmost panel instead.
+    return () => { const at = panelStack.indexOf(entry); if (at >= 0) panelStack.splice(at, 1) }
   }, [host, requestClose])
   const raise = (): void => {
     if (host.nextSibling) document.body.appendChild(host)
@@ -200,7 +202,7 @@ export function FloatingPanel({ ref, actions, className, title, subtitle, titleI
           <h2 id={titleId}>{title}</h2>
           {subtitle && <p>{subtitle}</p>}
         </div>
-        <button type="button" className="icon-btn floating-close" aria-label="关闭" onClick={requestClose}><X size={16} aria-hidden/></button>
+        <button type="button" className="icon-btn floating-close" aria-label="关闭" disabled={closeDisabled} onClick={requestClose}><X size={16} aria-hidden/></button>
       </header>
       <div className={`floating-body ${className}`}>{children}</div>
     </div>,

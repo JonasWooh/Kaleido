@@ -75,7 +75,7 @@ export const SessionRankPanel = memo(function SessionRankPanel({ roomId, selfUid
         <p className="hint">{local ? `${time(local.startedAt)} 起累计 ¥${yuan(local.totalGold)}。` : '读取中…'}{local?.interrupted ? '期间曾断线，数据可能不全。' : ''}仅统计进房后的付费礼物、SC 和大航海，以官方榜为准。</p>
         <ol className="rank-list">{local?.entries.map((entry, index) => <Row key={entry.key} rank={index + 1} index={index} name={entry.name} uid={entry.uid} self={Boolean(selfUid && entry.uid === selfUid)} onUserCard={onUserCard}
           value={<><Yen/>{yuan(entry.paidGold)}</>} detail={`礼物 ¥${yuan(entry.giftGold)} · SC ¥${yuan(entry.superChatGold)} · 大航海 ¥${yuan(entry.guardGold)}`}/>)}</ol>
-        {local && !local.entries.length && <p className="hint">还没有收到付费消息。</p>}
+        {local && !local.entries.length && <p className="hint">暂无付费消息。</p>}
       </>
       : <>
         <p className="hint">{tab === 'online' ? `B 站在线榜${list?.count ? ` · 共 ${list.count.toLocaleString('zh-CN')} 人` : ''}` : 'B 站当日贡献榜'}（贡献值不等于消费金额）</p>

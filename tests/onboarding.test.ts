@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { isFirstLaunch, LOGIN_SAFETY, markTourSeen, ROOM_GUIDE, roomGuide, guideSteps, TOUR_STEPS, tourCardPlace, tourSteps } from '../src/renderer/src/onboarding'
+import { BASIC_GUIDE, basicGuide, isFirstLaunch, LOGIN_SAFETY, markTourSeen, ROOM_GUIDE, roomGuide, guideSteps, TOUR_STEPS, tourCardPlace, tourSteps } from '../src/renderer/src/onboarding'
 import { STORAGE_KEYS } from '../src/shared/storageKeys'
 
 const store = (values: Record<string, string> = {}) => ({
@@ -28,9 +28,8 @@ test('broken storage keeps the guide away, because the answer could not be remem
 test('only logged-out users get the login step, which carries the safety statement', () => {
   const login = tourSteps(false, 'win32').find(step => step.title === '扫码登录')
   expect(login?.body).toContain(LOGIN_SAFETY)
-  expect(tourSteps(false, 'win32')).toHaveLength(guideSteps('win32').length)
-  expect(tourSteps(true, 'win32').map(step => step.title)).not.toContain('扫码登录')
-  expect(tourSteps(true, 'win32')).toHaveLength(guideSteps('win32').length - 1)
+  expect(tourSteps(false, 'win32').map(step => step.title)).toEqual(['打开直播间', '直播列表', '扫码登录', '设置'])
+  expect(tourSteps(true, 'win32').map(step => step.title)).toEqual(['打开直播间', '直播列表', '设置'])
 })
 
 test('the safety statement says what the login relies on and does not present the app itself as official', () => {
@@ -39,15 +38,15 @@ test('the safety statement says what the login relies on and does not present th
 })
 
 test('the room guide stays reference text and does not become steps with targets', () => {
-  expect(roomGuide('win32').map(item => item.title)).toEqual(['直播间按钮', '监控室', '自由排布', '聚焦时切换直播间', '弹幕列表', '发送弹幕', '本地记录', '录像', '礼物和 SC', '收藏动态'])
+  expect(roomGuide('win32').map(item => item.title)).toEqual(['直播间按钮', '监控室', '自由排布', '聚焦时切换直播间', '弹幕列表', '发送弹幕', '本地记录', '录像', '回看', '礼物和 SC', '收藏动态'])
   expect(roomGuide('win32').every(item => !('target' in item))).toBe(true)
 })
 
 // The limits of docs/ui-text-style.md. A text that needs more room is saying more than one thing.
 test('the guide keeps to the wording style: short steps, at most five short points a subject', () => {
-  for (const step of TOUR_STEPS) {
+  for (const step of BASIC_GUIDE) {
     // The sign-in step states in full what happens to the credentials.
-    if (!step.loggedOutOnly) expect([...step.body].length, step.body).toBeLessThanOrEqual(40)
+    if (!step.body.includes(LOGIN_SAFETY)) expect([...step.body].length, step.body).toBeLessThanOrEqual(40)
     expect(step.body.endsWith('。'), step.body).toBe(true)
   }
   const points = ROOM_GUIDE.flatMap(topic => topic.points)
@@ -62,7 +61,7 @@ test('the guide keeps to the wording style: short steps, at most five short poin
     // A phrase, not a sentence: no full stop, no chain of clauses.
     expect(point).not.toMatch(/[。；]/)
   }
-  for (const text of [...TOUR_STEPS.map(step => step.body), ...points]) expect(text).not.toMatch(/[“”（）]|可以|你|它/)
+  for (const text of [...BASIC_GUIDE.map(step => step.body), ...points]) expect(text).not.toMatch(/[“”（）]|可以|你|它/)
 })
 
 test('Windows reads the guide as it is written; a Mac reads its own key names in every place', () => {
@@ -73,7 +72,7 @@ test('Windows reads the guide as it is written; a Mac reads its own key names in
   expect(mac).toHaveLength(written.length)
   // A key the guide names and the table (shared/keys.ts) does not know would be left as Windows calls it.
   for (const text of mac) expect(text).not.toMatch(/Ctrl\+|Alt\+/)
-  expect(guideSteps('darwin')[0].body).toContain('⌘L')
+  expect(roomGuide('darwin').flatMap(topic => topic.points)).toContain('⌘L 打开直播导航')
   expect(mac).toContain('⌥⌘W 进入，Esc 退出')
   expect(mac).toContain('⌥⌘1…9 跳到对应直播间的输入框')
   // Only key names change.

@@ -1,9 +1,12 @@
 import { type CSSProperties, useEffect, useId, useRef, useState } from 'react'
 import { canEnhancePlayer, streamLabel, type PlayerUiState, type PlayerVariant, type PlayerCommand } from '@shared/player'
+import { backPlace, livePlace, ShiftClock, SHIFT_MIN_MS, qualityAt, shiftPosition } from '@shared/shift-scale'
+import { useShiftTimeline } from './recorder'
+import { PlayerSeek, ShiftLag } from './PlayerSeek'
 import { EnhancementMenu } from './EnhancementMenu'
 import { showsProcessed } from './enhancementPolicy'
 import type { LiveStatus } from '@shared/types'
-import { AudioLines, Ellipsis, FastForward, Maximize, Maximize2, Minimize, PictureInPicture2, Play, Pause, RotateCw } from '@icons'
+import { AudioLines, Ellipsis, FastForward, Maximize, Maximize2, Minimize, PictureInPicture2, Play, Pause, RotateCcw, RotateCw } from '@icons'
 import { LotteryBadges } from './LotteryBadges'
 import { queuePlayerLayoutWrite } from './playerLayout'
 import { inDomPlayers } from './playerMode'
@@ -14,16 +17,11 @@ import { ListenButton } from './ListenButton'
 import { PictureDanmaku, PictureDanmakuControls } from './PictureDanmaku'
 import { PlayerDiagnostics } from './PlayerDiagnostics'
 import { errorMessage, toast } from './toasts'
-import { STORAGE_KEYS } from '../../shared/storageKeys'
-const HEIGHT_KEY = STORAGE_KEYS.playerHeight, DEFAULT_HEIGHT = 200, MIN_HEIGHT = 96, MAX_HEIGHT = 900
+import { PLAYER_HEIGHT, playerHeight, useSharedPreference } from './playerPreferences'
+const { default: DEFAULT_HEIGHT, min: MIN_HEIGHT, max: MAX_HEIGHT } = PLAYER_HEIGHT
 const LATENCY = { low: { label: '低延迟' }, normal: { label: '标准' }, stable: { label: '稳定' } }
+type UiCommand<T = PlayerCommand> = T extends PlayerCommand ? Omit<T, 'roomId'> : never
 type LatencyMode = PlayerUiState['latency']
-function readHeight(): number {
-  try {
-    const value = Number(localStorage.getItem(HEIGHT_KEY))
-    return Number.isFinite(value) && value >= MIN_HEIGHT && value <= MAX_HEIGHT ? value : DEFAULT_HEIGHT
-  } catch { return DEFAULT_HEIGHT }
-}
 
 
 /** Controls and overlays live in the same DOM as all panels; the native decoder is underneath. */
@@ -37,7 +35,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
 }) {
   const { phase = 'loading', message, qualities = [], current, audioOnly = false, soundOnly = false, volume = {volume: 0.6, muted: false}, latency = 'normal', buffer, starting = false, round, stream, enhancement, interpolation, comparing = false } = state ?? {}
   const live = liveStatus === 1 || liveStatus === 2
-  const send = (command: Omit<Extract<PlayerCommand, { action: 'volume' | 'quality' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'latency' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'enhancement' }>, 'roomId'> | Omit<Extract<PlayerCommand, { action: 'interpolation' | 'compare' }>, 'roomId'> | { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' }) => { void window.api.player.command({ ...command, roomId }).catch(err => toast(errorMessage(err))) }
+  const send = (command: UiCommand) => { void window.api.player.command({ ...command, roomId }).catch(err => toast(errorMessage(err))) }
   const moreId = useId(), moreButton = useRef<HTMLButtonElement>(null), morePanel = useRef<HTMLDivElement>(null)
   const [morePosition, setMorePosition] = useState<CSSProperties>()
   const [moreOpen, setMoreOpen] = useState(false)
@@ -56,8 +54,8 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
   const root = useRef<HTMLDivElement>(null)
   const cancelResize = useRef<() => void>(undefined)
   useEffect(() => () => cancelResize.current?.(), [])
-  /** Picture height in px, shared by all columns; CSS also caps it at 16:9 of the column width. */
-  const [height, setHeight] = useState(readHeight)
+  /** Picture height in px, shared by all columns: set on one, every other column follows. CSS also caps it at 16:9 of the column width. */
+  const height = useSharedPreference(playerHeight)
   const heightRef = useRef(height)
   heightRef.current = height
   const drag = useRef<{ pointer: number; y: number; height: number; moved: boolean }>(undefined)
@@ -67,8 +65,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     if (element) cancelResize.current = queuePlayerLayoutWrite(element, () => element.style.setProperty('--player-h', `${value}px`))
     if (save) {
       heightRef.current = value
-      setHeight(value)
-      try { localStorage.setItem(HEIGHT_KEY, String(value)) } catch { /* optional */ }
+      playerHeight.write(value)
     }
   }
   const cancelDrag = (pointer: number): void => {
@@ -78,7 +75,29 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
   }
 
   const showVideo = phase === 'playing' && !audioOnly && !soundOnly
-  const overlay = phase === 'loading' ? (message ? `${message}，正在重新连接…` : round ? '正在加载轮播视频与当前进度…' : '正在连接直播流…')
+  // 回看: offered while something of this broadcast is saved in a way that can be read back, on pictures with room for
+  // the bar. A picture that is looking back keeps the bar while it is paused, and after the broadcast has ended.
+  const timeline = useShiftTimeline(roomId)
+  const shift = state?.shift?.tape === timeline?.tape ? state?.shift : undefined
+  const canReturnLive = liveStatus === 1 && !timeline?.over
+  const enough = !!timeline?.pieces.length && timeline.pieces[timeline.pieces.length - 1].to - timeline.pieces[0].from >= SHIFT_MIN_MS
+  const canShift = enough && !audioOnly && variant !== 'wall' && variant !== 'overlay' && (shift ? phase === 'playing' || phase === 'loading' || phase === 'paused' : phase === 'playing' && canReturnLive && !round)
+  const savedQuality = shift && timeline ? qualityAt(new ShiftClock().view(timeline, Date.now()), shift.at) : undefined
+  // 后退 10 秒: 回看 as a control that says what it does, beside play; the line above the bar is easily taken for a mere
+  // progress line. From the live picture it goes back from where that is on the recording; pressed again before the
+  // player has said where the last press took it, from there.
+  const backAsked = useRef<{ at: number; when: number; tape: string }>(undefined)
+  const back = (): void => {
+    if (!timeline) return
+    const now = Date.now(), view = new ShiftClock().view(timeline, now), last = backAsked.current
+    let from = shift ? shiftPosition(shift, now) : livePlace(view, buffer?.ahead)
+    if (last?.tape === timeline.tape && now - last.when < 1500) from = Math.min(from, last.at)
+    const at = backPlace(view, from)
+    if (at === undefined) return
+    backAsked.current = { at, when: now, tape: timeline.tape }
+    send({ action: 'shift', value: at, tape: timeline.tape })
+  }
+  const overlay = phase === 'loading' ? (shift ? '正在加载录像…' : message ? `${message}，正在重新连接…` : round ? '正在加载轮播视频与当前进度…' : '正在连接直播流…')
     : phase === 'offline' ? (message && !message.includes('未开播') ? message : '主播未开播，开播后会自动开始')
     : phase === 'popped' ? '正在小窗播放'
     : phase === 'yielded' ? '播放已暂停'
@@ -98,25 +117,29 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     {/* The control bar floats over the picture (shown on hover / focus / when not playing) to leave room for danmaku. */}
     <div className="live-player-stage" ref={stage}>
       {slot && <div className="player-source-slot" ref={slot}/>}
-      {showPictureDanmaku && showVideo && liveStatus === 1 && !round && <PictureDanmaku key={roomId} roomId={roomId} stage={stage}
+      {showPictureDanmaku && showVideo && liveStatus === 1 && !round && !shift && <PictureDanmaku key={roomId} roomId={roomId} stage={stage}
         width={state?.videoSize?.width} height={state?.videoSize?.height}/>}
       <div className="player-hit-area" onDoubleClick={variant === 'overlay' || variant === 'wall' ? undefined : fullscreen}/>
-      {overlay && <div className="live-player-overlay" role="status">
+      {overlay && <div className={`live-player-overlay${shift && phase === 'loading' ? ' is-late' : ''}`} role="status">
         <span>{overlay}</span>
         {(phase === 'error' || phase === 'yielded' || phase === 'paused') &&
           <button type="button" onClick={start}>{phase === 'error' ? <><RotateCw size={14}/>重试</> : <><Play size={14}/>播放</>}</button>}
         {phase === 'popped' && <button type="button" disabled={transfer.busy} onClick={() => void transfer.run('收回小窗', () => window.api.popout.close())}>
           <PictureInPicture2 size={14}/>收回到这里</button>}
       </div>}
-      {liveStatus === 2 && phase === 'playing' && !starting && <span className="live-player-tag">轮播</span>}
+      {liveStatus === 2 && phase === 'playing' && !starting && !shift && !state?.shiftNotice && <span className="live-player-tag">轮播</span>}
+      {state?.shiftNotice && <span className="live-player-tag shift-tag" role="status">{state.shiftNotice}</span>}
+      {shift && timeline && (phase === 'playing' || phase === 'loading' || phase === 'paused') && <span className="live-player-tag shift-tag"><ShiftLag key={timeline.tape} timeline={timeline} shift={shift}/></span>}
       {comparing && <span className="live-player-tag compare-tag" role="status">原画</span>}
-      {starting && <span className="live-player-tag live-player-buffering" role="status">缓冲中</span>}
+      {starting && !state?.shiftNotice && <span className="live-player-tag live-player-buffering" role="status">缓冲中</span>}
       <LotteryBadges roomId={roomId} placement="picture"/>
     {transfer.error && <p className="player-transfer-error" role="alert">{transfer.error}</p>}
-    <div className="live-player-bar">
+    <div className={`live-player-bar${canShift ? ' has-seek' : ''}`}>
+      {canShift && timeline && <PlayerSeek key={timeline.tape} timeline={timeline} shift={shift} always={phase !== 'playing'} onSeek={(value, tape) => send({ action: 'shift', value, tape })}/>}
       {phase === 'playing' || phase === 'loading'
-        ? <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="暂停直播画面" title="暂停（停止拉流）" onClick={() => { send({action:'pause'}) }}><Pause size={16}/></button>
-        : <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="播放直播画面" title="播放" disabled={!live && phase !== 'error'} onClick={start}><Play size={16}/></button>}
+        ? <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="暂停直播画面" title={shift ? '暂停' : '暂停（停止拉流）'} onClick={() => { send({action:'pause'}) }}><Pause size={16}/></button>
+        : <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="播放直播画面" title="播放" disabled={!live && phase !== 'error' && !shift} onClick={start}><Play size={16}/></button>}
+      {canShift && timeline && <button type="button" className="icon-btn shift-back" aria-label="后退 10 秒" title="后退 10 秒" onClick={back}><RotateCcw size={14}/><span aria-hidden>10</span></button>}
       {variant === 'wall' && <ListenButton roomId={roomId} labeled/>}
       <PlayerVolume roomId={roomId} volume={volume}/>
       {barSlot && <span className="player-bar-slot" ref={barSlot}/>}
@@ -124,11 +147,14 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       {buffer && <span className="live-player-buffer"
         title={`缓冲时长：目标 ${buffer.target.toFixed(1)} 秒${stream?.format === 'hls' ? '（HLS 较 FLV 延迟高 1–2 秒）' : ''}`}>
         {buffer.ahead.toFixed(1)}s</span>}
-      {!round && <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="延迟模式" title="延迟越低越接近实时，网络不稳时越易卡顿" value={latency}
+      {!round && !shift && <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="延迟模式" title="延迟越低越接近实时，网络不稳时越易卡顿" value={latency}
         onChange={(event) => { const next = event.target.value as LatencyMode; setLatency(next) }}>
         {(Object.keys(LATENCY) as LatencyMode[]).map((mode) => <option key={mode} value={mode}>{LATENCY[mode].label}</option>)}
       </select>}
-      <button type="button" className={`icon-btn${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="回到最新画面" title={round ? '同步到轮播当前进度' : '回到最新（减少延迟）'} disabled={phase !== 'playing'} onClick={catchUp}><FastForward size={16}/></button>
+      {/* 回看: the way back is the one control here that says what it does; the room for it is the latency list's. */}
+      {shift
+        ? <button type="button" className="shift-live" aria-label={canReturnLive ? '回到最新画面' : '退出回看'} title={canReturnLive ? '回到最新' : '退出回看'} onClick={() => send({ action: 'shift', value: null, tape: shift.tape })}><FastForward size={14}/><span>{canReturnLive ? '回到最新' : '退出回看'}</span></button>
+        : <button type="button" className={`icon-btn${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="回到最新画面" title={round ? '同步到轮播当前进度' : '回到最新（减少延迟）'} disabled={phase !== 'playing'} onClick={catchUp}><FastForward size={16}/></button>}
       {canEnhancePlayer(variant, inFullscreen) && <span className="enhancement-control"
         title={enhancement?.detail ?? '画面增强：放大、锐化或动漫超分'}>
         <EnhancementMenu mode={enhancement?.mode ?? 'off'} strength={enhancement?.strength} disabled={phase !== 'playing' || audioOnly}
@@ -154,11 +180,13 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         onPointerUp={() => compare(false)} onPointerCancel={() => compare(false)} onLostPointerCapture={() => compare(false)} onBlur={() => compare(false)}
         onKeyDown={event => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); compare(true) } }}
         onKeyUp={event => { if (event.key === ' ' || event.key === 'Enter') compare(false) }}>对比</button>}
-      <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="清晰度" title={stream ? `清晰度（当前直播流：${streamLabel(stream)}）` : '清晰度'} value={qualities.some((q) => q.qn === current) ? current : ''} disabled={!qualities.length}
+      {/* 回看: the picture has the quality it was saved at, which is not to be chosen here. */}
+      {shift ? <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="清晰度" title="回看中，清晰度同录像" value="" disabled onChange={() => {}}><option value="">{savedQuality ?? '录像'}</option></select>
+      : <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="清晰度" title={stream ? `清晰度（当前直播流：${streamLabel(stream)}）` : '清晰度'} value={qualities.some((q) => q.qn === current) ? current : ''} disabled={!qualities.length}
         onChange={(event) => { const next = Number(event.target.value); setQn(next) }}>
         {!qualities.some((q) => q.qn === current) && <option value="">{qualities.length ? '自动' : '清晰度'}</option>}
         {qualities.map((q) => <option key={q.qn} value={q.qn}>{q.name}</option>)}
-      </select>
+      </select>}
       {variant !== 'wall' && variant !== 'popout' && variant !== 'overlay' && <button type="button" className="icon-btn" aria-label="小窗播放" title="移到置顶小窗继续播放"
         disabled={!live || transfer.busy} onClick={() => void transfer.run('打开小窗', () => inDomPlayers() ? openPopoutWindow(roomId) : window.api.popout.open(roomId))}><PictureInPicture2 size={16}/></button>}
       {variant !== 'overlay' && <button type="button" className="icon-btn" aria-label={inFullscreen ? '退出画面全屏' : '全屏'} title={inFullscreen ? '退出画面全屏（Esc）' : '全屏（可双击画面）'} disabled={!showVideo}

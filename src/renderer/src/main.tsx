@@ -1,4 +1,5 @@
 import { DEFAULT_PALETTE, validPalette } from '../../shared/palette'
+import { STORAGE_KEYS } from '../../shared/storageKeys'
 // Keep this entry free of React, icons and application CSS so the HTML shell can paint first.
 const page = location.hash
 const main = !['#player', '#overlay', '#popout'].includes(page)
@@ -8,10 +9,10 @@ if (page === '#popout') document.documentElement.classList.add('popout-root')
 if (main) {
   document.querySelector<HTMLElement>('.startup-shell')!.hidden = false
   try {
-    const saved = localStorage.getItem('themePreference')
+    const saved = localStorage.getItem(STORAGE_KEYS.theme)
     document.documentElement.dataset.theme = saved === 'light' || saved === 'dark' ? saved
       : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
-    const palette = localStorage.getItem('themePalette')
+    const palette = localStorage.getItem(STORAGE_KEYS.palette)
     document.documentElement.dataset.palette = validPalette(palette) ? palette : DEFAULT_PALETTE
   } catch { document.documentElement.dataset.palette = DEFAULT_PALETTE }
   performance.mark('startup-shell')

@@ -37,4 +37,8 @@ test('a layout is current only with the same rooms in the same order', () => {
   expect(isCurrentLayout([1, 2], layout('legacy', [1, 2]), {}, () => true)).toBe(true)
   expect(isCurrentLayout([2, 1], layout('x', [1, 2]), {}, () => false)).toBe(false)
   expect(isCurrentLayout([1, 2, 3], layout('x', [1, 2]), {}, () => false)).toBe(false)
+  // A width set to the default (a click on the column's edge used to write it) is the same as none.
+  expect(isCurrentLayout([1, 2], layout('x', [1, 2]), { 1: 500 }, () => false, 500)).toBe(true)
+  expect(isCurrentLayout([1, 2], layout('x', [1, 2], { widths: { 2: 500 } }), {}, () => false, 500)).toBe(true)
+  expect(isCurrentLayout([1, 2], layout('x', [1, 2]), { 1: 540 }, () => false, 500)).toBe(false)
 })

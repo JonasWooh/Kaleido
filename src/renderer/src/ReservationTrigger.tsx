@@ -18,7 +18,7 @@ type Kind = ScReservationTrigger['kind']
  * The trigger part of a reservation (SC or danmaku): 开播时 / 改标题时 / 定时. Returns the trigger being built and its
  * form. "开播时" needs an offline room; while live the form starts on "改标题时".
  */
-export function useReservationTrigger(live: boolean, currentTitle: string) {
+export function useReservationTrigger(live: boolean, currentTitle: string | undefined) {
   const [kind, setKind] = useState<Kind>(live ? 'title' : 'live')
   const [delay, setDelay] = useState(String(DEFAULT_RESERVATION_DELAY_SECONDS))
   const [validHours, setValidHours] = useState<number>(24)
@@ -45,7 +45,7 @@ export function useReservationTrigger(live: boolean, currentTitle: string) {
     {live && kind !== 'time' && <p className="hint">主播正在直播，「开播时」不可用。</p>}
 
     {kind === 'title' && <>
-      <p className="hint sc-reserve-title">当前标题：<b>{currentTitle || '（空）'}</b>（变更时触发）</p>
+      {currentTitle !== undefined && <p className="hint sc-reserve-title">当前标题：<b>{currentTitle || '（空）'}</b>（变更时触发）</p>}
       <label className="revenue-field">新标题包含（可选，最多 {MAX_TITLE_KEYWORDS} 个，用逗号或空格分隔）
         <input aria-label="新标题包含" value={keywords} placeholder="留空：任何改动都触发" disabled={busy} onChange={(e) => setKeywords(e.target.value)}/>
       </label>

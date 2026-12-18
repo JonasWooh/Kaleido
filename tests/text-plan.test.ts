@@ -1,10 +1,15 @@
-import { expect, test } from 'bun:test'
+import { afterAll, expect, test } from 'bun:test'
 import { DEFAULT_RISK_DICTIONARY, disableRiskWord, loadRiskLexicons, maskRiskWords, naturalChunks, normalizeDictionary, planText, riskMatcherStats } from '../src/shared/textPlan'
 const defaults = { ...DEFAULT_RISK_DICTIONARY, sources: [] as [], strict: false }
 import { RiskDictionaryStore } from '../src/main/risk-dictionary'
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
+// Each store gets its own folder; removed after the file so a run leaves nothing in %TEMP%.
+const made: string[] = []
+const folder = async (): Promise<string> => { const dir = await mkdtemp(join(tmpdir(), 'kaleido-dictionary-')); made.push(dir); return dir }
+afterAll(() => Promise.all(made.map(dir => rm(dir, { recursive: true, force: true }))))
 
 test('natural boundaries preserve short sentences, long words, punctuation, Unicode and content under every limit', () => {
   expect(naturalChunks('你好。今天天气十分晴朗。', 10)).toEqual(['你好。', '今天天气十分晴朗。'])
@@ -33,7 +38,7 @@ test('dictionary masks original spans after Unicode folding, merges overlaps, ho
 })
 
 test('saved dictionary survives reopening; rejected edits and editing a returned copy cannot overwrite it', async () => {
-  const file = join(await mkdtemp(join(tmpdir(), 'kaleido-dictionary-')), 'dictionary.json')
+  const file = join(await folder(), 'dictionary.json')
   const first = new RiskDictionaryStore(file)
   await first.load()
   const value = { ...defaults, words: ['测试词'], allow: ['允许词'], disabled: ['傻逼'] }
@@ -42,7 +47,9 @@ test('saved dictionary survives reopening; rejected edits and editing a returned
   const second = new RiskDictionaryStore(file)
   await second.load()
   expect(second.get()).toEqual(value)
-  second.get().words.push('不应修改缓存')
+  // Handed out as it is, not copied: frozen, so a caller cannot change what the next one reads.
+  expect(second.get()).toBe(second.get())
+  expect(() => second.get().words.push('不应修改缓存')).toThrow()
   expect(second.get()).toEqual(value)
 })
 
@@ -121,7 +128,7 @@ test('default word boundaries cover Unicode, identifiers and compounds; explicit
 })
 
 test('old missing options adopt narrow defaults; explicit choices and custom rules survive reopening', async () => {
-  const file = join(await mkdtemp(join(tmpdir(), 'kaleido-dictionary-')), 'dictionary.json')
+  const file = join(await folder(), 'dictionary.json')
   const legacy = { enabled: true, words: ['自定义'], disabled: ['傻逼'], allow: ['允许词'], protected: ['小说专名'] }
   const raw = JSON.stringify(legacy)
   await writeFile(file, raw)

@@ -4,7 +4,9 @@ const { until } = require('../support/ui.cjs')
 const PAYMENT_UNLOCK = { title: '启用付款功能？', points: { length: 4 }, confirm: '启用付款功能' }
 // Starts as a new install does: the account has not switched payments on.
 exports.options = { payments: false }
-exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send, paymentConsent, settingsStore }) => {
+exports.run = async context => {
+  const { ui, join, room, data, ledger, reservations, revenue, send, paymentConsent } = context
+  data.bag = [{ id: 88, name: '背包花花', bagId: 55, unitGold: 0, sendPrice: 1000, coinType: 'gold', maxQuantity: 3 }]
   await ui.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, value: false }); void 0")
   await join()
   await ui.evaluate('new Promise(resolve => setTimeout(resolve, 950))')
@@ -79,7 +81,7 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   data.ledgerRead = () => {
     if (++reads <= 2) throw Error('模拟账本读取失败')
     const entry = { ...snapshot.entries[0], item: '模拟增量' }
-    send('ledger:update', { revision: snapshot.revision + 1, preferences: snapshot.preferences, entries: [entry] })
+    send('ledger:update', { uid: snapshot.uid, revision: snapshot.revision + 1, preferences: snapshot.preferences, entries: [entry] })
     return snapshot
   }
   await openLedger()
@@ -89,9 +91,13 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   await ui.wait('document.querySelector(".ledger-panel [role=alert]")')
   await ui.click('.floating-close'); await ui.wait('!document.querySelector(".ledger-panel")')
   // Updates between attempts are covered by the next snapshot; updates during the read are merged.
-  send('ledger:update', { revision: snapshot.revision, preferences: snapshot.preferences, entries: [] })
+  send('ledger:update', { uid: snapshot.uid, revision: snapshot.revision, preferences: snapshot.preferences, entries: [] })
   await openLedger()
   await ui.wait('document.querySelector(".ledger-row")?.textContent.includes("模拟增量")')
+  await ui.click('.ledger-clear')
+  await ui.wait('document.querySelector(".ledger-clear-confirm")?.textContent.includes("确认清空") && document.activeElement.textContent==="取消"')
+  await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));void 0')
+  await ui.wait('document.querySelector(".ledger-clear") && !document.querySelector(".ledger-clear-confirm")')
   assert.equal(reads, 3)
   assert.equal(data.postCount, 1, 'reading never submits another order')
   assert.equal(ledger.snapshot().entries[0].orderId, 'local-order')
@@ -126,6 +132,7 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
     await ui.wait('!document.querySelector(".reserve-chip")')
   } finally { await ui.evaluate('window.reservationClock.restore();void 0') }
 
+  await require('./reservation-setup.cjs')({ ui, data, room, reservations })
   await ui.click('.action-sc'); await ui.click('.sc-tier[data-tier-id="30"]')
   await ui.fill('.revenue-modal textarea', '预约测试', 'HTMLTextAreaElement'); await ui.click('.sc-reserve')
   await ui.fill('[aria-label="开播后延迟（秒）"]', '0')
@@ -137,40 +144,15 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   await until(() => reservations.list()[0].phase === 'cancelled', 'reservation cancelled before payment')
   assert.equal(data.postCount, 1)
 
-  // The experiment (设置 → 弹幕与礼物): with it on, an amount that is not a multiple of ten goes through to the review,
-  // which says so and always asks for the amount to be typed in. The order below goes to this test's stand-in server.
-  await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=chat]')
-  const experiment = '[aria-label="实验：SC 自定义金额不限整十"]'
-  await ui.wait(`document.querySelector('${experiment}') && !document.querySelector('${experiment}').disabled`)
-  assert.equal(await ui.evaluate(`document.querySelector('${experiment}').checked`), false, 'off unless switched on')
-  if (process.env.KALEIDO_UI_SHOTS) { await ui.evaluate(`document.querySelector('${experiment}').scrollIntoView({ block: 'center' });void 0`); await require('../support/shots.cjs')(ui, 'sc-experiment-setting') }
-  await ui.click(experiment); await until(() => settingsStore.get().scAnyAmount === true, 'the experiment is saved at once')
-  await ui.button('.settings-modal .modal-actions', '取消'); await ui.wait('!document.querySelector(".settings-modal")')
-  assert.equal(settingsStore.get().scAnyAmount, true, 'and stays on when the dialog is cancelled')
-  await ui.click('.action-sc'); await ui.wait(`document.querySelector('[aria-label="自定义 SC 金额（电池）"]')`)
-  await ui.fill('.revenue-modal textarea', '实验金额', 'HTMLTextAreaElement'); await ui.fill('[aria-label="自定义 SC 金额（电池）"]', '301')
-  await ui.wait('document.querySelector(".sc-custom-note.is-experimental") && !document.querySelector(".sc-submit").disabled')
-  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'sc-custom-experimental')
-  await ui.click('.sc-submit'); await ui.wait('document.querySelector("[data-payment=true]")')
-  assert.equal(await ui.evaluate(`document.querySelector('.revenue-modal').textContent.includes('实验功能：非整十电池') && document.querySelector('[data-payment=true]').disabled`), true, 'the review warns and waits for the amount')
-  await ui.fill('.revenue-modal .revenue-field input', '30.1')
-  data.expectGold = 30100
-  await ui.click('[data-payment=true]'); await until(() => data.postCount === 2, 'the stand-in server got the order')
-  assert.deepEqual([data.lastPost.pay_gold, JSON.parse(data.lastPost.biz_extra).biz_id, JSON.parse(data.lastPost.biz_extra).msg], [30100, 30, '实验金额'], 'the amount as typed, sent as the ¥30 tier')
-  data.expectGold = undefined
-  await ui.wait('document.querySelector(".receipt-accepted")')
-  await ui.button('.revenue-modal', '关闭'); await ui.wait('!document.querySelector(".revenue-modal")')
-  await settingsStore.update({ scAnyAmount: false })
-
   // A room that has not opened SC: the panel says so as a plain state. Nothing red, nothing to fill in, retry or pay.
   data.scClosed = true
   await ui.click('.action-sc'); await ui.wait('document.querySelector(".revenue-closed")')
   assert.deepEqual(await ui.evaluate(`(() => { const modal = document.querySelector('.revenue-modal'); return { text: document.querySelector('.revenue-closed strong').textContent,
     error: !!modal.querySelector('.error,[role=alert]'), fields: modal.querySelectorAll('textarea,input,.sc-tier-grid,.sc-wallet').length,
     actions: [...modal.querySelectorAll('.modal-actions button')].map(b => b.textContent).join(',') } })()`),
-    { text: '这个直播间没有开通醒目留言 SC', error: false, fields: 0, actions: '取消' })
-  await assert.rejects(revenue.prepare({ source: 'superchat', roomId: room.roomId, tierId: 30, text: '不该发出' }), /没有开通醒目留言/, 'and the main process refuses an order for it')
-  assert.equal(data.postCount, 2)
+    { text: '该直播间未开通醒目留言 SC', error: false, fields: 0, actions: '取消' })
+  await assert.rejects(revenue.prepare({ source: 'superchat', roomId: room.roomId, tierId: 30, text: '不该发出' }), /未开通醒目留言/, 'and the main process refuses an order for it')
+  assert.equal(data.postCount, 1)
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'sc-closed')
   // The other pages of the same panel are as usual, and SC is back once the room has it.
   const closedPage = `(() => { const modal = document.querySelector('.revenue-modal'); return { closed: !!modal.querySelector('.revenue-closed'),
@@ -193,7 +175,7 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   await ui.click('.sc-tier[data-tier-id="30"]'); await ui.fill('.revenue-modal textarea', '刚刚关了', 'HTMLTextAreaElement')
   await ui.click('.sc-submit'); await ui.wait('document.querySelector(".revenue-closed") && document.querySelector(".revenue-modal .revenue-content").getAttribute("aria-busy") === "false"')
   assert.deepEqual(await ui.evaluate(closedPage), { closed: true, error: false, notice: '', actions: '取消' })
-  assert.equal(data.postCount, 2)
+  assert.equal(data.postCount, 1)
   // The same for a reservation: refused in those words, the setup gives way to the plain closed notice, not a red error.
   data.scClosed = false
   await toBag()
@@ -233,17 +215,23 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   // Choosing the card again goes back to its own gift.
   await ui.click('.gift-variants [data-gift-id="35638"]')
   assert.equal((await variants()).amount, '本次扣除：10 电池（¥1）')
-  assert.equal(data.postCount, 2, 'looking at a sub-option never pays')
+  assert.equal(data.postCount, 1, 'looking at a sub-option never pays')
   await ui.button('.revenue-tabs', '航海'); await ui.wait('document.querySelector(".gift-card.gift-guard") && !document.querySelector(".gift-variants")')
   await ui.click('.gift-card.gift-guard'); await until(() => data.openedPages.length === 1, 'guard opens official page')
   await ui.wait('document.querySelector(".guard-notice")')
   assert.equal(await ui.evaluate('!!document.querySelector(".gift-card[aria-pressed=true]")'), false)
   data.openPageFails = true; await ui.click('.gift-card.gift-guard')
   await ui.wait('document.querySelector(".revenue-content .error")?.textContent.includes("无法打开浏览器") && !document.querySelector(".guard-notice")')
+  await ui.button('.revenue-modal .modal-actions', '取消'); await ui.wait('!document.querySelector(".revenue-modal")')
+
+  await checkConfirmations(ui, data, paymentConsent)
+  const orders = data.postCount
+  await ui.click('.action-gift'); await ui.wait('document.querySelector(".gift-card")')
 
   // Settings → 弹幕与礼物: switching off first asks when it would cancel a reserved SC, then locks at once; the open
   // gift panel goes with it.
   const reserved = await reservations.create({ action: 'superchat', roomId: room.roomId, tierId: 30, text: '定时预约', amountText: '30',
+    confirmation: { id: 'test-manual-reservation', uid: 123, anchorUid: room.anchorUid, tier: { id: 30, price: 30, maxLength: 40, seconds: 60 } },
     trigger: { kind: 'time', at: Date.now() + 3600_000, requireLive: false } })
   await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=chat]')
   await ui.wait('document.querySelector(".settings-payments input")?.checked && document.querySelector(".settings-payments small").textContent.startsWith("已于")')
@@ -254,6 +242,126 @@ exports.run = async ({ ui, join, room, data, ledger, reservations, revenue, send
   await until(() => !paymentConsent.allowed(123), 'switched off')
   assert.equal(reservations.list().find(item => item.id === reserved.id).phase, 'cancelled')
   await ui.wait('!document.querySelector(".settings-payments input").checked && document.querySelector(".action-gift[data-locked]") && !document.querySelector(".revenue-modal")')
+  assert.deepEqual(paymentConsent.confirmations(123), { review: true, highValue: true }, 'locking forgets both opt-outs')
+  await ui.click('.settings-payments input'); await ui.click('.payment-unlock-agree input'); await ui.button('.payment-unlock', PAYMENT_UNLOCK.confirm)
+  await ui.wait('!document.querySelector(".payment-unlock") && document.querySelector(".settings-payments input").checked')
+  await ui.wait(`document.querySelector('${reviewSwitch}:enabled:checked') && document.querySelector('${amountSwitch}:enabled:checked')`)
   await ui.button('.settings-modal .modal-actions', '取消'); await ui.wait('!document.querySelector(".settings-modal")')
-  assert.equal(data.postCount, 2, 'switching payments on and off never pays')
+  assert.equal(data.postCount, orders, 'switching payments on and off never pays')
+  await require('./payment-safety.cjs')(context)
+  await require('./payment-visibility.cjs')(context)
+}
+
+const reviewSwitch = '.settings-payments input[aria-label="赠送前核对订单"]'
+const amountSwitch = '.settings-payments input[aria-label="大额付款时输入金额"]'
+
+async function checkConfirmations(ui, data, consent) {
+  const change = async (review, highValue) => {
+    const desired = { review, highValue }
+    await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=chat]')
+    for (const [selector, key] of [[reviewSwitch, 'review'], [amountSwitch, 'highValue']]) {
+      await ui.wait(`document.querySelector('${selector}:enabled')`)
+      const checked = await ui.evaluate(`document.querySelector('${selector}').checked`)
+      assert.equal(checked, consent.confirmations(123)[key], 'reopening shows the saved preference')
+      if (checked !== desired[key]) {
+        await ui.click(selector)
+        await until(() => consent.confirmations(123)[key] !== checked, 'preference saved without pressing 保存')
+      }
+    }
+    if (process.env.KALEIDO_UI_SHOTS && !review && highValue) {
+      await ui.evaluate('document.querySelector(".settings-payments").scrollIntoView({ block: "center" })')
+      await require('../support/shots.cjs')(ui, 'payment-confirmations')
+    }
+    await ui.button('.settings-modal .modal-actions', '取消'); await ui.wait('!document.querySelector(".settings-modal")')
+    assert.deepEqual(consent.confirmations(123), desired)
+  }
+  const gift = async count => {
+    await ui.click('.action-gift'); await ui.button('.revenue-tabs', '礼物')
+    await ui.click('.gift-grid[aria-label=礼物] .gift-card')
+    await ui.fill('.revenue-field input[type=number]', String(count))
+  }
+  const close = async label => {
+    await ui.button('.revenue-modal .modal-actions', label)
+    await ui.wait('!document.querySelector(".revenue-modal")')
+  }
+  const pay = '.revenue-modal .modal-actions [data-payment=true]'
+  const reviewHundred = async input => {
+    const before = data.postCount
+    await gift(100)
+    await ui.click('.revenue-modal .modal-actions button:last-child')
+    await ui.wait('document.querySelector(".revenue-summary")')
+    assert.equal(await ui.evaluate('!!document.querySelector(".revenue-field input[inputmode=decimal]")'), input)
+    assert.equal(await ui.evaluate(`document.querySelector('${pay}').disabled`), input)
+    if (input) {
+      await ui.fill('.revenue-field input', '99'); assert.equal(await ui.evaluate(`document.querySelector('${pay}').disabled`), true)
+      await ui.fill('.revenue-field input', '100'); await ui.wait(`document.querySelector('${pay}:enabled')`)
+    }
+    await close('取消')
+    assert.equal(data.postCount, before, 'the review page never submits an order')
+  }
+  const direct = async (expectedGift, amount) => {
+    const before = data.postCount
+    await ui.wait(`document.querySelector('${pay}:enabled')`)
+    const label = await ui.evaluate(`document.querySelector('${pay}').textContent`)
+    if (amount) assert.ok(label.includes('¥' + amount), label)
+    if (process.env.KALEIDO_UI_SHOTS && amount === 99) await require('../support/shots.cjs')(ui, 'payment-direct')
+    assert.equal(await ui.evaluate(`document.querySelector('${pay}').dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true, cancelable:true}))`), false, 'Enter is cancelled on a direct payment')
+    await ui.evaluate(`{ const button = document.querySelector('${pay}'); button.click(); button.click() }`)
+    await ui.wait('document.querySelector(".receipt-accepted")')
+    assert.equal(data.postCount, before + 1, 'double click submits a single order')
+    assert.equal(data.lastDirect, true, 'the main process is told that no review was shown')
+    const form = data.lastPost
+    if (expectedGift) assert.deepEqual([form.gift_id, form.gift_num, form.price, form.bag_id], expectedGift)
+    else assert.equal(form.pay_gold, amount * 1000)
+    await close('关闭')
+  }
+
+  assert.deepEqual(consent.confirmations(123), { review: true, highValue: true })
+  await reviewHundred(true)
+  await change(true, false); await reviewHundred(false)
+  await change(false, true); await reviewHundred(true)
+  await gift(99); await direct([35638, 99, 1000, 0], 99)
+  await change(false, false)
+
+  // Only change the stand-in server after the choice and the price are visible.
+  const before = data.postCount
+  for (const [key, value] of [['giftUnitGold', 900], ['payeeUid', 987], ['walletGold', 99000]]) {
+    await gift(1)
+    await ui.wait(`document.querySelector('.revenue-content[aria-busy=false]') && document.querySelector('${pay}:enabled')?.textContent.includes('¥1')`)
+    data[key] = value
+    try {
+      await ui.click(pay)
+      if (key === 'giftUnitGold') await ui.wait('document.querySelector(".revenue-summary .revenue-amount")?.textContent.includes("¥0.9")')
+      // The balance read at payment differs from the one shown: the review page comes up and says why.
+      else if (key === 'walletGold') await ui.wait('document.querySelector(".revenue-summary") && document.querySelector(".revenue-content .error")?.textContent.includes("余额已变化")')
+      else await ui.wait('document.querySelector(".revenue-content .error")?.textContent.includes("收件主播") && !document.querySelector(".revenue-summary")')
+      assert.equal(data.postCount, before, 'a changed price or payee cannot be paid directly')
+    } finally { delete data[key] }
+    await close('取消')
+  }
+  await gift(100); await direct([35638, 100, 1000, 0], 100)
+  await ui.click('.action-gift'); await ui.button('.revenue-tabs', '包裹'); await ui.click('.gift-grid[aria-label=包裹] .gift-card')
+  await direct([88, 1, 1000, 55])
+
+  // Opting out cannot enable a non-multiple of ten or skip the reservation amount.
+  await ui.click('.action-sc'); await ui.fill('.revenue-modal textarea', '金额测试', 'HTMLTextAreaElement')
+  // Do not turn pasted decimals, negative numbers or long amounts into a different payable amount.
+  const input = '[aria-label="自定义 SC 金额（电池）"]'
+  for (const invalid of ['30.0', '-300', '3e00', '10000000']) {
+    await ui.fill(input, invalid)
+    assert.equal(await ui.evaluate(`document.querySelector('${input}').value`), invalid)
+    await ui.wait('document.querySelector(".sc-custom-note.is-error") && document.querySelector(".sc-submit:disabled")')
+  }
+  assert.equal(await ui.evaluate(`document.querySelector('${input}').maxLength`), -1, 'pasting a long amount cannot truncate it to a payable prefix')
+  await ui.fill(input, '301')
+  await ui.wait('document.querySelector(".sc-custom-note.is-error")?.textContent.includes("整十") && document.querySelector(".sc-submit:disabled")')
+  await ui.click('.sc-tier[data-tier-id="30"]'); await ui.click('.sc-reserve')
+  await ui.wait('document.querySelector(".sc-reserve-setup input[aria-label=输入金额以确认预约]") && document.querySelector(".sc-reserve-setup [data-payment=true]:disabled")')
+  await ui.button('.sc-reserve-setup', '返回修改')
+  await direct(undefined, 30)
+  await ui.click('.action-sc'); await ui.fill('.revenue-modal textarea', '整十电池', 'HTMLTextAreaElement')
+  await ui.fill('[aria-label="自定义 SC 金额（电池）"]', '310')
+  data.expectGold = 31000
+  try { await direct(undefined, 31) } finally { delete data.expectGold }
+  assert.equal(JSON.parse(data.lastPost.biz_extra).biz_id, 30, 'the custom amount uses its matching tier')
 }

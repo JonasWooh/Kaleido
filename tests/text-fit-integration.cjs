@@ -2,6 +2,25 @@ const { writeFileSync, mkdirSync } = require('node:fs')
 const path = require('node:path')
 const { problems } = require('./support/fit.cjs')
 
+// Check the actual edges. A marker stepped by just the button height used to miss one gap per tab.
+const checkSettingsMarker = async (ui, label) => {
+  const problem = await ui.evaluate(`(() => {
+    const tab = document.querySelector('[data-settings-tab][aria-selected=true]')
+    const marker = document.querySelector('.settings-nav-marker')
+    if (matchMedia('(max-width: 640px)').matches) {
+      if (marker.getClientRects().length) return 'sidebar marker visible in wrapped navigation'
+      if (getComputedStyle(tab).backgroundColor === 'rgba(0, 0, 0, 0)') return 'selected tab has no background'
+      return
+    }
+    const expected = tab.getBoundingClientRect(), actual = marker.getBoundingClientRect()
+    for (const edge of ['top', 'bottom', 'left', 'right']) {
+      if (Math.abs(expected[edge] - actual[edge]) > 0.5)
+        return tab.dataset.settingsTab + ' ' + edge + ' at ' + expected[edge] + ', marker at ' + actual[edge]
+    }
+  })()`)
+  if (problem) throw Error(`${label}: ${problem}`)
+}
+
 // The tools menu and every tab of the records tool (the user's screenshots), then the other menus, popovers and panels:
 // the top bar and its menus, the ledger, every settings category, and a room's message menu, sticker picker, locked
 // payment buttons and their risk confirmation, gift and SC panels and the following list. At 125 % (this machine's display; emulated with the page zoom, since this offscreen
@@ -81,7 +100,19 @@ module.exports = async ({ ui, win, data, join, send }) => {
       // The top bar, and the 布局 menu that hangs from it, down to the narrowest window the app allows (720) at this zoom.
       // Narrower than that the bar itself has more buttons than room; menus that place themselves are still checked.
       const barFits = width >= 720
-      if (barFits) await check('.topbar', `${at} top bar`)
+      if (barFits) {
+        await check('.topbar', `${at} top bar`)
+        // Logging out with a picture playing asks in place of the account name; a stored login not confirmed yet shows
+        // 重试 and the QR icon there instead (audit 2026-12-17, P01).
+        data.playback = { mode: 'multi-single', limit: 3, revision: 1, rooms: [{ roomId: 456, title: '', playing: true, listening: false }] }
+        await ui.click('[aria-label="退出登录"]'); await ui.wait('document.querySelector(".account-confirm")')
+        await check('.topbar', `${at} top bar (logout confirm)`)
+        await ui.button('.account-chip .confirm-actions', '取消'); await ui.wait('!document.querySelector(".account-confirm")')
+        data.playback = undefined
+        send('auth:changed', { loggedIn: false, unconfirmed: true }); await ui.wait('document.querySelector(".account [aria-label=扫码登录]")')
+        await check('.topbar', `${at} top bar (login unconfirmed)`)
+        send('auth:changed', { loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }); await ui.wait('document.querySelector(".account-chip")')
+      }
       await ui.click('.account .playback-menu-trigger'); await ui.wait('document.querySelector(".playback-panel:popover-open")')
       await check('.playback-panel:popover-open', `${at} playback menu`)
       await ui.evaluate('document.querySelector(".playback-panel:popover-open").hidePopover();void 0')
@@ -100,6 +131,23 @@ module.exports = async ({ ui, win, data, join, send }) => {
         for (const tab of await ui.evaluate('[...document.querySelectorAll("[data-settings-tab]")].map(b=>b.dataset.settingsTab)')) {
           await ui.click(`[data-settings-tab=${tab}]`); await ui.wait(`document.querySelector("[data-settings-tab=${tab}]").getAttribute("aria-selected")==="true"`)
           await check('dialog[open] .settings-modal', `${at} settings ${tab}`)
+          if (tab === 'storage') {
+            await ui.click('[aria-label="清理房间 1 的历史"]')
+            await check('.archive-room-list', `${at} delete records`)
+            await ui.button('.archive-confirm', '取消')
+          }
+          await checkSettingsMarker(ui, at)
+        }
+        // Keep the last tab selected as the open dialog switches to wrapped rows and back.
+        if (width === 1050) {
+          const pageWidth = (await ui.evaluate('innerWidth')) * zoom
+          for (const scale of [1, 1.5, 1.75, zoom]) {
+            win.webContents.setZoomFactor(scale)
+            await ui.wait(`Math.abs(innerWidth-${pageWidth / scale})<3`).catch(async error => { throw Error(`${error.message}: ${await ui.evaluate('innerWidth')}`) })
+            await ui.frames()
+            await ui.settled('.settings-nav')
+            await checkSettingsMarker(ui, `settings at ${scale * 100}%`)
+          }
         }
         await ui.evaluate('[...document.querySelectorAll(".settings-modal .modal-actions button")].find(b=>["取消","关闭"].includes(b.textContent.trim())).click()')
         await ui.wait('!document.querySelector(".settings-modal")')
@@ -139,11 +187,24 @@ module.exports = async ({ ui, win, data, join, send }) => {
         await check('.floating-panel', `${at} ${name}`)
         await ui.click('.floating-panel .floating-close'); await ui.wait('!document.querySelector(".floating-panel")')
       }
+      await ui.evaluate(`localStorage.setItem('favoriteRooms.v1', JSON.stringify([{roomId:456,name:'名字特别长的收藏直播间AVeryLongRoomNameWithoutSpaces'}]));void 0`)
       await ui.click('.follow-trigger'); await ui.wait('document.querySelector(".community-backdrop:not([hidden]) .community-panel")')
       await check('.community-backdrop:not([hidden]) .community-panel', `${at} following list`)
+      await ui.click('.favorite-tools [title="移除收藏"]')
+      await check('.community-backdrop:not([hidden]) .community-panel', `${at} remove favourite`)
       await ui.click('.community-backdrop:not([hidden]) .community-heading .icon-btn'); await ui.wait('!document.querySelector(".community-backdrop:not([hidden])")')
     }
+    // The longest logout question, with the 独轮车 and reservation chips it names, in a wide window too.
+    win.setContentSize(1300, 820); view.setBounds({ x: 0, y: 0, width: 1300, height: 820 }); win.webContents.setZoomFactor(zoom)
+    await ui.wait(`Math.abs(innerWidth-${1300 / zoom})<16`); await ui.frames()
+    data.autoSendList = [{ phase: 'running' }]; data.reservationList = [{ phase: 'waiting' }]
+    data.playback = { mode: 'multi-single', limit: 3, revision: 1, rooms: [{ roomId: 456, title: '', playing: true, listening: false }] }
+    try {
+      await ui.click('[aria-label="退出登录"]'); await ui.wait('/预约、停止 1 路画面$/.test(document.querySelector(".account-confirm")?.title ?? "")')
+      await check('.topbar', `1300px window (${await ui.evaluate('innerWidth')} css px) @125% top bar (longest logout question)`)
+      await ui.button('.account-chip .confirm-actions', '取消'); await ui.wait('!document.querySelector(".account-confirm")')
+    } finally { data.autoSendList = undefined; data.reservationList = undefined; data.playback = undefined }
   } finally { win.webContents.setZoomFactor(1); win.setBounds(bounds); view.setBounds(viewBounds) }
   if (found.length) throw Error(`Menus and panels do not fit (${found.length}):\n  ${found.join('\n  ')}`)
-  console.log('PASS: the tools menu, every records tab, the top bar and its menus, the ledger, settings and a room\'s menus and panels fit at 125 % in 1050, 720 and 480 px windows; no switch covers its label.')
+  console.log('PASS: the tools menu, every records tab, the top bar (with the logout question and an unconfirmed login) and its menus, the ledger, settings and a room\'s menus and panels fit at 125 % in 1050, 720 and 480 px windows; no switch covers its label.')
 }

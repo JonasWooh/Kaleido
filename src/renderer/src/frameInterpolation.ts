@@ -351,7 +351,15 @@ export function interpolateVideo(video: HTMLVideoElement, canvas: HTMLCanvasElem
     if (stopped) { gpu.destroy(); return }
     device = gpu; context = canvas.getContext('webgpu')
     if (!context) throw Error('无法创建画布')
-    gpu.addEventListener('uncapturederror', event => { event.preventDefault(); fail(event.error?.message ?? '显卡运行出错') })
+    // A validation or memory error belongs to the plan in use. With 超分 on top that is first its next cheaper plan, built
+    // anew with the original picture standing in, as 超分 by itself does (videoEnhancement.ts); without, or at its last, 补帧 ends.
+    gpu.addEventListener('uncapturederror', event => {
+      event.preventDefault()
+      if (stopped || device !== gpu) return
+      // What was being made ready beside it goes first: memory may be what ran out.
+      if (stepDown()) { ready?.textures.forEach(t => t.destroy()); ready = undefined; liveKey = ''; return }
+      fail(event.error?.message ?? '显卡运行出错')
+    })
     void gpu.lost.then(() => { if (!stopped) fail('显卡设备丢失') })
     animation = requestAnimationFrame(tick)
     next()

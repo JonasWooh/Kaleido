@@ -25,12 +25,16 @@ export const LOGIN_SAFETY = 'B 站官方扫码登录，无需输入密码，凭�
  * happens to the credentials is stated in full.
  */
 export const TOUR_STEPS: readonly TourStep[] = [
-  { target: '.join-form', title: '打开直播间', body: '输入房间号或粘贴链接即可打开，支持多开，按 Ctrl+L 快速定位。' },
-  { target: '.follow-trigger', title: '直播列表', body: '查看收藏和 B 站关注；旁边可看收藏主播动态。' },
+  { target: '.join-form', title: '打开直播间', body: '输入房间号或粘贴直播间链接，按 Enter 打开。' },
+  { target: '.follow-trigger', title: '直播列表', body: '在「发现」搜主播，或从收藏和 B 站关注里选择。' },
   { target: '.account > button.primary', title: '扫码登录', body: `登录后可发弹幕、送礼物并查看完整昵称。${LOGIN_SAFETY}`, loggedOutOnly: true },
-  { target: '.layout-chip', title: '布局方案', body: '将打开的直播间保存为方案，方便一键切换。' },
-  { target: '.tools-trigger', title: '工具', body: '消费账本、搜索与统计、粉丝牌、本地记录总开关。' },
-  { target: '[aria-label="打开设置"]', title: '设置', body: '外观、屏蔽、提醒等设置都在这里，可在「使用说明」里重看引导。' },
+  { target: '[aria-label="打开设置"]', title: '设置', body: '在「使用说明」里查直播间操作，或重看引导。' },
+]
+
+export const BASIC_GUIDE: readonly GuideItem[] = [
+  ...TOUR_STEPS,
+  { title: '布局方案', body: '将打开的直播间保存为方案，方便一键切换。' },
+  { title: '工具', body: '消费账本、搜索与统计、粉丝牌、本地记录总开关。' },
 ]
 
 /** Reference only: appearing in the middle of watching a room would get in the way. At most five points a subject. */
@@ -75,7 +79,7 @@ export const ROOM_GUIDE: readonly GuideTopic[] = [
     '点标题栏的数据库图标，保存到本机',
     '「工具」里的「搜索与统计」：搜记录、看单场统计',
     '「高能时刻」列出弹幕最密的几段，点开回看',
-    '设置 → 记录与缓存 里设保留时间',
+    '在「设置 → 记录与缓存」里设保留时间',
   ] },
   { title: '录像', points: [
     '点标题栏的摄像机按钮开始或停止',
@@ -84,11 +88,17 @@ export const ROOM_GUIDE: readonly GuideTopic[] = [
     '文件按「主播_房间号」分文件夹',
     '退出应用时录像停止',
   ] },
+  { title: '回看', points: [
+    '录像满 10 秒后，向左拖画面进度条',
+    '点「回到最新」回到直播',
+    '回看时弹幕列表仍是实时的',
+    '监控室和置顶弹幕窗里没有进度条',
+  ] },
   { title: '礼物和 SC', points: [
     '在直播间底部，登录后可用',
     '每个账号首次使用前，要先同意风险说明',
-    '每笔付款前都要确认',
-    '在 设置 → 弹幕与礼物 里关闭',
+    '付款前默认核对订单，大额付款默认要输入金额',
+    '在「设置 → 弹幕与礼物」里调整付款功能',
     'SC「其他金额」填整十的电池数',
   ] },
   { title: '收藏动态', points: [
@@ -104,6 +114,8 @@ export const ROOM_GUIDE: readonly GuideTopic[] = [
  * what their length limits are checked on; a Mac shows its own names in their place (shared/keys.ts).
  */
 export const guideSteps = (platform: string): TourStep[] => TOUR_STEPS.map(step => ({ ...step, body: platformKeys(step.body, platform) }))
+/** Settings → 使用说明「基础功能」: the tour's steps and what follows them. */
+export const basicGuide = (platform: string): GuideItem[] => BASIC_GUIDE.map(item => ({ ...item, body: platformKeys(item.body, platform) }))
 export const roomGuide = (platform: string): GuideTopic[] => ROOM_GUIDE.map(topic => ({ title: topic.title, points: topic.points.map(point => platformKeys(point, platform)) }))
 
 export const tourSteps = (loggedIn: boolean, platform: string): TourStep[] => guideSteps(platform).filter(step => !loggedIn || !step.loggedOutOnly)

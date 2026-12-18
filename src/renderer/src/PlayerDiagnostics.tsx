@@ -1,6 +1,6 @@
 import { streamCodecName, streamLabel, type PlayerUiState, type StreamCodecPreference, type StreamDiagnosticEvent, type StreamDiagnostics } from '@shared/player'
 import { Activity, ChevronDown, Copy, LoaderCircle, RotateCw } from '@icons'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { onPageVisibility, pageHidden } from './playerMode'
 import { playerRoom } from './playerRegistry'
 import { errorMessage, toast } from './toasts'
@@ -9,12 +9,23 @@ const phaseNames: Record<PlayerUiState['phase'], string> = {
   loading: '连接中', playing: '播放中', paused: '已暂停', offline: '未开播', error: '播放错误', yielded: '已让出画面', popped: '小窗播放',
 }
 const eventNames: Record<StreamDiagnosticEvent['kind'], string> = {
-  selecting: '开始选流', unavailable: '选流失败', connected: '线路已就绪', failed: '线路失败', 'first-frame': '首帧到达', 'media-error': '媒体播放失败', 'no-picture': '当前流无画面，已自动切换格式',
+  selecting: '开始选流', 'empty-live': '直播流列表为空', unavailable: '选流失败', connected: '线路已就绪', failed: '线路失败', 'first-frame': '首帧到达', 'media-error': '媒体播放失败', 'no-picture': '当前流无画面，已自动切换格式',
+  'from-recording': '从录像连接起播', 'own-connection': '已换到自己的连接', 'stay-on-recording': '继续用录像连接',
 }
 interface Counts { total: number; dropped: number }
 
 export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number; state?: PlayerUiState; menuOpen: boolean }) {
-  const [expanded, setExpanded] = useState(false)
+  // The popout is drawn by this page in a different document. Its menu can be visible while the main window is minimized.
+  const [expandedIn, setExpandedIn] = useState<Document>()
+  const doc = menuOpen ? expandedIn : undefined
+  return <details className="player-diagnostics" onToggle={event => setExpandedIn(event.currentTarget.open ? event.currentTarget.ownerDocument : undefined)}>
+    <summary><Activity size={16} aria-hidden/><span>播放诊断</span><ChevronDown size={14} aria-hidden/></summary>
+    <DiagnosticContent roomId={roomId} doc={doc} state={doc ? state : undefined}/>
+  </details>
+}
+
+// Keep pending actions and notices across menu closes, without rendering on buffer updates while the panel is hidden.
+const DiagnosticContent = memo(function DiagnosticContent({ roomId, state, doc }: { roomId: number; state?: PlayerUiState; doc?: Document }) {
   const [diagnostic, setDiagnostic] = useState<StreamDiagnostics>()
   const [frames, setFrames] = useState<Counts>()
   const [error, setError] = useState('')
@@ -22,7 +33,8 @@ export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number;
   const [pending, setPending] = useState<{ source: string; type: 'line' | 'codec'; codec?: StreamCodecPreference }>()
 
   useEffect(() => {
-    if (!expanded || !menuOpen) return
+    if (!doc) return
+    const hidden = doc === document ? pageHidden : () => doc.hidden
     let alive = true
     let sampling = false
     let timer: ReturnType<typeof setInterval> | undefined
@@ -32,7 +44,7 @@ export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number;
     let previousDiagnostic: StreamDiagnostics | undefined
     let generation = 0
     const sample = async (): Promise<void> => {
-      if (sampling || pageHidden()) return
+      if (sampling || hidden()) return
       sampling = true
       const current = generation
       try {
@@ -55,7 +67,7 @@ export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number;
       finally { sampling = false }
     }
     const visibility = (): void => {
-      if (pageHidden()) {
+      if (hidden()) {
         clearInterval(timer)
         timer = undefined
         generation++
@@ -65,13 +77,14 @@ export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number;
         timer = setInterval(() => void sample(), 1000)
       }
     }
-    const off = onPageVisibility(visibility)
+    const off = doc === document ? onPageVisibility(visibility) : () => doc.removeEventListener('visibilitychange', visibility)
+    if (doc !== document) doc.addEventListener('visibilitychange', visibility)
     visibility()
     return () => { alive = false; clearInterval(timer); off() }
-  }, [expanded, menuOpen, roomId])
+  }, [doc, roomId])
 
   useEffect(() => {
-    if (!pending || !menuOpen) return
+    if (!pending || !doc) return
     if (state?.phase === 'error' || state?.phase === 'paused' || state?.phase === 'offline') {
       setNotice('切换未完成')
       setPending(undefined)
@@ -82,8 +95,11 @@ export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number;
       setNotice(diagnostic.lineChanged === true ? '已切换线路' : diagnostic.lineChanged === false ? '已重新连接，仍使用原线路' : '已重新连接')
     } else setNotice(diagnostic.codec === pending.codec ? '已切换编码策略' : '已回退到自动选择')
     setPending(undefined)
-  }, [pending, diagnostic, state?.phase, menuOpen])
+  }, [pending, diagnostic, state?.phase, doc])
 
+  const history = useMemo(() => diagnostic?.events.slice(-6).reverse().map(event =>
+    [new Date(event.at).toLocaleTimeString('zh-CN', { hour12: false }), eventNames[event.kind], event.kind] as const) ?? [], [diagnostic])
+  if (!doc) return null
   const isAvailable = state?.phase === 'playing' && !state.audioOnly && !state.round && !!diagnostic?.firstFrame && !pending
   const change = async (type: 'line' | 'codec', codec?: StreamCodecPreference): Promise<void> => {
     if (!diagnostic || !isAvailable) return
@@ -107,8 +123,6 @@ export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number;
     [state?.stream?.format === 'hls' ? '播放列表线路' : '线路', diagnostic?.host ?? '—'],
   ]
   if (state?.stream?.format === 'hls' && diagnostic?.segmentHost) values.push(['最近分段线路', diagnostic.segmentHost])
-  const history = diagnostic?.events.slice(-6).reverse().map(event =>
-    [new Date(event.at).toLocaleTimeString('zh-CN', { hour12: false }), eventNames[event.kind], event.kind] as const) ?? []
   const copy = async (): Promise<void> => {
     try {
       const info = await window.api.appWindow.info()
@@ -120,9 +134,7 @@ export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number;
   const [, phaseName] = values[0], [, format] = values[2]
   const hasCodecs = !!diagnostic && (diagnostic.codecs.length > 1 || diagnostic.codec !== 'auto')
 
-  return <details className="player-diagnostics" onToggle={event => setExpanded(event.currentTarget.open)}>
-    <summary><Activity size={16} aria-hidden/><span>播放诊断</span><ChevronDown size={14} aria-hidden/></summary>
-    {expanded && menuOpen && <div className="player-diagnostics-content">
+  return <div className="player-diagnostics-content">
       <div className="player-diagnostics-status" data-phase={state?.phase}><i aria-hidden/><strong>{phaseName}</strong>{format !== '—' && <span>{format}</span>}</div>
       <dl>{values.filter(([k]) => k !== '状态' && k !== '格式').map(([k, v, note]) =>
         <div key={k}><dt>{k}{note && <small>{note}</small>}</dt><dd>{v}</dd></div>)}</dl>
@@ -138,6 +150,5 @@ export function PlayerDiagnostics({ roomId, state, menuOpen }: { roomId: number;
       {(pending || error || notice) && <p role={error ? 'alert' : 'status'} data-tone={error ? 'error' : undefined}>
         {pending && !error && <LoaderCircle size={12} className="spin" aria-hidden/>}{error || (pending ? '正在切换…' : notice)}</p>}
       <button type="button" className="player-diagnostics-copy" onClick={() => void copy()}><Copy size={14} aria-hidden/>复制播放诊断</button>
-    </div>}
-  </details>
-}
+    </div>
+})

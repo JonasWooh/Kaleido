@@ -46,7 +46,8 @@ test('a failed write retains all uncommitted messages in order and can be retrie
   await buffer.close()
 })
 
-test('a recording switch flushes the affected room and other rooms keep recording during disk waits', async () => {
+/** A room's switch: the setting changes when `finish` is called, as settings.update does once its file is written. */
+async function switchRoom(from: boolean, to: boolean) {
   const { calls, store } = fakeStore()
   let release!: () => void, started!: () => void
   const disk = new Promise<void>(resolve => { release = resolve })
@@ -54,21 +55,84 @@ test('a recording switch flushes the affected room and other rooms keep recordin
   const originalAppend = store.append
   store.append = async batches => { await disk; await originalAppend(batches) }
   const buffer = new BufferedArchive(store)
-  buffer.enqueue([batch(1, 1), batch(11, 1, 2)])
+  let saving = from
+  const choice = () => { const now = saving; return (roomId: number) => roomId !== 1 || now }
+  buffer.enqueue([batch(1, 1), batch(11, 1, 2)], choice)
   let finish!: () => void
-  const update = buffer.withRecordingPaused(1, async () => { started(); await new Promise<void>(resolve => { finish = resolve }) })
-  buffer.enqueue([batch(2, 1), batch(12, 1, 2)])
+  const update = buffer.withRecordingPaused(1, async () => { started(); await new Promise<void>(resolve => { finish = resolve }); saving = to })
+  buffer.enqueue([batch(2, 1), batch(12, 1, 2)], choice)
   release()
   await enteredUpdate
-  buffer.enqueue([batch(3, 1), batch(13, 1, 2)])
+  buffer.enqueue([batch(3, 1), batch(13, 1, 2)], choice)
   finish()
   await update
-  buffer.enqueue([batch(4, 1), batch(14, 1, 2)])
+  buffer.enqueue([batch(4, 1), batch(14, 1, 2)], choice)
   await buffer.close()
   const written = calls.flat()
-  for (const [room, expected] of [[1, ['e1', 'e4']], [2, ['e11', 'e12', 'e13', 'e14']]] as const) {
-    expect(written.filter(b => b.roomId === room).flatMap(b => b.events.map(e => e.id))).toEqual([...expected])
-  }
+  return (room: number) => written.filter(b => b.roomId === room).flatMap(b => b.events.map(e => e.id))
+}
+
+test('a recording switch flushes the affected room and other rooms keep recording during disk waits', async () => {
+  const off = await switchRoom(true, false)
+  expect(off(1)).toEqual(['e1'])
+  expect(off(2)).toEqual(['e11', 'e12', 'e13', 'e14'])
+})
+
+test('what a room receives while its recording is switched on is saved, not lost', async () => {
+  const on = await switchRoom(false, true)
+  expect(on(1)).toEqual(['e2', 'e3', 'e4'])
+  expect(on(2)).toEqual(['e11', 'e12', 'e13', 'e14'])
+})
+
+test('the all-rooms switch decides every room received meanwhile by the new choice; a failed switch keeps the old one', async () => {
+  const { calls, store } = fakeStore()
+  const buffer = new BufferedArchive(store)
+  let saving = false
+  const choice = () => { const now = saving; return () => now }
+  let finish!: () => void
+  const update = buffer.withRecordingPaused(undefined, async () => { await new Promise<void>(resolve => { finish = resolve }); saving = true })
+  buffer.enqueue([batch(1, 1), batch(11, 1, 2)], choice)
+  await new Promise(resolve => setTimeout(resolve, 0))
+  finish(); await update
+  const failed = buffer.withRecordingPaused(undefined, async () => { throw new Error('磁盘已满') })
+  buffer.enqueue([batch(2, 1)], choice)
+  await expect(failed).rejects.toThrow('磁盘已满')
+  await buffer.close()
+  expect(calls.flat().flatMap(b => b.events.map(e => e.id))).toEqual(['e1', 'e11', 'e2'])
+})
+
+test('clearing a room while its switch is under way discards what it received before the clear; closing hands on the rest', async () => {
+  const { calls, store } = fakeStore()
+  const buffer = new BufferedArchive(store)
+  let finish!: () => void
+  void buffer.withRecordingPaused(1, () => new Promise<void>(resolve => { finish = resolve }))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  buffer.enqueue([batch(1, 1), batch(11, 1, 2)])
+  await buffer.clear(1)
+  buffer.enqueue([batch(2, 1)])
+  // The switch never finished (closing while its settings are written): what the room received is still saved.
+  await buffer.close()
+  expect(calls.flat().flatMap(b => b.events.map(e => e.id))).toEqual(['e11', 'e2'])
+  finish()
+})
+
+test('opening a room does not wait for other rooms\' waiting messages, and gives up on a busy store after a while', async () => {
+  const { store } = fakeStore()
+  let appends = 0
+  store.append = () => { appends++; return new Promise<void>(() => {}) }
+  store.boundary = async roomId => roomId * 100
+  const buffer = new BufferedArchive(store)
+  buffer.enqueue([batch(1, 5, 2)])
+  expect(await buffer.boundary(1)).toBe(100)
+  expect(appends).toBe(0)
+  // A room with messages of its own still waiting has them saved first: here the store never answers.
+  expect(await buffer.boundaryWithin(2, 20)).toBeUndefined()
+  expect(appends).toBe(1)
+  // Nothing waiting, but the store is busy (compacting): undefined after the wait.
+  store.boundary = () => new Promise<number>(() => {})
+  expect(await buffer.boundaryWithin(3, 20)).toBeUndefined()
+  store.boundary = async () => { throw new Error('无法读取') }
+  await expect(buffer.boundaryWithin(3, 1000)).rejects.toThrow('无法读取')
 })
 
 test('shutdown waits for in-flight writes and saves new arrivals; room clear removes queued messages too', async () => {
@@ -130,6 +194,64 @@ test('a write failure that never recovers keeps memory bounded by dropping the o
   expect(written.at(-1)).toBe(`e${MAX_PENDING + 14}`)
 })
 
+test('while writes keep failing, reads, the saved-room list and recording switches still work on what is on disk', async () => {
+  const { store } = fakeStore()
+  let appends = 0
+  store.append = async () => { appends++; throw Object.assign(new Error('database or disk is full'), { errcode: 13 }) }
+  store.rooms = async () => [{ roomId: 2, name: '已保存', count: 3, contentBytes: 30, lastTs: 1 }]
+  store.page = async () => ({ events: [event(1)], before: 1, hasMore: false })
+  store.boundary = async roomId => roomId * 100
+  const errors: unknown[] = []
+  const buffer = new BufferedArchive(store, error => errors.push(error))
+  buffer.enqueue([batch(0, 5, 1)])
+  expect(await buffer.rooms()).toHaveLength(1)
+  expect(appends).toBe(1)
+  expect(errors).toHaveLength(1)
+  // Within the 5 s after a failure nothing is tried again for a read.
+  expect((await buffer.page(1, { before: 10 })).events).toHaveLength(1)
+  let updated = 0
+  expect(await buffer.withRecordingPaused(undefined, async () => ++updated)).toBe(1)
+  expect(await buffer.withRecordingPaused(1, async () => ++updated)).toBe(2)
+  expect(appends).toBe(1)
+  // A room whose messages are still queued has no known end yet; another room has.
+  await expect(buffer.boundary(1)).rejects.toThrow()
+  expect(await buffer.boundary(2)).toBe(200)
+  expect(errors).toHaveLength(1)
+  // Once the disk takes them again, they are saved in order and the room's end is known.
+  const written: string[] = []
+  store.append = async batches => { written.push(...batches.flatMap(b => b.events.map(e => e.id))) }
+  await buffer.sync()
+  expect(written).toEqual(['e0', 'e1', 'e2', 'e3', 'e4'])
+  expect(await buffer.boundary(1)).toBe(100)
+})
+
+test('dropped messages are counted over the whole failure, carry its reason, and the count starts again once saving works', async () => {
+  const { store } = fakeStore()
+  const full = Object.assign(new Error('database or disk is full'), { errcode: 13 })
+  store.append = async () => { throw full }
+  const errors: ArchiveOverflowError[] = []
+  let recovered = 0
+  const buffer = new BufferedArchive(store, error => { if (error instanceof ArchiveOverflowError) errors.push(error) }, undefined, () => { recovered++ })
+  buffer.enqueue([batch(0, MAX_PENDING)])
+  await expect(buffer.flush()).rejects.toThrow('full')
+  for (let i = 0; i < 10; i++) buffer.enqueue([batch(MAX_PENDING + i * 2, 2)])
+  expect(errors.map(error => error.dropped)).toEqual([2, 4, 6, 8, 10, 12, 14, 16, 18, 20])
+  expect(errors.every(error => error.cause === full)).toBe(true)
+  expect(recovered).toBe(0)
+  store.append = async () => {}
+  await buffer.sync()
+  // Told once, when saving works again; ordinary saves after that say nothing.
+  expect(recovered).toBe(1)
+  buffer.enqueue([batch(0, 1)])
+  await buffer.sync()
+  expect(recovered).toBe(1)
+  store.append = async () => { throw full }
+  buffer.enqueue([batch(0, MAX_PENDING)])
+  await expect(buffer.flush()).rejects.toThrow('full')
+  buffer.enqueue([batch(MAX_PENDING, 3)])
+  expect(errors.at(-1)!.dropped).toBe(3)
+})
+
 test('history window stays bounded over repeated paging without mutating the retained live snapshot', () => {
   const live = batch(10000, 1000).events
   let view = { events: live, historicalCount: 0 }
@@ -167,4 +289,21 @@ test('a failed flush recovers a backlog of individual batches in order', async (
   }
   await buffer.sync()
   expect(written).toBe(MAX_PENDING)
+})
+
+test('failed clear retains earlier failed writes and new arrivals in both rooms', async () => {
+  const { store, calls } = fakeStore()
+  const append = store.append
+  store.append = async () => { throw Error('write failed') }
+  store.clear = async () => { throw Error('clear failed') }
+  const buffer = new BufferedArchive(store)
+  buffer.enqueue([batch(1, 2), batch(3, 1, 2)])
+  const write = buffer.flush(), clearing = buffer.clear(1)
+  buffer.enqueue([batch(4, 1), batch(5, 1, 2)])
+  const results = await Promise.allSettled([write, clearing])
+  expect(results.map(r => r.status === 'rejected' && r.reason.message)).toEqual(['write failed', 'clear failed'])
+  store.append = append
+  await buffer.sync()
+  expect(calls.flat(2).flatMap(b => b.events.map(e => e.id))).toEqual(['e1', 'e2', 'e3', 'e4', 'e5'])
+  await buffer.close()
 })

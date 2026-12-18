@@ -1,6 +1,6 @@
-import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readFile, rm } from 'node:fs/promises'
 import { safeStorage } from 'electron'
+import { atomicWrite } from '../atomic-file'
 import type { SessionStorageStatus } from '../../shared/types'
 
 type Encryption = Pick<typeof safeStorage, 'decryptStringAsync' | 'encryptStringAsync' | 'isAsyncEncryptionAvailable'>
@@ -34,6 +34,8 @@ export class CookieJar {
   }
 
   async load(): Promise<void> {
+    // An encrypted login left by versions before 2026-12-17, which saved through a fixed temporary name.
+    if (this.file) void rm(`${this.file}.tmp`, { force: true }).catch(() => {})
     let raw: Buffer
     try {
       raw = await readFile(this.file)
@@ -79,7 +81,28 @@ export class CookieJar {
     }
   }
 
-  save(): Promise<void> {
+  pendingLogin(): CookieJar {
+    const pending = new CookieJar('', this.encryption)
+    for (const key of ['buvid3', 'buvid4', 'b_nut', 'buvid_fp']) {
+      const value = this.get(key)
+      if (value) pending.set(key, value)
+    }
+    return pending
+  }
+
+  acceptLogin(pending: CookieJar): void {
+    const previous = this.get('SESSDATA')
+    this.loginRevision++
+    this.cookies = new Map(pending.cookies)
+    this.refreshToken = pending.refreshToken
+    // A failed replacement must not silently restore the previous account on restart.
+    void this.save(!!previous && previous !== this.get('SESSDATA'))
+  }
+
+  flush(): Promise<void> { return this.writeQueue }
+
+  save(discardOldLoginOnFailure = false): Promise<void> {
+    if (!this.file) return Promise.resolve()
     // Guest device cookies must not overwrite a login which the user declined to unlock.
     if (this.preserveUnreadableSession && !this.get('SESSDATA')) return this.writeQueue
     this.preserveUnreadableSession = false
@@ -87,12 +110,11 @@ export class CookieJar {
       cookies: Object.fromEntries(this.cookies),
       refreshToken: this.refreshToken,
     } satisfies StoredSession)
-    this.writeQueue = this.writeQueue
+    const write = this.writeQueue
       .then(async () => {
-        await mkdir(dirname(this.file), { recursive: true })
         if (await this.encryption.isAsyncEncryptionAvailable()) {
-          await writeFile(`${this.file}.tmp`, await this.encryption.encryptStringAsync(json), { mode: 0o600 })
-          await rename(`${this.file}.tmp`, this.file)
+          // On disk before the rename, which is tried again while antivirus or the indexer holds the file (atomic-file.ts).
+          await atomicWrite(this.file, await this.encryption.encryptStringAsync(json), { mode: 0o600 })
           this.report({ mode: 'encrypted' })
         } else {
           // Never fall back to plaintext, and never leave an older session to reappear after logout/restart.
@@ -100,8 +122,22 @@ export class CookieJar {
           this.report({ mode: 'memory', message: '系统加密不可用，本次登录仅在运行期间保留' })
         }
       })
-      .catch((err) => { this.report({ mode: 'error', message: '本地登录信息保存失败，请检查磁盘或权限。' }); console.error('[cookies] failed to save session', err) })
-    return this.writeQueue
+      .catch(async err => {
+        if (discardOldLoginOnFailure) {
+          try {
+            await rm(this.file, { force: true })
+            this.report({ mode: 'memory', message: '登录信息未保存，旧登录已移除' })
+            return
+          } catch {
+            this.report({ mode: 'error', message: '旧登录未能移除，重启后可能恢复' })
+            throw new Error('旧登录未能移除，重启后可能恢复')
+          }
+        }
+        this.report({ mode: 'error', message: '本地登录信息保存失败，请检查磁盘或权限。' })
+        console.error('[cookies] failed to save session', err)
+      })
+    this.writeQueue = write.catch(() => {})
+    return write
   }
 
   get(name: string): string | undefined {
@@ -150,6 +186,6 @@ export class CookieJar {
     this.loginRevision++
     for (const name of ['SESSDATA', 'bili_jct', 'DedeUserID', 'DedeUserID__ckMd5', 'sid']) this.cookies.delete(name)
     this.refreshToken = undefined
-    return this.save()
+    return this.save(true)
   }
 }

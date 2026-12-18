@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const { ipcMain } = require('electron')
 const { setTimeout: delay } = require('node:timers/promises')
 const { LIVE_RENDER_LIMIT } = require('../support/limits.cjs')
+const { until } = require('../support/ui.cjs')
 
 exports.run = async ({ ui, win, send, data, join }) => {
   const slot = id => `.room-slot[data-room-id="${id}"]`
@@ -17,6 +18,9 @@ exports.run = async ({ ui, win, send, data, join }) => {
   const one = async (roomId, id) => { send('room:events', [{ roomId, events: [said(roomId, id)] }]); await ui.wait(`document.querySelector('[data-event-id="${id}"]')`); await ui.frames() }
   const escape = target => ui.evaluate(`(${target}).dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));void 0`)
   const key = (code, extra) => ui.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'${code}',bubbles:true,cancelable:true,...${JSON.stringify(extra)}}));void 0`)
+  // The app's own modifiers (src/shared/keys.ts): Ctrl and Alt on Windows, ⌘ and ⌥⌘ on a Mac.
+  const mac = process.platform === 'darwin'
+  const primary = mac ? { metaKey: true } : { ctrlKey: true }, roomKey = { altKey: true, metaKey: mac }
   const focusMode = () => ui.evaluate('!!document.querySelector(".app.is-focus")')
 
   const reducedMotion = await ui.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
@@ -50,10 +54,10 @@ exports.run = async ({ ui, win, send, data, join }) => {
   // leaves: through a press, while the text changes, and when a scroll brings another row under a resting pointer.
   const at = selector => ui.evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)
   const move = point => win.webContents.sendInputEvent({ type: 'mouseMove', ...point })
-  const nativeTitle = point => ui.evaluate(`document.elementFromPoint(${point.x},${point.y})?.closest('[title]')?.getAttribute('title') ?? null`)
+  const nativeTitle = point => ui.evaluate(`document.elementFromPoint(${point.x},${point.y})?.closest('[title]')?.getAttribute('title') || null`)
   const rest = { x: 4, y: 300 }, shownText = `document.querySelector('.app-tooltip:popover-open')?.textContent`
   // The short hint closest to the window's right edge stays on one line and is shifted inside the window.
-  await ui.evaluate(`(()=>{const edge=[...document.querySelectorAll('[title]')].filter(el=>el.title.length<=12&&!el.title.includes('\\n')&&el.getBoundingClientRect().width)
+  await ui.evaluate(`(()=>{const edge=[...document.querySelectorAll('[title]')].filter(el=>el.title&&el.title.length<=12&&!el.title.includes('\\n')&&el.getBoundingClientRect().width)
     .sort((a,b)=>b.getBoundingClientRect().right-a.getBoundingClientRect().right)[0];edge.id='edge-hint';window.edgeHint=edge.title})()`)
   move(rest); await ui.frames(); move(await at('#edge-hint')); await ui.wait(`${shownText}===window.edgeHint`)
   const bubble = await ui.evaluate(`(()=>{const r=document.querySelector('.app-tooltip').getBoundingClientRect();return {height:r.height,right:r.right,width:innerWidth}})()`)
@@ -87,6 +91,15 @@ exports.run = async ({ ui, win, send, data, join }) => {
   }
   await ui.wait(`${shownText}?.startsWith('查看')`, 'the row that came to rest under the pointer gets the styled bubble')
   move(rest); await ui.wait('!document.querySelector(".app-tooltip:popover-open") && !document.querySelector("[data-tip-title]")')
+  // A title the app takes away while it is held is not given back when the pointer leaves. Until 2026-12-17 it was:
+  // React's removal of a title we had already removed changed nothing, and 「回到顶部」 came back on 「我的收藏」.
+  await ui.evaluate(`(()=>{const b=document.createElement('button');b.id='tip-gone';b.type='button';b.title='回到顶部';b.textContent='我的收藏';b.style.cssText='position:fixed;left:240px;top:240px;z-index:99';document.body.append(b)})()`)
+  move(await at('#tip-gone')); await ui.wait(`${shownText}==='回到顶部'`)
+  await ui.evaluate(`document.querySelector('#tip-gone').removeAttribute('title');void 0`)
+  await ui.wait('!document.querySelector(".app-tooltip:popover-open")', 'a title taken away ends its bubble')
+  move(rest); await ui.wait('!document.querySelector("[data-tip-title]")')
+  assert.equal(await ui.evaluate(`document.querySelector('#tip-gone').hasAttribute('title')`), false, 'a title taken away while held stays away')
+  await ui.evaluate(`document.querySelector('#tip-gone').remove();void 0`)
 
   // Context menu: survives new messages in its own and other rooms; the user's wheel closes it.
   const menu = () => ui.evaluate('!!document.querySelector(".message-menu:popover-open")')
@@ -162,8 +175,36 @@ exports.run = async ({ ui, win, send, data, join }) => {
   assert.deepEqual(await ui.evaluate(`(()=>{const chip=document.querySelector('${slot(458)} .sc-chip'),a=chip.getAnimations({subtree:true}).find(a=>a.animationName==='sc-drain');
     return [a.effect.pseudoElement,a.effect.getKeyframes().map(k=>Object.keys(k).includes('transform')).every(Boolean)]})()`), ['::before', true])
 
+  // A detail stays open for clicks inside it. Another chip replaces it in one click; other rooms dismiss it.
+  send('room:events', [{ roomId: 458, events: [{ roomId: 458, id: 'sc-more', kind: 'superchat', ts: Date.now(), uid: 78, uname: '另一位', text: '另一条留言', price: 50 }] }])
+  const sc = id => `${slot(458)} .sc-chip[data-sc-id="${id}"]`
+  const detail = id => `document.querySelector('${slot(458)} .sc-detail:not([data-closing]) [data-event-id="${id}"]')`
+  await ui.click(sc('sc-drain'))
+  await ui.wait(detail('sc-drain'))
+  // A chip is a button that says whether its SC is open; Esc closes it from the keyboard, the focus staying on the chip.
+  assert.equal(await ui.evaluate(`(()=>{const chip=document.querySelector('${sc('sc-drain')}');return [chip.getAttribute('role'),chip.getAttribute('aria-expanded'),chip.parentElement.getAttribute('role')].join()})()`), ',true,')
+  await ui.evaluate(`document.querySelector('${sc('sc-drain')}').focus();window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));void 0`)
+  await ui.wait(`!document.querySelector('${slot(458)} .sc-detail')`)
+  assert.deepEqual(await ui.evaluate(`[document.activeElement===document.querySelector('${sc('sc-drain')}'),document.querySelector('${sc('sc-drain')}').getAttribute('aria-expanded')]`), [true, 'false'])
+  await ui.click(sc('sc-drain'))
+  await ui.wait(detail('sc-drain'))
+  await ui.click(`${slot(458)} .sc-detail .ev-sc`)
+  await ui.frames()
+  assert.equal(await ui.evaluate(`!!${detail('sc-drain')}`), true)
+  await ui.click(sc('sc-more'))
+  await ui.wait(detail('sc-more'))
+  await ui.click(sc('sc-more'))
+  await ui.wait(`!document.querySelector('${slot(458)} .sc-detail')`)
+  // Removed by the room's admins: it leaves the strip, and its card in the message list stays, marked.
+  const listCard = `${slot(458)} .event-list .ev-sc[data-event-id="sc-more"]`
+  assert.equal(await ui.evaluate(`!!document.querySelector('${listCard}') && !document.querySelector('${listCard}.is-deleted')`), true)
+  send('room:events', [{ roomId: 458, events: [{ roomId: 458, id: 'sc-more-gone', kind: 'superchat-delete', ts: Date.now(), ids: ['sc-more'] }] }])
+  await ui.wait(`document.querySelector('${listCard}.is-deleted')?.querySelector('.sc-status')?.textContent==='已删除' && !document.querySelector('${sc('sc-more')}:not(.is-leaving)')`)
+  await ui.click(sc('sc-drain'))
+  await ui.wait(detail('sc-drain'))
   // Focus mode: Alt+digit moves focus to that room and its input instead of expanding a hidden composer behind it.
   await ui.click(`${slot(457)} .composer-toggle`); await ui.wait(`document.querySelector('${slot(457)} .composer.is-collapsed')`)
+  await ui.wait(`!document.querySelector('${slot(458)} .sc-detail')`)
   // Rows keep their arrival class while mounted. Once they have animated in, coming back from a hidden column must not
   // start them again: leaving focus mode would otherwise fade in every row of every other room at once.
   for (let i = 0; i < 6; i++) await one(457, `entered-${i}`)
@@ -185,7 +226,7 @@ exports.run = async ({ ui, win, send, data, join }) => {
   send('room:status', { roomId: 457, state: 'connected', audience: 7043 }); await ui.wait(`${meta(457)}.includes('7,043')`, 'a hidden column still follows its own room status')
   // Hidden columns that kept receiving catch up in order and at the bottom when they come back.
   for (let i = 0; i < 600; i += 100) send('room:events', [{ roomId: 458, events: Array.from({ length: 100 }, (_, k) => said(458, `late-${i + k}`, 30, `聚焦期间到达的第 ${i + k} 条`)) }])
-  await key('Digit3', { altKey: true, metaKey: process.platform === 'darwin' })
+  await key('Digit3', roomKey)
   await ui.wait(`document.querySelector('.room-slot.is-focused')?.dataset.roomId==='458' && document.activeElement===document.querySelector('${slot(458)} .danmaku-input textarea')`)
   assert.equal(await ui.evaluate(`!!document.querySelector('${slot(457)} .composer.is-collapsed')`), true, 'a hidden room keeps its collapsed composer')
   await ui.wait(`${rows(458)}===${LIVE_RENDER_LIMIT} && document.querySelector('[data-event-id="late-599"]')`)
@@ -198,10 +239,88 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.wait(`document.querySelector('${slot(458)} .emoticon-toggle').getAttribute('aria-expanded')==='false'`)
   assert.equal(await focusMode(), true, 'Escape closes the picker before it leaves focus mode')
   assert.equal(await pickerOpen(), false)
-  await key('Comma', process.platform === 'darwin' ? { metaKey: true } : { ctrlKey: true }); await ui.wait('document.querySelector("dialog[open] .settings-modal")'); await ui.settled('dialog[open]')
+  // With focus on the page, reconnect the visible room, never the first hidden column.
+  const refreshed = []
+  ipcMain.handle('room:refresh', (_event, id) => { refreshed.push(id); return { ok: true } })
+  try {
+    await ui.evaluate('document.activeElement.blur();void 0')
+    await key('KeyR', roomKey)
+    await ui.frames()
+    assert.deepEqual(refreshed, [458])
+  } finally { ipcMain.removeHandler('room:refresh') }
+  await key('Comma', primary); await ui.wait('document.querySelector("dialog[open] .settings-modal")'); await ui.settled('dialog[open]')
+  await ui.click('[data-settings-tab="filters"]')
+  await ui.fill('#blocked-keywords', '还没保存', 'HTMLTextAreaElement')
+  await key('Comma', primary); await ui.frames()
+  assert.equal(await ui.evaluate("document.querySelector('#blocked-keywords')?.value"), '还没保存', 'Ctrl+, keeps the open settings draft')
+  // With something unsaved, Esc and the backdrop ask in place of 取消 / 保存 instead of dropping it; Esc again goes back
+  // to the field. Only 放弃修改 (or 取消) closes.
+  const leaveAsked = 'document.querySelector(".settings-leave-confirm")?.textContent==="有未保存的修改"'
+  await ui.evaluate("document.querySelector('#blocked-keywords').focus();void 0")
+  await ui.evaluate("window.cancels=[];window.closes=0;const d=document.querySelector('dialog[open]');d.addEventListener('cancel',e=>window.cancels.push(e.cancelable));d.addEventListener('close',()=>window.closes++);void 0")
+  const pressEscape = () => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' }) }
+  const settingsOpen = "!!document.querySelector('dialog[open] .settings-modal')"
+  // Esc inside the dialog is refused at keydown, before it becomes the browser's close request: the dialog never
+  // closes and reopens, not even on the third Esc (no click in between, when the browser's request cannot be refused).
+  for (const round of [1, 2]) {
+    pressEscape()
+    await ui.wait(`${leaveAsked} && document.activeElement?.textContent==="继续编辑" && ${settingsOpen}`)
+    if (round === 1) {
+      assert.equal(await ui.evaluate(`${settingsOpen} && document.querySelector('#blocked-keywords').value`), '还没保存', 'Esc keeps an unsaved draft')
+      assert.equal(await focusMode(), true, 'Escape inside a dialog must not leave focus mode behind it')
+    }
+    pressEscape()
+    await ui.wait(`!document.querySelector(".settings-leave-confirm") && document.activeElement?.id==="blocked-keywords" && ${settingsOpen}`)
+  }
+  assert.deepEqual(await ui.evaluate('[window.cancels, window.closes]'), [[], 0], 'Esc inside the dialog never closes and reopens it')
+  // With focus outside the dialog (on the page body) Esc reaches it as the browser's close request. Without a click
+  // since opening that cannot be refused: the dialog closes and comes back as it was, focus on 继续编辑 included.
+  // Right after a click it is refused outright.
+  await ui.evaluate('document.activeElement.blur();void 0')
+  pressEscape()
+  await ui.wait(`${leaveAsked} && document.activeElement?.textContent==='继续编辑' && ${settingsOpen}`)
+  pressEscape()
+  await ui.wait(`!document.querySelector('.settings-leave-confirm') && ${settingsOpen}`)
+  const box = await ui.evaluate("(()=>{const r=document.querySelector('#blocked-keywords').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()")
+  for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: box.x, y: box.y, button: 'left', clickCount: 1 })
+  await ui.wait("document.activeElement?.id==='blocked-keywords'")
+  await ui.evaluate('document.activeElement.blur();void 0')
+  pressEscape()
+  await ui.wait(`${leaveAsked} && document.activeElement?.textContent==='继续编辑' && ${settingsOpen}`)
+  assert.deepEqual(await ui.evaluate('window.cancels'), [false, true], 'both ways the browser\'s Esc reaches the dialog are covered')
+  assert.equal(await ui.evaluate(`document.querySelector('#blocked-keywords').value`), '还没保存')
+  pressEscape()
+  await ui.wait(`!document.querySelector('.settings-leave-confirm') && ${settingsOpen}`)
+  await ui.evaluate('document.activeElement.blur();document.querySelector("dialog[open]").click();void 0')
+  await ui.wait(leaveAsked)
+  assert.equal(await ui.evaluate('!!document.querySelector("dialog[open] .settings-modal")'), true, 'a click on the backdrop keeps an unsaved draft')
+  await ui.button('.settings-modal .confirm-actions', '放弃修改')
+  await ui.wait('!document.querySelector(".settings-modal")')
+  assert.equal(await focusMode(), true, 'leaving the dialog must not leave focus mode behind it')
+  // Nothing changed: Esc closes at once, as before.
+  await key('Comma', primary); await ui.wait('document.querySelector("dialog[open] .settings-modal")'); await ui.settled('dialog[open]')
+  assert.notEqual(await ui.evaluate("document.querySelector('#blocked-keywords')?.value"), '还没保存', 'a discarded draft does not come back')
   for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
   await ui.wait('!document.querySelector(".settings-modal")')
-  assert.equal(await focusMode(), true, 'Escape inside a dialog must not leave focus mode behind it')
+  assert.equal(await focusMode(), true)
+
+  // 窗口全屏 shows the window's own state, which the main process reports (windowFullscreen.ts). Switching the focused
+  // room keeps it: until 2026-12-17 the old room's stage left full screen as it unmounted, and the next one said
+  // 「窗口全屏」 either way. Leaving focus still ends a full screen entered here (checked where focus is left below).
+  const fullscreenAsks = []
+  let windowFullscreen = false
+  ipcMain.removeHandler('window:fullscreen')
+  ipcMain.handle('window:fullscreen', (_event, on) => {
+    fullscreenAsks.push(on ?? null)
+    if (typeof on === 'boolean' && on !== windowFullscreen) { windowFullscreen = on; send('window:fullscreen-changed', on) }
+    return { ok: true, data: windowFullscreen }
+  })
+  const stageFullscreen = (id, label) => `document.querySelector('.room-slot.is-focused')?.dataset.roomId==='${id}' && document.querySelector('${slot(id)} .focus-bar [aria-label="${label}"]')`
+  await ui.click(`${slot(458)} .focus-bar [aria-label="窗口全屏"]`)
+  await ui.wait(stageFullscreen(458, '退出窗口全屏'))
+  await key('Digit1', roomKey); await ui.wait(stageFullscreen(456, '退出窗口全屏'))
+  await key('Digit3', roomKey); await ui.wait(stageFullscreen(458, '退出窗口全屏'))
+  assert.deepEqual(fullscreenAsks, [true], 'switching the focused room keeps the window full screen')
 
   // What leaves stays for its exit, inert and still saying what it said, and is gone right after.
   await ui.evaluate(`(()=>{window.leavers=[];new MutationObserver(list=>{for(const m of list)if(m.target.dataset.leaving!==undefined)window.leavers.push(m.target.className.split(' ').slice(0,2).join('.')+'|'+(m.target.inert?'inert|':'|')+m.target.textContent.slice(0,12))})
@@ -219,6 +338,9 @@ exports.run = async ({ ui, win, send, data, join }) => {
   assert(leavers.includes('room-warn||连接中断，正在重连') && leavers.some(item => item.startsWith('chip.conn||')), `header notices fade out with their text: ${leavers}`)
 
   await escape('document.body'); await ui.wait('!document.querySelector(".app.is-focus")')
+  await require('../support/ui.cjs').until(() => fullscreenAsks.length === 2, 'leaving focus ends the full screen entered there')
+  assert.deepEqual([fullscreenAsks, windowFullscreen], [[true, false], false])
+  ipcMain.removeHandler('window:fullscreen'); ipcMain.handle('window:fullscreen', () => ({ ok: true, data: false }))
   await ui.wait('document.querySelector("[data-event-id=asleep-1]")'); await ui.frames()
   assert.deepEqual((await ui.evaluate('window.rowEntrances')).filter(id => id.startsWith('entered-')), [],
     'rows that already animated in stay still when their hidden column returns')
@@ -334,13 +456,67 @@ exports.run = async ({ ui, win, send, data, join }) => {
     send('room:events', [{ roomId: 457, events: [said(457, 'wall-asleep')] }])
     await delay(150)
     assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=wall-asleep]")'), false, 'a room column does not render each message while the wall is visible')
+    // In the wall, neither reconnect nor Delete should act on the first hidden column.
+    const selected = '.wall-tile[data-room-id="457"]'
+    await ui.evaluate(`document.querySelector('${selected}').click();void 0`)
+    await ui.wait(`document.querySelector('${selected}.is-selected')`)
+    handle('room:refresh', id => { refreshed.push(id) })
+    await key('KeyR', roomKey)
+    await ui.frames()
+    assert.deepEqual(refreshed, [458, 457])
+    let allow
+    const config = new Promise(resolve => { allow = resolve })
+    handle('room:send-config', () => config)
+    const press = (key, code) => ui.evaluate(`!document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',code:'${code}',bubbles:true,cancelable:true}))`)
+    assert.equal(await press('t', 'KeyT'), true)
+    await ui.wait('document.activeElement.matches(".wall-send.is-floating")')
+    assert.equal(await press('Delete', 'Delete'), false, 'pending config protects the tile while the field loads')
+    allow({ canSend: false, maxLength: 20, reason: '登录后才能发送弹幕' })
+    await ui.wait('document.activeElement.matches(".wall-send.is-floating[data-blocked]")')
+    assert.equal(await press('Delete', 'Delete'), true, 'the guest explanation gives Delete back to the wall')
+    await ui.wait(`!document.querySelector('${selected}') && !document.querySelector('.wall-send.is-floating')`)
+    assert.equal(await ui.evaluate('document.querySelectorAll(".room-slot").length'), 3, 'only the tile was removed')
     await escape('document.body')
     await ui.wait('!document.querySelector(".app.is-wall")')
     await ui.wait('document.querySelector("[data-event-id=wall-asleep]")', 'a sleeping column catches up after the wall exits')
   } finally {
     // The fixture removes its own channels; `player:command` and `player:still` were added here.
-    ipcMain.removeHandler('player:command'); ipcMain.removeHandler('player:still')
+    ipcMain.removeHandler('player:command'); ipcMain.removeHandler('player:still'); ipcMain.removeHandler('room:refresh')
     handle('player:attach', () => [])
     void channels
   }
+
+  // The account (audit 2026-12-17, P01). A stored login whose check failed is not shown as logged out; 重试 asks again.
+  const accountButton = text => `[...document.querySelectorAll(".account > button")].find(b=>b.textContent.trim()===${JSON.stringify(text)})`
+  send('auth:changed', { loggedIn: false, unconfirmed: true })
+  await ui.wait('document.querySelector(".account-hint")?.textContent==="登录状态未确认" && !document.querySelector(".account-name")')
+  assert.equal(await ui.evaluate(`!${accountButton('扫码登录')}`), true, 'no 扫码登录 pill for a login that is only unconfirmed')
+  assert.equal(await ui.evaluate('!!document.querySelector(".account > .icon-btn[aria-label=扫码登录]")'), true, 'logging in again stays one click away')
+  await ui.button('.account', '重试')
+  await ui.wait('document.querySelector(".account-name")?.textContent==="测试账号"')
+  // With a picture playing, logging out asks in place first; 取消 keeps the account.
+  data.playback = { mode: 'multi-single', limit: 3, revision: 1, rooms: [{ roomId: 456, title: '', playing: true, listening: false }] }
+  await ui.click('[aria-label="退出登录"]')
+  await ui.wait('/停止 1 路画面$/.test(document.querySelector(".account-confirm")?.textContent ?? "")')
+  assert.equal(data.logouts ?? 0, 0)
+  await ui.button('.account-chip .confirm-actions', '取消')
+  await ui.wait('document.querySelector(".account-name") && !document.querySelector(".account-confirm")')
+  assert.equal(data.logouts ?? 0, 0)
+  await ui.click('[aria-label="退出登录"]')
+  await ui.button('.account-chip .confirm-actions', '退出登录')
+  await until(() => data.logouts === 1, 'confirmed logout reached the main process')
+  await ui.wait(`!!${accountButton('扫码登录')}`)
+  // A push from the main process (a login confirmed late, another window) shows the account again.
+  data.playback = undefined
+  send('auth:changed', { loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } })
+  await ui.wait('document.querySelector(".account-name")?.textContent==="测试账号"')
+  // Nothing running (whatever earlier steps left in the scheduler): no question.
+  data.autoSendList = []; data.reservationList = []
+  try {
+    await ui.click('[aria-label="退出登录"]')
+    await until(() => data.logouts === 2, 'logout without a question')
+    assert.equal(await ui.evaluate('!!document.querySelector(".account-confirm")'), false)
+  } finally { data.autoSendList = undefined; data.reservationList = undefined }
+  send('auth:changed', { loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } })
+  await ui.wait('document.querySelector(".account-name")')
 }

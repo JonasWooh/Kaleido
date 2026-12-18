@@ -1,9 +1,15 @@
-import type { CommunityUser, FollowingList, FollowingPage, MedalPage, RankEntry, RankKind, RoomRank } from '@shared/community'
+import type { CommunityUser, FollowingList, FollowingPage, MedalPage, RankEntry, RankKind, RoomRank, RoomState, RoomStates } from '@shared/community'
 import type { RoomInfo } from '@shared/types'
-import { biliData } from './http'
-import { biliImage } from './image'
+import { RISK_CODES } from '../reconnect'
+import { BiliApiError, biliData } from './http'
+import { biliImage } from '../../shared/biliImage'
 import { signWbi } from './wbi'
-import { parseRoomInput, resolveRoom } from './room'
+import { parseRoomInput, resolveRoom, roomsBaseInfo, type RoomBase } from './room'
+import { ROOM_BATCH } from './room-base'
+
+/** How long a room's batch-read state is answered from memory. */
+const ROOM_STATE_TTL_MS = 30_000
+const ROOM_STATE_CACHE = 300
 
 const API = 'https://api.live.bilibili.com'
 const obj = (v: unknown): Record<string, any> => v && typeof v === 'object' && !Array.isArray(v) ? v : {}
@@ -124,11 +130,15 @@ export class CommunityService {
   private pending = new Map<string, Promise<unknown>>()
   private owned = new Map<string, number>()
   private busy = false
+  /** Batch-read room states by room, in the order they were read (the oldest goes first when it is full). */
+  private states = new Map<number, RoomState>()
   constructor(private readonly deps: {
     uid: () => number; csrf: () => string | undefined; ensureChecked: () => Promise<void>
     room: (roomId: number) => RoomInfo | undefined; gateway: CommunityGateway; now?: () => number
+    /** Up to twenty rooms' states in one request; `roomsBaseInfo` when not given. */
+    roomsBase?: (roomIds: number[]) => Promise<Map<number, RoomBase>>
   }) {}
-  reset(): void { this.generation++; this.cache.clear(); this.pending.clear(); this.owned.clear() }
+  reset(): void { this.generation++; this.cache.clear(); this.pending.clear(); this.owned.clear(); this.states.clear() }
   private now = (): number => this.deps.now?.() ?? Date.now()
   private async session(login: boolean) {
     const generation = this.generation
@@ -163,14 +173,51 @@ export class CommunityService {
     this.pending.set(key, promise)
     return promise
   }
-  async roomInfo(input: string, refresh=false): Promise<RoomInfo> {
+  async roomInfo(input: string, refresh=false, background=false): Promise<RoomInfo> {
     if (typeof input!=='string' || input.length>2048) throw new Error('请输入有效的直播间号或链接')
     const roomId=parseRoomInput(input), session=await this.session(false)
     return this.cached(`room:${session.uid}:${roomId}`,30_000,refresh,async()=>{
-      const room=await resolveRoom(String(roomId));session.check()
-      if(!id(room.roomId) || !id(room.anchorUid)) throw new Error('未找到这个直播间')
+      const room=await resolveRoom(String(roomId), background);session.check()
+      if(!id(room.roomId) || !id(room.anchorUid)) throw new Error('未找到该直播间')
       return room
     })
+  }
+  /**
+   * The live states of many rooms, twenty to an unsigned request (the 直播列表's favorites page, every minute while it
+   * is shown). One request per room, signed, was a hundred a minute for a hundred favorites; this is five. A room read
+   * in the last 30 seconds is answered from memory unless `refresh`. A refusal for asking too often (-352, 412, 429)
+   * ends the read: the rooms not read yet are reported failed, not asked for one by one.
+   */
+  async roomStates(value: unknown, refresh = false): Promise<RoomStates> {
+    if (!Array.isArray(value) || value.length > 100 || value.some(roomId => !Number.isSafeInteger(roomId) || roomId <= 0)) throw new Error('无效的直播间列表')
+    const generation = this.generation, now = this.now(), rooms: RoomState[] = [], failed: number[] = [], wanted: number[] = []
+    for (const roomId of new Set(value as number[])) {
+      const known = this.states.get(roomId)
+      if (!refresh && known && now - known.fetchedAt < ROOM_STATE_TTL_MS) rooms.push(known)
+      else wanted.push(roomId)
+    }
+    for (let start = 0; start < wanted.length; start += ROOM_BATCH) {
+      const chunk = wanted.slice(start, start + ROOM_BATCH)
+      let found: Map<number, RoomBase>
+      try { found = await (this.deps.roomsBase ?? roomsBaseInfo)(chunk) } catch (error) {
+        if (error instanceof BiliApiError && RISK_CODES.has(error.code)) { failed.push(...wanted.slice(start)); break }
+        failed.push(...chunk); continue
+      }
+      const fetchedAt = this.now()
+      for (const roomId of chunk) {
+        const base = found.get(roomId)
+        if (!base) continue
+        const state: RoomState = { roomId, anchorName: base.anchorName, title: base.title, ...(base.titleUnavailable ? { titleUnavailable: true } : {}),
+          liveStatus: base.liveStatus, fetchedAt }
+        rooms.push(state)
+        // An account change meanwhile cleared the memory; its answer is still this caller's.
+        if (generation !== this.generation) continue
+        this.states.delete(roomId)
+        if (this.states.size >= ROOM_STATE_CACHE) this.states.delete(this.states.keys().next().value!)
+        this.states.set(roomId, state)
+      }
+    }
+    return { rooms, failed }
   }
   async following(refresh = false): Promise<FollowingList> {
     const session = await this.session(true)
@@ -226,7 +273,7 @@ export class CommunityService {
   }
   async wear(roomId: number, medalId: number | null): Promise<MedalPage> {
     if (medalId !== null && !id(medalId)) throw new Error('无效的粉丝牌')
-    if (this.busy) throw new Error('粉丝牌正在切换，请稍后再试')
+    if (this.busy) throw new Error('粉丝牌正在切换，请稍后重试')
     this.busy = true
     try {
       const session = await this.session(true), room = this.room(roomId)

@@ -86,7 +86,7 @@ export default function OnboardingTour({ loggedIn, onClose }: { loggedIn: boolea
       <div ref={card} className="tour-card" style={layout?.card ?? { visibility: 'hidden' }}>
         <div className="tour-card-head">
           <span className="tour-progress">第 {shown + 1} / {steps.length} 步</span>
-          <button type="button" ref={skip} className="tour-skip" onClick={event => { event.stopPropagation(); finish() }}>跳过全部</button>
+          <button type="button" ref={skip} className="tour-skip" onClick={event => { event.stopPropagation(); finish() }}>{last ? '完成' : '跳过全部'}</button>
         </div>
         <div key={shown} className="tour-card-body" aria-live="polite">
           <h2>{step.title}</h2>

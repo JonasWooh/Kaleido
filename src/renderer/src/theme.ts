@@ -52,17 +52,23 @@ export function useTheme() {
   useLayoutEffect(() => {
     const root = document.documentElement
     const previous = root.dataset.theme
-    // Palettes only color the light theme, so changing one in dark mode has nothing to fade.
-    const changed = previous !== theme || (theme === 'light' && (root.dataset.palette ?? DEFAULT_PALETTE) !== palette)
+    const paletteChanged = root.dataset.palette !== palette
+    // The startup shell normally applied both already. Remember a future light palette in dark mode
+    // without disabling and restoring transitions across every open room.
+    if (previous === theme && (theme === 'dark' || !paletteChanged)) {
+      if (paletteChanged) root.dataset.palette = palette
+      return
+    }
     let active = true
     let transition: ViewTransition | undefined
     let release = 0
     const commit = (): void => {
       if (!active) return
-      // Only the root snapshots fade. The underlying message tree changes palette once.
+      // Only the root snapshot animates. The underlying message tree changes palette once.
       root.classList.add('theme-changing')
-      root.dataset.theme = theme
-      root.dataset.palette = palette
+      if (previous !== theme) root.dataset.theme = theme
+      if (paletteChanged) root.dataset.palette = palette
+      // Even if Chromium skips capture, apply the colors before per-element transitions return.
       void getComputedStyle(document.body).color
     }
     const releaseArrivals = (): void => {
@@ -72,7 +78,7 @@ export function useTheme() {
       releaseArrivals()
       if (active) release = requestAnimationFrame(() => root.classList.remove('theme-changing'))
     }
-    if (previous && changed && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof document.startViewTransition === 'function') {
+    if (previous && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && typeof document.startViewTransition === 'function') {
       try {
         // The new look opens as a circle from the control that asked for it, or from the top bar's button when the
         // system switched; from the middle if neither is on screen. Only the new snapshot's mask is animated.
@@ -83,10 +89,13 @@ export function useTheme() {
         const radius = Math.ceil(Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)))
         // The centre and radius go straight into the animation. As custom properties on the root they would be two
         // more restyles of the whole document, on top of the one the new theme needs anyway.
+        // Show the new colour over the icon on the very first frame. A zero-radius circle easing from rest
+        // looks stationary for several frames, on top of the time spent capturing and repainting the rooms.
+        const startRadius = box?.width ? Math.min(10, box.width / 2, box.height / 2) : 0
         const reveal = (): void => {
           if (!active) return
-          root.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
-            { duration: THEME_REVEAL_MS, easing: 'cubic-bezier(0.45, 0, 0.2, 1)', fill: 'both', pseudoElement: '::view-transition-new(root)' })
+          root.animate({ clipPath: [`circle(${startRadius}px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+            { duration: THEME_REVEAL_MS, easing: 'cubic-bezier(0.42, 0.12, 0.24, 1)', fill: 'both', pseudoElement: '::view-transition-new(root)' })
         }
         transition = document.startViewTransition(commit)
         activeThemeTransition = transition
@@ -106,7 +115,8 @@ export function useTheme() {
       releaseArrivals()
       transition?.skipTransition()
       cancelAnimationFrame(release)
-      root.classList.remove('theme-changing')
+      // A completed reveal already removed it. DOMTokenList.remove still writes the class attribute in that case.
+      root.classList.toggle('theme-changing', false)
     }
   }, [theme, palette])
 

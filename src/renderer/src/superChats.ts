@@ -79,6 +79,14 @@ export function mergeSuperChats(list: PinnedSuperChat[], events: readonly ChatEv
   return next.length > MAX_SESSION_SUPER_CHATS ? next.slice(-MAX_SESSION_SUPER_CHATS) : next
 }
 
+const NONE_DELETED: ReadonlySet<string> = new Set()
+/** Ids of the SCs removed by the streamer or admins in this run, for the message list to mark its cards. */
+export function deletedSuperChatIds(list: readonly PinnedSuperChat[]): ReadonlySet<string> {
+  let ids: Set<string> | undefined
+  for (const item of list) if (item.deleted) (ids ??= new Set()).add(item.event.id)
+  return ids ?? NONE_DELETED
+}
+
 /** Active = still within its pinned duration and not deleted; everything else is session history. */
 export function splitSuperChats(list: readonly PinnedSuperChat[], now: number, { sortHistory = true }: { sortHistory?: boolean } = {}) {
   const active: PinnedSuperChat[] = []

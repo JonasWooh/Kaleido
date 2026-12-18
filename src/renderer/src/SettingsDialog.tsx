@@ -1,8 +1,9 @@
 import { keyLabel } from './keyLabel'
 import { StorageUsage } from './StorageUsage'
 import type { AppSettings } from '@shared/types'
-import { HISTORY_KEEP_DAYS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS } from '@shared/settings'
-import { type ComponentType, type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react'
+import { HISTORY_KEEP_DAYS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS, keepChangeRemoves } from '@shared/settings'
+import { ConfirmActions } from './ConfirmActions'
+import { type ComponentType, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { CHAT_FONT_SIZE, GIFT_TICKER_SECONDS, SENT_HISTORY_LIMIT, type DisplayPreferences } from '@shared/community'
 import { giftThresholdYuan, parseGiftThresholdYuan } from '@shared/giftDisplay'
 import { HistoryManager } from './HistoryManager'
@@ -52,7 +53,7 @@ const parseUsers = (value: string) => value.split('\n').map(s => s.trim()).filte
 const parseWords = (value: string): string[] => value.split('\n').map(s => s.trim()).filter(Boolean)
 const knownUsers = (list: ReturnType<typeof parseUsers>) => list.filter((u): u is { uid: number; name: string } => !!u)
 
-export function SettingsDialog({ settings, preferences, theme, appliedTheme, palette, section: requested, onTheme, onPalette, onSave, onImported, onReplayGuide, onClose }: {
+export function SettingsDialog({ settings, preferences, theme, appliedTheme, palette, section: requested, onTheme, onPalette, onSave, onImported, onSettingsChange, onReplayGuide, onClose }: {
   settings: AppSettings; preferences: DisplayPreferences; theme: ThemePreference; onTheme: (value: ThemePreference) => void
   /** What the window is showing right now: `theme` may be "follow the system". */
   appliedTheme: Theme
@@ -61,6 +62,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   section?: SettingsSection
   onSave: (patch: Partial<AppSettings>, display: DisplayPreferences) => Promise<void>; onClose: () => void
   onImported: (settings: AppSettings) => void
+  onSettingsChange: (settings: AppSettings) => void
   /** Called instead of `onClose`, once the dialog has left. */
   onReplayGuide: () => void
 }) {
@@ -100,6 +102,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const cancel = useRef<HTMLButtonElement>(null)
   const modal = useRef<ModalHandle>(null)
   const nav = useRef<HTMLDivElement>(null)
+  const marker = useRef<HTMLElement>(null)
   const busyRef = useRef(busy)
   busyRef.current = busy
   const title = useId()
@@ -107,6 +110,23 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   // The native dialog restores focus on close; start on 取消 so Enter never saves by accident.
   useEffect(() => { cancel.current?.focus() }, [])
   useEffect(() => { lastSection = section }, [section])
+  useLayoutEffect(() => {
+    const list = nav.current!, bar = marker.current!
+    const tab = list.querySelector<HTMLButtonElement>('[aria-selected="true"]')!
+    const place = () => {
+      // The wrapped layout highlights the button itself. Don't slide from its old row when the sidebar returns.
+      if (getComputedStyle(list).flexDirection === 'row') { bar.removeAttribute('style'); return }
+      // Offsets relative to the tab list include the gaps and ignore the dialog's entrance scale.
+      const { offsetTop, offsetHeight } = tab
+      bar.style.height = `${offsetHeight}px`
+      bar.style.transform = `translateY(${offsetTop}px)`
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(list)
+    observer.observe(tab)
+    return () => observer.disconnect()
+  }, [section])
   const close = (): void => modal.current?.close()
   const interval = Number(seconds)
   const validInterval = Number.isInteger(interval) && interval >= MIN_SAVE_INTERVAL_SECONDS && interval <= MAX_SAVE_INTERVAL_SECONDS
@@ -129,8 +149,52 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
     storage: !validInterval || !validMessageLimit,
   }
   const valid = !Object.values(problems).some(Boolean)
-  const save = async () => {
+  // Everything 保存 writes, as typed. Esc or a click on the backdrop with any of it changed asks first (取消 does not:
+  // it says what it does). Compared only when asked to close, so typing costs nothing.
+  const draft = [blockedWords, blockedPeople, markedWords, markedPeople, chatFont, compact, showTime, restorePlayers, mentions, alerts, nativePictures, fullSpeed,
+    sentLimit, enabled, blockLotteryDanmaku, seconds, keepDays, messageLimit, hints, merge, mergeSeconds, minCount, maxGap, giftMode, giftThreshold,
+    ticker, tickerFree, tickerSeconds, lotteryIcon, lotteryPopup, customBubble, bubbleColor, reminders, pollSeconds, dynamicReminders, dynamicPoll]
+  const [openedDraft] = useState(() => JSON.stringify(draft))
+  const latestDraft = useRef(draft)
+  latestDraft.current = draft
+  const [leaving, setLeaving] = useState(false)
+  // A shorter keep-for limit removes records for good once saved, so 保存 asks first, with how many there are now.
+  const [asking, setAsking] = useState<{ days: number; count?: number }>()
+  const countRequest = useRef(0)
+  useEffect(() => () => { countRequest.current++ }, [])
+  const stopAsking = (): void => { countRequest.current++; setAsking(undefined) }
+  // The question's buttons go away with focus on them: 取消 or Esc puts it back where it was before the question
+  // (保存, or the field being edited when Esc asked), not on the page.
+  const saveButton = useRef<HTMLButtonElement>(null), actions = useRef<HTMLDivElement>(null), wasAsking = useRef(false), returnTo = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const open = asking !== undefined || leaving
+    if (wasAsking.current && !open && (!document.activeElement || document.activeElement === document.body)) {
+      (returnTo.current?.isConnected ? returnTo.current : saveButton.current ?? cancel.current)?.focus()
+    }
+    if (!open) returnTo.current = null
+    wasAsking.current = open
+  }, [asking, leaving])
+  const canClose = (): boolean => {
+    if (busyRef.current) return false
+    if (JSON.stringify(latestDraft.current) === openedDraft) return true
+    const active = document.activeElement
+    if (active instanceof HTMLElement && !actions.current?.contains(active) && actions.current?.closest('dialog')?.contains(active)) returnTo.current = active
+    stopAsking()
+    setLeaving(true)
+    return false
+  }
+  const save = async (sure = false) => {
     if (busy || !valid) return
+    setLeaving(false)
+    if (!sure && keepChangeRemoves(settings.historyKeepDays ?? 0, keepDays)) {
+      const days = keepDays, request = ++countRequest.current
+      returnTo.current = saveButton.current
+      setAsking({ days })
+      // Without a count the question still stands, with the days only.
+      window.api.history.expiredCount(days).then(count => { if (request === countRequest.current) setAsking({ days, count }) }, () => {})
+      return
+    }
+    stopAsking()
     setBusy(true); setError(undefined)
     try {
       const patch: Partial<AppSettings> = {}
@@ -162,13 +226,13 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
     nav.current?.querySelector<HTMLElement>(`[data-settings-tab="${next.id}"]`)?.focus()
   }
   const current = SECTIONS.find(item => item.id === section)!
-  return <Modal ref={modal} className="modal settings-modal" labelledBy={title} canClose={() => !busyRef.current} onClose={onClose}>
+  return <Modal ref={modal} className="modal settings-modal" labelledBy={title} canClose={canClose} onClose={onClose}>
     <div className="settings-layout" aria-busy={busy}>
       <aside className="settings-nav">
         <h2 id={title}>设置</h2>
         <div ref={nav} role="tablist" aria-orientation="vertical" aria-label="设置分类" onKeyDown={moveSection}>
           {/* One sliding marker instead of a background per tab, so moving between categories reads as one motion. */}
-          <i className="settings-nav-marker" aria-hidden style={{ '--at': SECTIONS.findIndex(item => item.id === section) } as CSSProperties}/>
+          <i ref={marker} className="settings-nav-marker" aria-hidden/>
           {SECTIONS.map(item => <button type="button" role="tab" key={item.id} disabled={busy} data-settings-tab={item.id} aria-selected={section === item.id} tabIndex={section === item.id ? 0 : -1} onClick={() => setSection(item.id)}>
             <item.icon size={16} aria-hidden/><span>{item.label}</span>{problems[item.id] && <i className="settings-nav-alert" title="有内容需要修改"/>}
           </button>)}
@@ -210,7 +274,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
               </div>}
               {customBubble && !validBubbleColor(bubbleColor) && <p className="error">请输入六位十六进制颜色，如 #264a60</p>}
               {customBubble && validBubbleColor(bubbleColor) && <div className="self-bubble-preview" style={{background:bubbleColor,color:bubbleTextColor(bubbleColor)}}>我：气泡颜色预览</div>}
-              <p className="hint">只改变你自己发的消息，文字颜色会自动适配。</p>
+              <p className="hint">仅用于自己发的消息，文字颜色自动适配。</p>
             </section>
           </>}
 
@@ -358,7 +422,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
               <p className="hint">默认 30 秒。间隔越长，意外退出时可能丢失的消息越多。</p>
               {!validInterval && <p className="error">请输入 5–300 的整数</p>}
               <label className="revenue-field">保留时间
-                <select aria-label="弹幕记录保留时间" value={keepDays} disabled={busy} onChange={e => setKeepDays(Number(e.target.value))}>
+                <select aria-label="弹幕记录保留时间" value={keepDays} disabled={busy} onChange={e => { stopAsking(); setKeepDays(Number(e.target.value)) }}>
                   {[...new Set([...HISTORY_KEEP_DAYS, keepDays])].sort((a, b) => a - b).map(days => <option key={days} value={days}>{days ? `最近 ${days} 天` : '全部保留'}</option>)}
                 </select>
               </label>
@@ -385,14 +449,22 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
           </section>}
 
           {section === 'guide' && <SettingsGuide disabled={busy} onReplay={() => modal.current?.close(onReplayGuide)}/>}
-          {section === 'about' && <SettingsAbout/>}
+          {section === 'about' && <SettingsAbout auto={settings.checkUpdates === true} source={settings.updateSource ?? 'auto'} onSettingsChange={onSettingsChange}/>}
           {section === 'transfer' && <SettingsTransfer onBusy={setBusy} onApplied={value => { onImported(value); close() }}/>}
         </div>
         {error && <p className="error settings-save-error" role="alert">{error}</p>}
-        <div className="modal-actions">
-          {!valid && <span className="settings-invalid" role="status">请先修改左侧标记的项目</span>}
-          <button type="button" ref={cancel} disabled={busy} onClick={close}>{section === 'transfer' ? '关闭' : '取消'}</button>
-          {section !== 'transfer' && <button type="button" className="primary" disabled={!valid || busy} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button>}
+        <div ref={actions} className="modal-actions">
+          {leaving ? <>
+            <span className="settings-leave-confirm" role="status">有未保存的修改</span>
+            <ConfirmActions label="放弃未保存的修改" action="放弃修改" cancel="继续编辑" onCancel={() => setLeaving(false)} onConfirm={() => { if (!busyRef.current) close() }}/>
+          </> : asking && section !== 'transfer' ? <>
+            <span className="settings-keep-confirm" role="status">早于 {asking.days} 天的记录会被删除，无法恢复{asking.count === undefined ? '' : `（现有 ${asking.count.toLocaleString('zh-CN')} 条）`}</span>
+            <ConfirmActions label="缩短记录保留时间" action="确认保存" onCancel={stopAsking} onConfirm={() => void save(true)}/>
+          </> : <>
+            {!valid && <span className="settings-invalid" role="status">请先修改左侧标记的项目</span>}
+            <button type="button" ref={cancel} disabled={busy} onClick={close}>{section === 'transfer' ? '关闭' : '取消'}</button>
+            {section !== 'transfer' && <button type="button" ref={saveButton} className="primary" disabled={!valid || busy} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button>}
+          </>}
         </div>
       </div>
     </div>

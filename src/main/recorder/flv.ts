@@ -1,8 +1,9 @@
 /**
  * 录像: a live HTTP-FLV stream made into files that play from zero.
  *
- * A live stream joined in the middle carries the time since the broadcast began in every tag, so a plain copy plays
- * with a progress bar that starts hours in. Here the tags are walked as they arrive: each timestamp is moved so the file
+ * A live stream's tag times count from wherever its sender began them: on Bilibili each connection starts near 2 ms
+ * (three connections to one room, 2026-12-15), elsewhere they may count from the start of the broadcast, hours in, and a
+ * split file would start in the middle either way. Here the tags are walked as they arrive: each timestamp is moved so the file
  * starts at zero, a jump in the stream's clock (the streamer's own reconnect) is closed up, and the three tags a player
  * needs first (the description, the video and the audio configuration) are remembered so a later file can start with
  * them. Nothing is decoded or re-encoded: the 11 bytes at the head of each tag are copied and corrected, the rest
@@ -37,10 +38,13 @@ export interface FlvSink {
   /** A tag is complete: the file may be cut or flushed here. `ms` is the file's length so far. */
   tag(ms: number): void
   /**
-   * Asked before each video keyframe (never the first tag of a file): return true after starting a new file, and the
-   * keyframe opens it behind a fresh header.
+   * Asked before each video keyframe (never the first tag of a file), and before each sound tag while the connection has
+   * had no picture: return true after starting a new file, and the tag opens it behind a fresh header. `at` is the
+   * tag's own time in the file it would leave, which is where the new file's zero lies on that file's clock.
    */
-  split?(ms: number): boolean
+  split?(ms: number, at: number): boolean
+  /** A video keyframe's tag starts at `position` in the current file, at `ms`: a place the file can be played from. */
+  keyframe?(position: number, ms: number): void
 }
 
 export class FlvError extends Error {}
@@ -76,6 +80,8 @@ export class FlvRemuxer {
   private indexTimes: number[] = []
   private indexGap = INDEX_GAP_MS
   private firstMediaAt = 0
+  /** A picture tag came on this connection: from then on files are cut at keyframes only (see `passTag`). */
+  private pictured = false
 
   constructor(private readonly sink: FlvSink, private readonly slots = KEYFRAME_SLOTS) {}
 
@@ -101,6 +107,10 @@ export class FlvRemuxer {
 
   /** Length of the current file in milliseconds. */
   get ms(): number { return this.lastOut }
+  /** The stream's header flags (sound, picture), and its configurations as they are now: whole tags at time zero. */
+  get opening(): { flags: number; video?: Uint8Array; audio?: Uint8Array } { return { flags: this.flags, video: this.videoConfig, audio: this.audioConfig } }
+  /** Where the current file's first picture or sound tag starts, once it has one. */
+  get firstMedia(): number | undefined { return this.mediaTags > 0 ? this.firstMediaAt : undefined }
 
   push(chunk: Uint8Array): void {
     let at = 0
@@ -160,11 +170,15 @@ export class FlvRemuxer {
       const enhanced = (first & 0x80) !== 0, frame = (first >> 4) & 7
       const config = enhanced ? (first & 0x0f) === 0 : ((first & 0x0f) === 7 || (first & 0x0f) === 12) && second === 0
       if (config) { this.startKeep('video', this.size(), 2); return }
+      this.pictured = true
       this.passTag(frame === 1, 2)
     } else {
       const config = (first >> 4) === 10 && second === 0
       if (config) { this.startKeep('audio', this.size(), 2); return }
-      this.passTag(false, 2)
+      // A stream of sound alone has no keyframes: any sound tag is a place to cut it, so splitting holds for it too
+      // (2026-12-17; before, such a recording was one file however long). Sound before the first picture of a stream
+      // that has one is never that long.
+      this.passTag(false, 2, !this.pictured)
     }
   }
 
@@ -194,14 +208,15 @@ export class FlvRemuxer {
     this.sink.tag(this.lastOut)
   }
 
-  private passTag(keyframe: boolean, peeked = 0): void {
+  /** `cuttable`: a file may begin with this tag though it is no keyframe (sound, in a stream without picture). */
+  private passTag(keyframe: boolean, peeked = 0, cuttable = false): void {
     const raw = this.rawTime(), size = this.size()
     if (this.offset === undefined) this.offset = raw
     else if (raw < this.lastRaw - JUMP_BACK_MS || raw > this.lastRaw + JUMP_FORWARD_MS) this.offset = raw - (this.lastOut + STEP_MS)
     this.lastRaw = raw
     let out = Math.max(0, raw - this.offset)
-    if (keyframe && this.opened && this.mediaTags > 0 && this.sink.split?.(this.lastOut)) {
-      // A new file: its own header and opening tags, and this keyframe at zero.
+    if ((keyframe || cuttable) && this.opened && this.mediaTags > 0 && this.sink.split?.(this.lastOut, out)) {
+      // A new file: its own header and opening tags, and this tag at zero.
       this.opened = false; this.position = 0; this.mediaTags = 0; this.keyframes = 0
       this.offset = raw; this.lastOut = 0; out = 0
       this.open(true)
@@ -210,7 +225,7 @@ export class FlvRemuxer {
     const head = this.fixed.slice(0, 11 + peeked)
     setTime(head, out)
     if (this.mediaTags === 0) this.firstMediaAt = this.position
-    if (keyframe) this.noteKeyframe(out)
+    if (keyframe) { this.noteKeyframe(out); this.sink.keyframe?.(this.position, out) }
     this.emit(head)
     this.mediaTags++
     if (keyframe) this.keyframes++

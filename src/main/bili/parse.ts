@@ -5,6 +5,7 @@ import { fields, parseInteraction } from './interactions'
 import { giftPaidGold, parseGiftV2 } from './gifts'
 import { parseLotteryCommand } from './lottery'
 import { clockSkew } from './serverClock'
+import { biliImage } from '../../shared/biliImage'
 
 export interface ParsedCommand {
   event?: ChatEvent
@@ -41,9 +42,6 @@ export function cssColor(value: unknown): string | undefined {
   return undefined
 }
 
-const https = (url: unknown): string | undefined =>
-  typeof url === 'string' && /^(https?:)?\/\//.test(url) ? url.replace(/^(https?:)?\/\//, 'https://') : undefined
-
 const guardLevel = (value: unknown): number => {
   const level = Number(value)
   return level >= 1 && level <= 3 ? level : 0
@@ -63,7 +61,7 @@ function uinfoMedal(raw: Raw): Medal | undefined {
     text: cssColor(raw.v2_medal_color_text) ?? '#FFFFFF',
   } : undefined
   return { name: String(raw.name), level: Number(raw.level), lighted: Number(raw.is_light) === 1,
-    guardLevel: guardLevel(raw.guard_level), guardIcon: https(raw.guard_icon), colors }
+    guardLevel: guardLevel(raw.guard_level), guardIcon: biliImage(raw.guard_icon), colors }
 }
 
 /** Legacy medal arrays (DANMU_MSG `info[3]`) and FansMedalItem objects only carry integer colors. */
@@ -95,7 +93,7 @@ function pickEmots(emots: Raw, text: string): Record<string, InlineEmot> | undef
   if (!emots || typeof emots !== 'object') return undefined
   const result: Record<string, InlineEmot> = {}
   for (const [token, raw] of Object.entries(emots as Record<string, Raw>)) {
-    const url = https(raw?.url)
+    const url = biliImage(raw?.url)
     // Only tokens that actually occur in the text; caps keep a hostile payload from bloating the UI.
     if (!url || token.length > 32 || !text.includes(token) || Object.keys(result).length >= 20) continue
     result[token] = { url, width: Number(raw?.width) || 20, height: Number(raw?.height) || 20 }
@@ -166,7 +164,7 @@ function parseDanmaku(roomId: number, info: Raw[]): ChatEvent | undefined {
     medal,
     guardLevel: guardLevel(info[7]),
     isAdmin: user[2] === 1,
-    emoteUrl: https(emote?.url),
+    emoteUrl: biliImage(emote?.url),
     ...(typeof emote?.emoticon_unique === 'string' && emote.emoticon_unique && emote.emoticon_unique.length <= 256
       ? { emoteId: emote.emoticon_unique } : {}),
     wealthLevel: Array.isArray(info[16]) ? Number(info[16][0]) || 0 : 0,
@@ -197,7 +195,7 @@ export function parseRecentDanmaku(roomId: number, list: unknown, now = Date.now
     const hidden = privateIdentity(item.user)
     const medalRaw = Array.isArray(item.medal) ? item.medal : []
     const medal = uinfoMedal(item.user?.medal) ?? legacyMedal(medalRaw[1], medalRaw[0], medalRaw[7], medalRaw[8], medalRaw[9], medalRaw[10], medalRaw[11])
-    const emote = item.emoticon && typeof item.emoticon === 'object' && https(item.emoticon.url) ? item.emoticon : undefined
+    const emote = item.emoticon && typeof item.emoticon === 'object' && biliImage(item.emoticon.url) ? item.emoticon : undefined
     const emots = emote ? undefined : pickEmots(item.emots, text)
     const publicName = typeof item.user?.base?.name === 'string' ? item.user.base.name.trim() : ''
     const bubbleId = Number(item.bubble_id_v2) || Number(item.bubble) || 0
@@ -212,7 +210,7 @@ export function parseRecentDanmaku(roomId: number, list: unknown, now = Date.now
       medal,
       guardLevel: guardLevel(item.guard_level),
       isAdmin: item.isadmin === 1,
-      emoteUrl: https(emote?.url),
+      emoteUrl: biliImage(emote?.url),
       ...(typeof emote?.emoticon_unique === 'string' && emote.emoticon_unique && emote.emoticon_unique.length <= 256 ? { emoteId: emote.emoticon_unique } : {}),
       wealthLevel: Number(item.wealth_level) || 0,
       ...(cssColor(item.uname_color) ? { nameColor: cssColor(item.uname_color) } : {}),
@@ -253,7 +251,7 @@ export function parseSuperChat(roomId: number, data: Raw, sendTime?: number, ske
     uname: String(data?.user_info?.uname ?? ''),
     text: String(data?.message ?? ''),
     price: Number(data?.price) || 0,
-    face: https(data?.user_info?.face),
+    face: biliImage(data?.user_info?.face),
     medal: fansMedalItem(data?.medal_info),
     guardLevel: guardLevel(data?.user_info?.guard_level),
     seconds,
@@ -286,8 +284,8 @@ export function parseCommand(roomId: number, raw: Raw, blockLotteryDanmaku = fal
       const tid = typeof data?.tid === 'string' && data.tid && data.tid.length <= 64 ? data.tid : undefined
       const coinType = data?.coin_type === 'gold' ? 'gold' as const : 'silver' as const
       const num = Number(data?.num) || 1, totalCoin = Number(data?.total_coin) || 0, bag = Boolean(data?.bag_gift)
-      const basicImage = https(data?.gift_info?.img_basic)
-      const giftImage = https(data?.gift_info?.webp) ?? basicImage
+      const basicImage = biliImage(data?.gift_info?.img_basic)
+      const giftImage = biliImage(data?.gift_info?.webp) ?? basicImage
       return {
         event: {
           kind: 'gift',
@@ -309,7 +307,7 @@ export function parseCommand(roomId: number, raw: Raw, blockLotteryDanmaku = fal
           totalCoin,
           giftImage,
           ...(giftImage && giftImage === basicImage ? { giftImageStill: true } : {}),
-          face: https(data?.face),
+          face: biliImage(data?.face),
           medal: fansMedalItem(data?.medal_info),
           guardLevel: guardLevel(data?.guard_level),
         },
@@ -362,7 +360,7 @@ export function parseCommand(roomId: number, raw: Raw, blockLotteryDanmaku = fal
       return { status: { liveStatus: 0 as LiveStatus }, event: system(roomId, '直播结束了') }
 
     case 'ROOM_CHANGE':
-      return { status: { title: String(data?.title ?? '') } }
+      return typeof data?.title === 'string' ? { status: { title: data.title } } : {}
 
     // About every three seconds while anyone is in the room; RoomConnection passes on only some of them.
     case 'ONLINE_RANK_COUNT': {

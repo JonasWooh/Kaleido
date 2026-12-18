@@ -19,6 +19,8 @@ export const settleArrival = (event: Event): void => {
   if (event.target instanceof Element && event.target.matches(ARRIVAL)) event.target.setAttribute('data-entered', '')
 }
 
+const NONE_DELETED: ReadonlySet<string> = new Set()
+
 /** Rows per chunk; see `ordinals` below. */
 export const CHUNK_ROWS = 25
 
@@ -32,10 +34,12 @@ const EventChunk = memo(function EventChunk({ rows, saved }: { rows: ReactElemen
 }, (a, b) => a.rows.length === b.rows.length && a.rows.every((row, index) => row === b.rows[index]))
 
 /** Resizing a column and incoming unread counters do not rebuild the message tree. */
-export const MessageRows = memo(function MessageRows({ older, live, fresh, newBefore, selfUid, preferences, ordinals }: {
+export const MessageRows = memo(function MessageRows({ older, live, fresh, newBefore, selfUid, preferences, ordinals, deleted = NONE_DELETED }: {
   older: ChatEvent[]; live: ChatEvent[]; fresh: ReadonlySet<string>
   /** First visible arrival in the current window after returning to the latest message. */
   newBefore?: string
+  /** SCs the streamer or admins removed: their cards stay, marked (superChats.ts, deletedSuperChatIds). */
+  deleted?: ReadonlySet<string>
   selfUid: number; preferences: DisplayPreferences
   /**
    * Each live message's place in the room's stream (see useRoomTimeline). Given, rows are grouped into chunks of
@@ -61,7 +65,7 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
   // themselves belong to the list too (MessageActions.tsx).
   const appearance = useMemo(() => ({ selfUid, matcher }), [selfUid, matcher])
   const cache = useMemo(() => new Map<string, {
-    item: MessageRow; live: boolean; entrance: boolean; bump: boolean; appearance: typeof appearance; element: ReactElement; stagger?: number
+    item: MessageRow; live: boolean; entrance: boolean; bump: boolean; appearance: typeof appearance; element: ReactElement; stagger?: number; removed: boolean
   }>(), [])
   const retained=new Set<string>()
   // The recent danmaku shown on joining a room come in one after another: each fresh row waits for the ones above it.
@@ -81,16 +85,18 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
     const entrance = prior?.entrance ?? (arrived && !combo)
     // The keyed count can animate for each new send, independently of the row's entrance.
     const bump = combo && (prior?.item.lastId === item.lastId ? prior.bump : arrived)
-    if (prior?.appearance === appearance && prior.bump === bump && prior.item.count === item.count && prior.item.endTs === item.endTs &&
+    // Looked up for SC rows only, so other rows pay one comparison.
+    const removed = item.event.kind === 'superchat' && deleted.has(item.event.id)
+    if (prior?.appearance === appearance && prior.bump === bump && prior.removed === removed && prior.item.count === item.count && prior.item.lastId === item.lastId && prior.item.endTs === item.endTs &&
       prior.item.gift?.num === item.gift?.num && prior.item.gift?.totalCoin === item.gift?.totalCoin &&
       prior.item.gift?.sends === item.gift?.sends && prior.item.gift?.image === item.gift?.image &&
       prior.item.gift?.imageIsStill === item.gift?.imageIsStill) return prior.element
     // Decided when the row arrives, like the entrance itself.
     const stagger = prior ? prior.stagger : entrance ? cascade?.get(item.event.id) : undefined
-    const element=<ChatItem key={item.event.id} event={item.event} fresh={entrance} stagger={stagger} bump={bump} gift={item.gift}
+    const element=<ChatItem key={item.event.id} event={item.event} fresh={entrance} stagger={stagger} bump={bump} gift={item.gift} lastId={item.lastId}
       selfUid={selfUid} mergedCount={item.count} mergedEndTs={item.endTs}
-      highlighted={matcher.event(item.event)} highlightWords={matcher.words} />
-    cache.set(item.event.id, { item, live, entrance, bump, appearance, element, stagger })
+      highlighted={matcher.event(item.event)} highlightWords={matcher.words} deleted={removed} />
+    cache.set(item.event.id, { item, live, entrance, bump, appearance, element, stagger, removed })
     return element
   }
   const dividerElement = <li className="new-divider" key="new-divider"><span>以下是新消息</span></li>
@@ -117,7 +123,8 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
     const inChunks = (items: MessageRow[], live: boolean, prefix: string): ReactElement[] => {
       let chunk = `${prefix}-`
       return chunked(items.flatMap((item, index) => {
-        const ordinal = ordinals.get(item.event.id)
+        // A gift combo moves to its last send. Folded danmaku stay at their first occurrence.
+        const ordinal = ordinals.get(item.gift ? item.lastId : item.event.id)
         if (ordinal !== undefined) chunk = `${prefix}${Math.floor(ordinal / CHUNK_ROWS)}`
         const element = row(item, live), gap = live ? undefined : gapBefore(index)
         return live && index === divider ? [{ element: dividerElement, chunk }, { element, chunk }] : gap ? [{ element: gap, chunk }, { element, chunk }] : [{ element, chunk }]

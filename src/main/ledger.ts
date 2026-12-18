@@ -10,7 +10,7 @@ export interface LedgerDb {
   all(): LedgerEntry[]
   loadSnapshot?(): Promise<{ entries: LedgerEntry[]; preferences: unknown }>
   put(entry: LedgerEntry): void
-  clear(): void
+  clear(uid: number): void
   preferences(): unknown
   savePreferences(value: LedgerPreferences): void
   close(): void
@@ -22,12 +22,14 @@ export interface PaymentRecorder {
   begin(quote: Readonly<RevenueQuote>, origin: LedgerOrigin): string | undefined
   settle(id: string, receipt: Readonly<RevenueReceipt>): void
   balance(id: string, gold: number): void
-  /** Undefined when the ledger is off. */
+  /** Undefined when the ledger is off or unavailable. */
   month(uid: number): { spentGold: number; reminderGold: number } | undefined
+  onVerdict?(listener: (id: string, verdict: LedgerVerdict | undefined) => void): void
 }
 
 interface Deps {
   db: LedgerDb
+  getUid: () => number | undefined
   publish: (snapshot: LedgerSnapshot) => void
   publishUpdate?: (update: LedgerUpdate) => void
   onError?: (error: unknown) => void
@@ -41,7 +43,8 @@ export class LedgerService implements PaymentRecorder {
   private entries = new Map<string, LedgerEntry>()
   private loaded = false
   private attempted = false
-  private prefs: LedgerPreferences = normalizeLedgerPreferences(undefined)
+  private prefs: LedgerPreferences = { enabled: false, monthlyReminderGold: 0 }
+  private verdictListener?: (id: string, verdict: LedgerVerdict | undefined) => void
   private readonly now: () => number
   private readonly id: () => string
   private loading?: Promise<void>
@@ -67,6 +70,15 @@ export class LedgerService implements PaymentRecorder {
     this.id = deps.id ?? randomUUID
   }
 
+  private get uid(): number {
+    const uid = this.deps.getUid()
+    return uid && Number.isSafeInteger(uid) && uid > 0 ? uid : 0
+  }
+
+  onVerdict(listener: (id: string, verdict: LedgerVerdict | undefined) => void): void {
+    this.verdictListener = listener
+  }
+
   /** Reads the ledger once; records left `submitting` by a crash become `unknown`. */
   load(): void {
     if (this.loaded || (this.attempted && this.deps.db.loadSnapshot)) return
@@ -80,14 +92,12 @@ export class LedgerService implements PaymentRecorder {
     this.prefs = normalizeLedgerPreferences(preferences)
     const entries = new Map<string, LedgerEntry>()
     for (const entry of values) {
-      if (this.entries.has(entry.id)) continue
       if (entry.state === 'submitting') {
         Object.assign(entry, { state: 'unknown', message: INTERRUPTED_MESSAGE })
         this.write(entry)
       }
       entries.set(entry.id, entry)
     }
-    for (const [id, entry] of this.entries) { entries.set(id, entry); this.write(entry) }
     this.entries = entries
     this.loaded = true
     this.cached = undefined
@@ -96,20 +106,25 @@ export class LedgerService implements PaymentRecorder {
 
   snapshot(): LedgerSnapshot {
     this.load()
-    return this.cached ??= { revision: this.revision, preferences: { ...this.prefs }, entries: [...this.entries!.values()].sort((a, b) => b.at - a.at).map((e) => ({ ...e })) }
+    if (!this.loaded) throw new Error('账本尚未读取，请稍后重试')
+    const uid = this.uid
+    if (this.cached?.uid === uid) return this.cached
+    const entries = uid ? [...this.entries.values()].filter(e => e.uid === uid).sort((a, b) => b.at - a.at).map(e => ({ ...e })) : []
+    return this.cached = { uid, revision: this.revision, preferences: { ...this.prefs }, entries }
   }
 
   begin(quote: Readonly<RevenueQuote>, origin: LedgerOrigin): string | undefined {
     try {
       this.load()
-      if (!this.prefs.enabled) return undefined
+      // Never buffer unapproved text or balances for replay on recovery.
+      if (!this.loaded || !this.prefs.enabled || !quote.uid || quote.uid !== this.uid) return undefined
       const entry: LedgerEntry = {
         id: this.id(), at: this.now(), uid: quote.uid, roomId: quote.room.roomId, anchorUid: quote.room.anchorUid,
         anchorName: quote.room.anchorName, source: quote.source, item: quote.description, quantity: quote.quantity,
         totalGold: quote.totalGold, ...(quote.bagValueGold ? { bagValueGold: quote.bagValueGold } : {}),
         ...(quote.text ? { text: quote.text } : {}), state: 'submitting', balanceBefore: quote.wallet.gold, origin,
       }
-      this.entries!.set(entry.id, entry)
+      this.entries.set(entry.id, entry)
       this.write(entry)
       this.publish([entry])
       return entry.id
@@ -134,18 +149,18 @@ export class LedgerService implements PaymentRecorder {
   month(uid: number): { spentGold: number; reminderGold: number } | undefined {
     try {
       this.load()
-      if (!this.prefs.enabled) return undefined
-      return { spentGold: monthSpentGold([...this.entries!.values()], uid, this.now()), reminderGold: this.prefs.monthlyReminderGold }
+      if (!this.loaded || !this.prefs.enabled || !uid || uid !== this.uid) return undefined
+      return { spentGold: monthSpentGold([...this.entries.values()], uid, this.now()), reminderGold: this.prefs.monthlyReminderGold }
     } catch (error) { this.deps.onError?.(error); return undefined }
   }
 
   /** Only results the app could not confirm take a verdict; `null` removes it. The note is local text only. */
   mark(id: unknown, verdict: unknown, note: unknown): LedgerSnapshot {
     this.load()
-    const entry = typeof id === 'string' ? this.entries!.get(id) : undefined
-    if (!entry) throw new Error('找不到这条记录')
+    const entry = typeof id === 'string' ? this.entries.get(id) : undefined
+    if (!entry?.uid || entry.uid !== this.uid) throw new Error('找不到这条记录')
     if (verdict !== undefined && verdict !== null && verdict !== 'charged' && verdict !== 'not-charged') throw new Error('无效的核实结果')
-    if (verdict !== undefined && entry.state !== 'unknown') throw new Error('只有待核实的记录可以标记核实结果')
+    if (verdict !== undefined && entry.state !== 'unknown') throw new Error('仅待核实的记录可标记核实结果')
     if (note !== undefined && (typeof note !== 'string' || note.length > MAX_LEDGER_NOTE)) throw new Error(`备注最多 ${MAX_LEDGER_NOTE} 字`)
     const next = { ...entry }
     if (verdict === null) delete next.verdict
@@ -155,7 +170,8 @@ export class LedgerService implements PaymentRecorder {
       else delete next.note
     }
     this.deps.db.put(next)
-    this.entries!.set(id as string, next)
+    this.entries.set(next.id, next)
+    if (next.verdict !== entry.verdict) this.verdictListener?.(entry.id, next.verdict)
     this.publish([next])
     return this.snapshot()
   }
@@ -171,12 +187,14 @@ export class LedgerService implements PaymentRecorder {
     return this.snapshot()
   }
 
-  clear(): LedgerSnapshot {
+  clear(uid: number): LedgerSnapshot {
     this.load()
     if (!this.loaded) throw new Error('账本尚未读取，请稍后重试')
-    if ([...this.entries!.values()].some((e) => e.state === 'submitting')) throw new Error('有付款正在提交，请等结果出来后再清空')
-    this.deps.db.clear()
-    this.entries!.clear()
+    if (!uid || uid !== this.uid) throw new Error('请登录对应账号后重试')
+    const records = [...this.entries.values()].filter(entry => entry.uid === uid)
+    if (records.some(e => e.state === 'submitting')) throw new Error('有付款正在提交，请等结果出来后再清空')
+    this.deps.db.clear(uid)
+    for (const entry of records) this.entries.delete(entry.id)
     this.publish([], true)
     return this.snapshot()
   }
@@ -187,7 +205,7 @@ export class LedgerService implements PaymentRecorder {
 
   private change(id: string, update: (entry: LedgerEntry) => void): void {
     try {
-      const entry = this.entries?.get(id)
+      const entry = this.entries.get(id)
       if (!entry) return
       update(entry)
       this.write(entry)
@@ -202,7 +220,10 @@ export class LedgerService implements PaymentRecorder {
   private publish(entries: LedgerEntry[] = [], clear = false): void {
     this.cached = undefined; this.revision++
     try {
-      if (this.deps.publishUpdate) this.deps.publishUpdate({ revision: this.revision, preferences: { ...this.prefs }, entries: entries.map(e => ({ ...e })), ...(clear ? { clear: true } : {}) })
+      const uid = this.uid
+      // A payment can finish after sign-out or an account switch.
+      if (entries.some(entry => !uid || entry.uid !== uid)) return
+      if (this.deps.publishUpdate) this.deps.publishUpdate({ uid, revision: this.revision, preferences: { ...this.prefs }, entries: entries.map(e => ({ ...e })), ...(clear ? { clear: true } : {}) })
       else this.deps.publish(this.snapshot())
     } catch (error) { this.deps.onError?.(error) }
   }

@@ -4,6 +4,19 @@ import type { LiveStatus } from './types'
 export const STREAM_SCHEME = 'kaleido-stream'
 export const streamUrl = (roomId: number, qn: number, nonce: number | string, owner = ''): string => `${STREAM_SCHEME}://live/${roomId}?qn=${qn}&n=${nonce}&owner=${encodeURIComponent(owner)}`
 
+/**
+ * 回看 (prototype): the room's recording from `at` (milliseconds on the recording's clock) on, read from its files by
+ * the main process. `at` is the keyframe `player.shift` answered with, so the picture starts exactly there.
+ */
+export const shiftUrl = (roomId: number, at: number, nonce: number | string, owner: string, tape: string): string => `${STREAM_SCHEME}://shift/${roomId}?t=${at}&n=${nonce}&owner=${encodeURIComponent(owner)}&tape=${encodeURIComponent(tape)}`
+/**
+ * The same of a recording saved from an HLS stream (`player.shift` says which it is): a playlist of its files' segments
+ * that begins at `at`. `since`: when the player began, by the clock; the list moves on from there with time.
+ */
+export const shiftListUrl = (roomId: number, at: number, since: number, owner: string, tape: string): string => `${STREAM_SCHEME}://shift/${roomId}/list.m3u8?t=${at}&since=${Math.round(since)}&owner=${encodeURIComponent(owner)}&tape=${encodeURIComponent(tape)}`
+/** How close to the end of what is recorded a place asked for counts as the live picture, in milliseconds. */
+export const SHIFT_LIVE_MS = 5000
+
 /** Bilibili's 原画 (best available). The server answers with the best quality the account may use. */
 export const DEFAULT_QN = 10000
 
@@ -30,7 +43,7 @@ export const validPlaybackLimit = (value: unknown): value is number | null => va
 export interface PlaybackState {
   mode: PlaybackMode
   limit: number | null
-  rooms: { roomId: number; title: string; playing: boolean; listening: boolean }[]
+  rooms: { roomId: number; title: string; playing: boolean; listening: boolean; replaying?: boolean }[]
   revision: number
 }
 export interface PlayerShortcut { key: string; code: string; altKey: boolean; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean; roomId?: number }
@@ -64,6 +77,11 @@ export interface PlayerViewState {
   requested?: boolean
   visible?: boolean
   fullscreen?: boolean
+  /**
+   * Why the room's picture did not start (the playback limit), while it has a place to be shown but no session: for a
+   * window that shows the room without placing it itself (the overlay's controls in option B).
+   */
+  error?: string
 }
 
 export interface PlayerUiState {
@@ -90,14 +108,26 @@ export interface PlayerUiState {
   interpolation?: { on: boolean; status: 'off' | 'preparing' | 'active' | 'unavailable'; message?: string; detail?: string }
   /** The original picture is on screen for as long as the compare control is held, with 超分 or 补帧 going on behind it. */
   comparing?: boolean
+  /**
+   * 回看: the picture is the room's recording, not its live stream. `at` is where it was on the recording's clock (ms)
+   * at `when` (the clock on the wall); while `moving` it has gone on from there at the speed of time, so whoever draws
+   * it need not be told more than once a second. `jump`: it is on its way to `at` and shows nothing from there yet.
+   */
+  shift?: { tape: string; startMs?: number; at: number; when: number; moving: boolean; jump?: boolean }
+  /** Brief explanation when a recording ends unexpectedly, also shown outside the decoder's own window. */
+  shiftNotice?: string
 }
 export type PlayerCommand = { roomId: number } & (
-  { action: 'play' | 'pause' | 'mute' | 'catchup' | 'audio' | 'refresh' } |
+  /** `resume`: the system's 播放 key after its 暂停 key; the room's sound comes back with it, as it does in 回看. */
+  { action: 'play'; resume?: boolean } |
+  { action: 'pause' | 'mute' | 'catchup' | 'audio' | 'refresh' } |
   { action: 'volume' | 'quality'; value: number } |
   { action: 'latency'; value: PlayerUiState['latency'] }
   | { action: 'enhancement'; value: EnhancementMode; strength?: EnhancementStrength }
   | { action: 'interpolation'; value: boolean }
   | { action: 'compare'; value: boolean }
+  /** 回看: play the recording from `value` ms on its clock; `null` goes back to the live stream. */
+  | { action: 'shift'; value: number | null; tape: string }
   | { action: 'switch-line'; source: string; host?: string }
   | { action: 'codec'; source: string; value: StreamCodecPreference }
 )
@@ -125,6 +155,19 @@ export interface PlayerHostState { inDom: boolean; hidden: boolean; popout?: num
 export const POPOUT_WINDOW_NAME = 'kaleido-popout'
 export const POPOUT_MIN_SIZE = { width: 256, height: 144 }
 export const POPOUT_DEFAULT_SIZE = { width: 480, height: 270 }
+
+/**
+ * Why a room has nothing to play that retrying will not fix: no broadcast, a stream this computer cannot decode, or a
+ * room with a password or closed by the site.
+ */
+export type StreamStopReason = 'offline' | 'unsupported' | 'restricted'
+/** The player shows `message` and does not retry; a status change of the room, 刷新 or 重试 starts it again. */
+export interface StreamStop { stop: StreamStopReason; message: string }
+/**
+ * A live room without a stream list is retryable (`empty-live`); a `StreamStop` is not. Both are kept distinct across
+ * IPC, independent of error wording: any other failure comes back as an error and is retried.
+ */
+export type StreamInfoResult = StreamInfo | 'empty-live' | StreamStop
 
 /** What the player UI needs; CDN URLs stay in the main process. */
 export interface StreamInfo {
@@ -165,7 +208,12 @@ export interface StreamAttemptOptions {
 }
 export interface StreamDiagnosticEvent {
   at: number
-  kind: 'selecting' | 'unavailable' | 'connected' | 'failed' | 'first-frame' | 'media-error' | 'no-picture'
+  /**
+   * `from-recording`: started from the room's recording connection (回到最新, live-tap.ts); `own-connection`: gone over
+   * to a connection of its own after that; `stay-on-recording`: its own is too far behind, or was given up, and the
+   * picture stays on the recording's connection for now.
+   */
+  kind: 'selecting' | 'empty-live' | 'unavailable' | 'connected' | 'failed' | 'first-frame' | 'media-error' | 'no-picture' | 'from-recording' | 'own-connection' | 'stay-on-recording'
 }
 export interface StreamDiagnostics {
   revision: number

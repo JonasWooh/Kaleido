@@ -7,16 +7,19 @@
     <meta name="referrer" content="no-referrer" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.hdslb.com; connect-src 'self' kaleido-stream:; media-src 'self' blob: kaleido-stream:; worker-src 'self' blob:"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.hdslb.com; connect-src 'self' kaleido-stream:; media-src 'self' blob: kaleido-stream:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <title>Kaleido</title>
     <style>
       body { margin: 0; }
-      .startup-shell { --shell-bg: #0e0e11; --shell-surface: #16161a; --shell-line: #25252b; --shell-text: #a9aab2; --shell-brand: #ff6699;
-        position: fixed; inset: 0; background: var(--shell-bg); color: var(--shell-text); font: 13px system-ui, sans-serif; }
-      [data-theme="light"] .startup-shell { --shell-bg: #f6faf0; --shell-surface: #fff; --shell-line: #e4eedb; --shell-text: #56604c; --shell-brand: #a3d977; }
-      [data-theme="light"][data-palette="pink"] .startup-shell { --shell-bg: #fcf5f8; --shell-line: #f6e2ea; --shell-text: #625a60; --shell-brand: #fb5a90; }
-      [data-theme="light"][data-palette="purple"] .startup-shell { --shell-bg: #f9f7ff; --shell-line: #e9e3fa; --shell-text: #5b5570; --shell-brand: #b49bff; }
+      /* The shell's colours, also used by the error page that replaces it, so a light theme stays light there too. */
+      :root { --shell-bg: #0e0e11; --shell-surface: #16161a; --shell-line: #25252b; --shell-text: #a9aab2; --shell-strong: #ececef; --shell-brand: #ff6699;
+        --shell-control: #1d1d22; --shell-control-line: #36363d; }
+      :root[data-theme="light"] { --shell-bg: #f6faf0; --shell-surface: #fff; --shell-line: #e4eedb; --shell-text: #56604c; --shell-strong: #1b2214; --shell-brand: #a3d977;
+        --shell-control: var(--shell-surface); --shell-control-line: var(--shell-line); }
+      :root[data-theme="light"][data-palette="pink"] { --shell-bg: #fcf5f8; --shell-line: #f6e2ea; --shell-text: #625a60; --shell-strong: #1f1a1d; --shell-brand: #fb5a90; }
+      :root[data-theme="light"][data-palette="purple"] { --shell-bg: #f9f7ff; --shell-line: #e9e3fa; --shell-text: #5b5570; --shell-strong: #1f1b2e; --shell-brand: #b49bff; }
+      .startup-shell { position: fixed; inset: 0; background: var(--shell-bg); color: var(--shell-text); font: 13px system-ui, sans-serif; }
       .startup-bar { height: 68px; box-sizing: border-box; padding: 0 24px; display: flex; align-items: center; gap: 20px;
         border-bottom: 1px solid var(--shell-line); background: var(--shell-surface); }
       .startup-brand { font-size: 15px; font-weight: 600; letter-spacing: -.3px; white-space: nowrap; }
@@ -30,10 +33,10 @@
       @keyframes startup-breathe { to { opacity: .45; } }
       @media (prefers-reduced-motion: reduce) { .startup-status { animation: none; } }
       .startup-error { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px;
-        color: #a9aab2; background: #0e0e11; font: 14px system-ui, sans-serif; }
+        color: var(--shell-text); background: var(--shell-bg); font: 14px system-ui, sans-serif; }
       .startup-error p { max-width: 460px; margin: 0; line-height: 1.7; text-align: center; }
       .startup-error div { display: flex; gap: 8px; }
-      .startup-error button { padding: 8px 16px; border: 1px solid #36363d; border-radius: 8px; background: #1d1d22; color: #ececef; cursor: pointer; }
+      .startup-error button { padding: 8px 16px; border: 1px solid var(--shell-control-line); border-radius: 8px; background: var(--shell-control); color: var(--shell-strong); cursor: pointer; }
     </style>
   </head>
   <body>

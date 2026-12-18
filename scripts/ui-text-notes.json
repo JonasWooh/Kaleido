@@ -49,15 +49,55 @@
   "kind": "提示条",
   "what": "把仅监控室的直播间加入房间栏或聚焦它失败时弹出；后面是原因"
  },
- "src/renderer/src/App.tsx\u0001App › window.confirm()\u0001监控室需要多画面模式。切换为「多画面 · 单声音」并进入？\u00010": {
-  "where": "顶栏 → 监控室按钮",
-  "kind": "确认框",
-  "what": "播放模式是单画面时进监控室，先问是否改成多画面再进入"
+ "src/renderer/src/App.tsx\u0001App › <span>\u0001将切换为「多画面 · 单声音」\u00010": {
+  "where": "顶栏 → 监控室按钮的位置",
+  "kind": "确认文字",
+  "what": "播放模式是单画面时点「监控室」或按 Alt+W，按钮换成这句和「取消」「切换并进入」；确认后播放模式保持多画面"
+ },
+ "src/renderer/src/App.tsx\u0001App › 属性 title\u0001将切换为「多画面 · 单声音」\u00010": {
+  "where": "顶栏 → 监控室按钮的位置",
+  "kind": "悬停提示",
+  "what": "上面那句确认文字被截断时的完整内容"
+ },
+ "src/renderer/src/App.tsx\u0001App › 属性 label\u0001将切换为「多画面 · 单声音」\u00010": {
+  "where": "顶栏 → 监控室按钮的位置",
+  "kind": "读屏文字",
+  "what": "「取消」「切换并进入」这组按钮的读屏名称，读出确认后播放模式会变"
+ },
+ "src/renderer/src/App.tsx\u0001App › 属性 action\u0001切换并进入\u00010": {
+  "where": "顶栏 → 监控室按钮的位置",
+  "kind": "按钮",
+  "what": "把播放模式改成「多画面 · 单声音」并进入监控室"
+ },
+ "src/renderer/src/App.tsx\u0001App › toast()\u0001进入监控室需切换为「多画面 · 单声音」\u00010": {
+  "where": "聚焦模式下按 Alt+W",
+  "kind": "提示条",
+  "what": "播放模式是单画面、顶栏被聚焦画面挡住时，代替顶栏里的确认；带「切换并进入」"
+ },
+ "src/renderer/src/App.tsx\u0001App › label\u0001切换并进入\u00010": {
+  "where": "聚焦模式下按 Alt+W 的提示条",
+  "kind": "按钮",
+  "what": "把播放模式改成「多画面 · 单声音」并进入监控室"
+ },
+ "src/renderer/src/App.tsx\u0001App › <p>\u0001监控室出错\u00010": {
+  "where": "监控室",
+  "kind": "报错",
+  "what": "监控室画出错时代替整面墙显示，房间栏和其他界面不受影响"
+ },
+ "src/renderer/src/App.tsx\u0001App › <button>\u0001返回\u00010": {
+  "where": "监控室出错时",
+  "kind": "按钮",
+  "what": "退出监控室，回到房间栏"
  },
  "src/renderer/src/App.tsx\u0001App › toast()\u0001进入监控室失败：${errorMessage(err)}\u00010": {
   "where": "进入监控室时",
   "kind": "提示条",
   "what": "进入监控室出错时弹出；后面是出错原因"
+ },
+ "src/renderer/src/App.tsx\u0001App › toast()\u0001进入监控室失败：${errorMessage(err)}\u00011": {
+  "where": "进入监控室时",
+  "kind": "提示条",
+  "what": "读取播放模式出错时弹出；后面是出错原因"
  },
  "src/renderer/src/App.tsx\u0001App › name\u0001直播间 ${r.info.roomId}\u00010": {
   "where": "直播列表、粉丝牌、独轮车列表",
@@ -73,11 +113,6 @@
   "where": "监控室 → 画面格",
   "kind": "提示条",
   "what": "关掉仅监控室打开的直播间失败时弹出；后面是出错原因"
- },
- "src/renderer/src/App.tsx\u0001App › toast()\u0001有新版本 ${update.latest}\u00010": {
-  "where": "启动约半分钟后",
-  "kind": "提示条",
-  "what": "开了自动检查更新且发现新版本时弹出一次；后面是版本号"
  },
  "src/renderer/src/App.tsx\u0001App › label\u0001查看\u00010": {
   "where": "新版本提示条",
@@ -306,11 +341,6 @@
   "kind": "按钮文字",
   "what": "未登录时显示；点了打开扫码登录窗口"
  },
- "src/renderer/src/App.tsx\u0001App › <h1>\u0001还没有打开直播间\u00010": {
-  "where": "主界面（没开直播间时）",
-  "kind": "空状态",
-  "what": "一个直播间都没打开时，窗口中央的大标题"
- },
  "src/renderer/src/App.tsx\u0001App › <p>\u0001在上方输入房间号或粘贴链接，支持同时打开多个。\u00010": {
   "where": "主界面（没开直播间时）",
   "kind": "空状态",
@@ -370,11 +400,6 @@
   "where": "已打开的直播间 → 右键菜单",
   "kind": "标题",
   "what": "右键菜单的读屏名称，画面上不显示"
- },
- "src/renderer/src/App.tsx\u0001App › label\u0001转到这个直播间\u00010": {
-  "where": "已打开的直播间 → 右键菜单",
-  "kind": "菜单项",
-  "what": "非聚焦时出现；点了把这个直播间移到眼前并标出来"
  },
  "src/renderer/src/App.tsx\u0001App › label\u0001切换聚焦到这里\u00010": {
   "where": "已打开的直播间 → 右键菜单",
@@ -561,11 +586,6 @@
   "kind": "状态文字",
   "what": "二维码还没取到时显示在二维码位置下方"
  },
- "src/renderer/src/LoginDialog.tsx\u0001STATE_TEXT › waiting\u0001请使用哔哩哔哩手机客户端扫码\u00010": {
-  "where": "扫码登录窗口",
-  "kind": "状态文字",
-  "what": "二维码已显示、等用户用手机扫码时显示"
- },
  "src/renderer/src/LoginDialog.tsx\u0001STATE_TEXT › scanned\u0001已扫码，请在手机上确认登录\u00010": {
   "where": "扫码登录窗口",
   "kind": "状态文字",
@@ -581,15 +601,15 @@
   "kind": "状态文字",
   "what": "手机确认后、窗口关闭前短暂显示"
  },
+ "src/renderer/src/LoginDialog.tsx\u0001LoginDialog › new Error()\u0001网络连接失败\u00010": {
+  "where": "扫码登录窗口",
+  "kind": "报错",
+  "what": "连续三次查询扫码结果都没有回应时显示在二维码下面（通常是主进程给出的具体原因，这句只在没有原因时用），旁边出现刷新二维码"
+ },
  "src/renderer/src/LoginDialog.tsx\u0001LoginDialog › 属性 label\u0001扫码登录\u00010": {
   "where": "扫码登录窗口",
   "kind": "标题",
   "what": "登录窗口的读屏名称，画面上不显示"
- },
- "src/renderer/src/LoginDialog.tsx\u0001LoginDialog › <h2>\u0001扫码登录哔哩哔哩\u00010": {
-  "where": "扫码登录窗口",
-  "kind": "标题",
-  "what": "登录窗口顶部的标题"
  },
  "src/renderer/src/LoginDialog.tsx\u0001LoginDialog › 属性 alt\u0001登录二维码\u00010": {
   "where": "扫码登录窗口",
@@ -670,22 +690,10 @@
   "kind": "标题",
   "what": "引导点亮顶栏房间号输入框时的卡片标题"
  },
- "src/renderer/src/onboarding.ts\u0001TOUR_STEPS › body\u0001输入房间号或粘贴链接即可打开，支持多开，按 Ctrl+L 快速定位。\u00010": {
-  "where": "首次引导第 1 步；使用说明",
-  "kind": "说明文字",
-  "what": "这一步的正文，介绍房间号输入框怎么用",
-  "before": "输入房间号或粘贴链接即可打开，可以同时开多个。按 Ctrl+L 快速定位到这里。"
- },
  "src/renderer/src/onboarding.ts\u0001TOUR_STEPS › title\u0001直播列表\u00010": {
   "where": "首次引导第 2 步；使用说明",
   "kind": "标题",
   "what": "引导点亮顶栏「直播列表」按钮时的卡片标题"
- },
- "src/renderer/src/onboarding.ts\u0001TOUR_STEPS › body\u0001查看收藏和 B 站关注；旁边可看收藏主播动态。\u00010": {
-  "where": "首次引导第 2 步；使用说明",
-  "kind": "说明文字",
-  "what": "这一步的正文，介绍直播列表和旁边的动态按钮",
-  "before": "你的收藏和 B 站关注都在这里，点一下就能打开。旁边的按钮可以查看收藏主播的动态。"
  },
  "src/renderer/src/onboarding.ts\u0001TOUR_STEPS › title\u0001扫码登录\u00010": {
   "where": "首次引导第 3 步；使用说明",
@@ -698,28 +706,6 @@
   "what": "这一步的正文，讲登录的好处；${LOGIN_SAFETY} 是那段登录安全说明",
   "before": "${LOGIN_SAFETY}登录后才能发弹幕、送礼物和看到完整昵称。"
  },
- "src/renderer/src/onboarding.ts\u0001TOUR_STEPS › title\u0001布局方案\u00010": {
-  "where": "首次引导第 4 步；使用说明",
-  "kind": "标题",
-  "what": "引导点亮顶栏「布局」按钮时的卡片标题（已登录为第 3 步）"
- },
- "src/renderer/src/onboarding.ts\u0001TOUR_STEPS › body\u0001将打开的直播间保存为方案，方便一键切换。\u00010": {
-  "where": "首次引导第 4 步；使用说明",
-  "kind": "说明文字",
-  "what": "这一步的正文，介绍布局方案是做什么的",
-  "before": "把一组直播间存成方案，之后可以一键切换。"
- },
- "src/renderer/src/onboarding.ts\u0001TOUR_STEPS › title\u0001工具\u00010": {
-  "where": "首次引导第 5 步；使用说明",
-  "kind": "标题",
-  "what": "引导点亮顶栏工具按钮时的卡片标题（已登录为第 4 步）"
- },
- "src/renderer/src/onboarding.ts\u0001TOUR_STEPS › body\u0001消费账本、搜索与统计、粉丝牌、本地记录总开关。\u00010": {
-  "where": "首次引导第 5 步；使用说明",
-  "kind": "说明文字",
-  "what": "这一步的正文，列出工具菜单里有哪几项",
-  "before": "消费账本、记录搜索与统计、粉丝牌，以及所有房间的本地记录开关（单个房间在栏头的数据库图标）。"
- },
  "src/renderer/src/onboarding.ts\u0001TOUR_STEPS › target\u0001[aria-label=\"打开设置\"]\u00010": {
   "where": "首次引导第 6 步",
   "kind": "内部用",
@@ -729,12 +715,6 @@
   "where": "首次引导第 6 步；使用说明",
   "kind": "标题",
   "what": "引导点亮顶栏设置按钮时的卡片标题（已登录为第 5 步）"
- },
- "src/renderer/src/onboarding.ts\u0001TOUR_STEPS › body\u0001外观、屏蔽、提醒等设置都在这里，可在「使用说明」里重看引导。\u00010": {
-  "where": "首次引导第 6 步；使用说明",
-  "kind": "说明文字",
-  "what": "这一步的正文，说设置里有什么、引导在哪里重看",
-  "before": "外观、屏蔽、提醒等设置都在这里。这份引导随时可以在“使用说明”里再看。"
  },
  "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › title\u0001直播间按钮\u00010": {
   "where": "设置 → 使用说明 → 直播间",
@@ -933,12 +913,6 @@
   "what": "「本地记录」下的要点：「高能时刻」功能是什么",
   "before": "↑ 同上"
  },
- "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › points\u0001设置 → 记录与缓存 里设保留时间\u00010": {
-  "where": "设置 → 使用说明 → 直播间",
-  "kind": "说明文字",
-  "what": "「本地记录」下的要点：在哪里设置记录保留多久",
-  "before": "↑ 同上"
- },
  "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › title\u0001录像\u00010": {
   "where": "设置 → 使用说明 → 直播间",
   "kind": "标题",
@@ -974,6 +948,31 @@
   "what": "「录像」下的要点：提醒退出程序后录像就停",
   "before": "↑ 同上"
  },
+ "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › title\u0001回看\u00010": {
+  "where": "设置 → 使用说明 → 直播间",
+  "kind": "标题",
+  "what": "一组要点的小标题：回看"
+ },
+ "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › points\u0001录像满 10 秒后，向左拖画面进度条\u00010": {
+  "where": "设置 → 使用说明 → 直播间",
+  "kind": "说明文字",
+  "what": "「回看」下的要点：什么时候有进度条、怎么往回看"
+ },
+ "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › points\u0001点「回到最新」回到直播\u00010": {
+  "where": "设置 → 使用说明 → 直播间",
+  "kind": "说明文字",
+  "what": "「回看」下的要点：怎么从回看回到直播"
+ },
+ "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › points\u0001回看时弹幕列表仍是实时的\u00010": {
+  "where": "设置 → 使用说明 → 直播间",
+  "kind": "说明文字",
+  "what": "「回看」下的要点：回看时右侧弹幕不跟着画面倒回去"
+ },
+ "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › points\u0001监控室和置顶弹幕窗里没有进度条\u00010": {
+  "where": "设置 → 使用说明 → 直播间",
+  "kind": "说明文字",
+  "what": "「回看」下的要点：哪些画面上不能回看"
+ },
  "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › title\u0001礼物和 SC\u00010": {
   "where": "设置 → 使用说明 → 直播间",
   "kind": "标题",
@@ -989,18 +988,6 @@
   "where": "设置 → 使用说明 → 直播间",
   "kind": "说明文字",
   "what": "「礼物和 SC」下的要点：每个账号第一次用前要同意风险说明",
-  "before": "↑ 同上"
- },
- "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › points\u0001每笔付款前都要确认\u00010": {
-  "where": "设置 → 使用说明 → 直播间",
-  "kind": "说明文字",
-  "what": "「礼物和 SC」下的要点：每次付款都会先让用户确认",
-  "before": "↑ 同上"
- },
- "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › points\u0001在 设置 → 弹幕与礼物 里关闭\u00010": {
-  "where": "设置 → 使用说明 → 直播间",
-  "kind": "说明文字",
-  "what": "「礼物和 SC」下的要点：在哪里可以关掉这个功能",
   "before": "↑ 同上"
  },
  "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › points\u0001SC「其他金额」填整十的电池数\u00010": {
@@ -1250,16 +1237,6 @@
   "kind": "说明文字",
   "what": "屏蔽名单满 200 人、这个用户又没被屏蔽时显示，告诉去哪里删减"
  },
- "src/renderer/src/UserCardDialog.tsx\u0001UserCardDialog › <p>\u0001已屏蔽，这个用户的消息和进场提示不再显示。\u00010": {
-  "where": "用户资料卡 → 按钮下方",
-  "kind": "说明文字",
-  "what": "这个用户已在屏蔽名单里时显示，说明屏蔽后的效果"
- },
- "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › status\u0001登录后可以为当前账号设置\u00010": {
-  "where": "设置 → 弹幕与礼物 → 付款功能",
-  "kind": "状态文字",
-  "what": "没登录时显示在付款开关名称下方，此时开关点不了"
- },
  "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › status\u0001正在读取…\u00010": {
   "where": "设置 → 弹幕与礼物 → 付款功能",
   "kind": "状态文字",
@@ -1305,33 +1282,40 @@
   "kind": "按钮文字",
   "what": "关闭确认里的按钮：关掉付款，并取消这个账号的预约 SC"
  },
- "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <p>\u0001仅对当前账号生效，换账号需重新启用，修改立即生效。\u00010": {
-  "where": "设置 → 弹幕与礼物 → 付款功能",
-  "kind": "说明文字",
-  "what": "付款开关下方的灰字，说明开关按账号分开、改了立即生效",
-  "before": "只对当前登录的账号生效，换账号需要分别启用。这个开关立即生效，不需要点保存。"
- },
- "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <strong>\u0001实验：SC 自定义金额不限整十\u00010": {
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <strong>\u0001赠送前核对订单\u00010": {
   "where": "设置 → 弹幕与礼物 → 付款功能",
   "kind": "选项",
-  "what": "实验开关：打开后 SC 自己填的金额可以不是整十，改了立即生效"
+  "what": "是否在送礼、使用背包礼物或发送 SC 前核对订单"
  },
- "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <small>\u0001SC「其他金额」可填任意整数电池（如 301）。网页端仅限整十，实际处理以 B 站为准。\u00010": {
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <small>\u0001关闭后，送礼和发 SC 可直接付款，背包礼物直接送出。\u00010": {
   "where": "设置 → 弹幕与礼物 → 付款功能",
   "kind": "说明文字",
-  "what": "实验开关名称下方的小字，说明能填什么和不确定的地方",
-  "before": "发送 SC 时「其他金额」可以填任意整数电池（比如 301）。B 站网页端只允许整十，服务器会拒绝、照此扣款还是按别的金额处理，目前不知道。"
+  "what": "关闭核对后的直接付款和库存消耗"
  },
- "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › 属性 aria-label\u0001实验：SC 自定义金额不限整十\u00010": {
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › 属性 aria-label\u0001赠送前核对订单\u00010": {
   "where": "设置 → 弹幕与礼物 → 付款功能",
-  "kind": "图标按钮名称",
-  "what": "实验开关给读屏软件读的名称，界面上不显示"
+  "kind": "开关名称",
+  "what": "订单核对开关的读屏名称"
  },
- "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <p>\u0001开启后，非整十订单确认前需手动输入金额，结果以 B 站账单为准。\u00010": {
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <strong>\u0001大额付款时输入金额\u00010": {
+  "where": "设置 → 弹幕与礼物 → 付款功能",
+  "kind": "选项",
+  "what": "单笔满 100 元时是否需要手动输入金额"
+ },
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <small>\u0001单笔满 ¥{yuan(HIGH_VALUE_GOLD)} 时，即使跳过核对也要输入金额。\u00010": {
   "where": "设置 → 弹幕与礼物 → 付款功能",
   "kind": "说明文字",
-  "what": "实验开关下方的灰字，说明关和开各是什么效果",
-  "before": "关闭时「其他金额」和网页端一样只接受整十的电池数量。开着时，这样的订单确认前必须手动输入金额，结果请到 B 站核对。立即生效。"
+  "what": "金额门槛及其与核对订单开关的关系"
+ },
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › 属性 aria-label\u0001大额付款时输入金额\u00010": {
+  "where": "设置 → 弹幕与礼物 → 付款功能",
+  "kind": "开关名称",
+  "what": "大额付款开关的读屏名称"
+ },
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › <p>\u0001修改立即生效，仅限当前账号。预约 SC 仍需输入金额。\u00010": {
+  "where": "设置 → 弹幕与礼物 → 付款功能",
+  "kind": "说明文字",
+  "what": "说明账号范围、立即生效和预约 SC 的确认要求"
  },
  "src/renderer/src/preferencesTransfer.ts\u0001collectPreferenceReport › new Error()\u0001本机设置数据异常，无法读取\u00010": {
   "where": "设置 → 设置搬运",
@@ -1347,11 +1331,6 @@
   "where": "启动应用时",
   "kind": "内部用",
   "what": "启动时发现上次导入的恢复记录坏了时产生；界面显示的是另一句，这句看不到"
- },
- "src/renderer/src/preferencesTransfer.ts\u0001applyPreferenceImport › new Error()\u0001设置导入正在进行，请稍后再试\u00010": {
-  "where": "设置 → 设置搬运 → 导入设置",
-  "kind": "报错",
-  "what": "上一次导入还没做完又触发导入时，红字显示在导入区下方"
  },
  "src/renderer/src/preferencesTransfer.ts\u0001performImport › new Error()\u0001上次设置导入尚未恢复，请重新打开应用后再试\u00010": {
   "where": "设置 → 设置搬运 → 导入设置",
@@ -1413,11 +1392,6 @@
   "kind": "状态文字",
   "what": "这个直播间已开播但同时录像数已满、在排队时显示；${…} 是同时录像上限"
  },
- "src/renderer/src/RecorderSettings.tsx\u0001RecorderSettings › 返回值\u0001等待开播${lastOf(id) ? ` · 上一场已保存 ${clock(lastOf(id)!.ms)} · ${megabytes(lastOf(id)!.bytes)}` : ''}\u00010": {
-  "where": "设置 → 直播画面 → 录像列表",
-  "kind": "状态文字",
-  "what": "自动录像名单里的直播间还没开播时显示；后半句是上一场录像的时长和大小"
- },
  "src/renderer/src/RecorderSettings.tsx\u0001RecorderSettings › 返回值\u0001等待开播（仅录下一场）· ${recordQualityName(state.qn ?? settings.qn)} · ${splitLabel(state.splitMinutes ?? settings.splitMinutes)}\u00010": {
   "where": "设置 → 直播画面 → 录像列表",
   "kind": "状态文字",
@@ -1458,11 +1432,6 @@
   "kind": "悬停提示",
   "what": "自动录像名单里的直播间，鼠标停在「取消等待」上时显示",
   "before": "不再按这一次选的录下一场；自动录像照常"
- },
- "src/renderer/src/RecorderSettings.tsx\u0001RecorderSettings › 属性 title\u0001不再等这个直播间开播\u00010": {
-  "where": "设置 → 直播画面 → 录像列表",
-  "kind": "悬停提示",
-  "what": "不在自动名单里、手动开始的录像，鼠标停在「取消等待」上时显示"
  },
  "src/renderer/src/RecorderSettings.tsx\u0001RecorderSettings › <button>\u0001停止\u00010": {
   "where": "设置 → 直播画面 → 录像列表",
@@ -1723,25 +1692,25 @@
   "kind": "按钮文字",
   "what": "保存对词典的全部修改，保存后才起作用"
  },
+ "src/renderer/src/RiskDictionaryEditor.tsx\u0001RiskDictionaryEditor › <p>\u0001词典已在别处更新[button]\u00010": {
+  "where": "独轮车面板 → 本地风险词典",
+  "kind": "状态文字",
+  "what": "这里有没保存的修改时，词典在另一个房间的面板或预览里被保存，显示在保存按钮下方"
+ },
+ "src/renderer/src/RiskDictionaryEditor.tsx\u0001RiskDictionaryEditor › <button>\u0001放弃修改并载入\u00010": {
+  "where": "独轮车面板 → 本地风险词典",
+  "kind": "按钮文字",
+  "what": "丢掉这里没保存的修改，换成别处刚保存的词典"
+ },
  "src/renderer/src/RiskDictionaryEditor.tsx\u0001RiskDictionaryEditor › setError()\u0001已保存\u00010": {
   "where": "独轮车面板 → 本地风险词典",
   "kind": "状态文字",
   "what": "词典保存成功后，显示在词典按钮下方"
  },
- "src/renderer/src/SettingsAbout.tsx\u0001UpdateSection › 比较\u0001已取消下载\u00010": {
-  "where": "设置 → 关于 → 版本更新",
-  "kind": "内部用",
-  "what": "用来认出「用户自己取消了下载」，这种情况不显示报错；本身不显示"
- },
  "src/renderer/src/SettingsAbout.tsx\u0001UpdateSection › <h3>\u0001版本更新\u00010": {
   "where": "设置 → 关于 → 版本更新",
   "kind": "标题",
   "what": "关于页里检查和下载更新这一块的标题"
- },
- "src/renderer/src/SettingsAbout.tsx\u0001UpdateSection › <p>\u0001正在下载 ${latest}：${megabytes(progress.received)} / ${megabytes(progress.total)}\u00010": {
-  "where": "设置 → 关于 → 版本更新",
-  "kind": "状态文字",
-  "what": "下载更新期间显示；依次是新版本号、已下载大小、总大小"
  },
  "src/renderer/src/SettingsAbout.tsx\u0001UpdateSection › <>\u0001有新版本 <b>{latest}</b>（当前 {current}），可直接更新，约 {megabytes(offer.size)}。\u00010": {
   "where": "设置 → 关于 → 版本更新",
@@ -1764,11 +1733,6 @@
   "kind": "状态文字",
   "what": "检查过且没有新版本时显示；${…} 是上次成功检查的时间"
  },
- "src/renderer/src/SettingsAbout.tsx\u0001UpdateSection › <p>\u0001还没有检查过。\u00010": {
-  "where": "设置 → 关于 → 版本更新",
-  "kind": "状态文字",
-  "what": "这台电脑上从没成功检查过更新时显示"
- },
  "src/renderer/src/SettingsAbout.tsx\u0001UpdateSection › 属性 aria-label\u0001下载进度\u00010": {
   "where": "设置 → 关于 → 版本更新",
   "kind": "图标按钮名称",
@@ -1779,11 +1743,6 @@
   "kind": "状态文字",
   "what": "下载的新版本启动失败被退回时显示；前后是失败的版本和现在用的版本",
   "before": "{update.failed} 没能启动，已自动回到 {current}。可以重新下载再试一次，或到发布页下载完整安装包。"
- },
- "src/renderer/src/SettingsAbout.tsx\u0001UpdateSection › <p>\u0001最近一次检查失败。{update.checkedAt ? '上方显示上次成功检查的结果。' : '请检查网络后重试。'}\u00010": {
-  "where": "设置 → 关于 → 版本更新",
-  "kind": "状态文字",
-  "what": "最近一次检查更新没成功时显示；后半句按以前是否成功检查过二选一"
  },
  "src/renderer/src/SettingsAbout.tsx\u0001UpdateSection › <button>\u0001取消下载\u00010": {
   "where": "设置 → 关于 → 版本更新",
@@ -1830,12 +1789,6 @@
   "kind": "图标按钮名称",
   "what": "自动检查勾选框给读屏软件读的名称，界面上不显示"
  },
- "src/renderer/src/SettingsAbout.tsx\u0001UpdateSection › <p>\u0001仅向 GitHub 查询最新版本号，不上传任何个人或设备信息，也不自动下载。\u00010": {
-  "where": "设置 → 关于 → 版本更新",
-  "kind": "说明文字",
-  "what": "自动检查勾选项下方的灰字，说明默认关闭和查询时发出什么",
-  "before": "默认关闭，关闭时只在你点「检查更新」时查询。检查时向 GitHub 查询这个项目最新发布的版本，不带登录信息，也不带任何能认出你或这台电脑的内容。检查不会下载任何东西：只改了应用自身代码的版本，可以点「下载并更新」在这里更新，校验签名后在下次启动时生效，启动不了会自动退回原来的版本；改动了底层组件的版本，需要到发布页重新下载安装。"
- },
  "src/renderer/src/SettingsAbout.tsx\u0001SettingsAbout › 类型\u0001已复制\u00010": {
   "where": "设置 → 关于",
   "kind": "内部用",
@@ -1855,11 +1808,6 @@
   "where": "设置 → 关于 → 复制版本信息",
   "kind": "说明文字",
   "what": "界面上不显示；复制出的文字里的一行，${…} 是操作系统名称和版本"
- },
- "src/renderer/src/SettingsAbout.tsx\u0001SettingsAbout › <p>\u0001本地运行的哔哩哔哩直播观众工具{info ? ` · 版本 ${info.version}` : ''}{INTERNAL ? ' · 内部测试版' : ''}\u00010": {
-  "where": "设置 → 关于",
-  "kind": "说明文字",
-  "what": "应用名下方的一行介绍；后面接版本号，内部测试版再加一个标记"
  },
  "src/renderer/src/SettingsAbout.tsx\u0001SettingsAbout › <dt>\u0001系统\u00010": {
   "where": "设置 → 关于",
@@ -1905,29 +1853,6 @@
   "where": "设置 → 关于 → 说明",
   "kind": "标题",
   "what": "关于页里四条声明上方的标题"
- },
- "src/renderer/src/SettingsAbout.tsx\u0001SettingsAbout › <li>\u0001非官方客户端，使用 B 站网页接口，官方调整后部分功能可能失效。\u00010": {
-  "where": "设置 → 关于 → 说明",
-  "kind": "说明文字",
-  "what": "声明第 1 条：不是官方工具，B 站改动后功能可能失效",
-  "before": "非官方工具，与哔哩哔哩无关。使用网页内部接口，B 站调整后部分功能可能失效。"
- },
- "src/renderer/src/SettingsAbout.tsx\u0001SettingsAbout › <li>\u0001登录信息、弹幕记录和消费账本只保存在本机。消费和订单以 B 站为准。\u00010": {
-  "where": "设置 → 关于 → 说明",
-  "kind": "说明文字",
-  "what": "声明第 2 条：数据只存在本机，消费以 B 站为准"
- },
- "src/renderer/src/SettingsAbout.tsx\u0001SettingsAbout › <li>\u0001运行日志保存在数据目录的 logs 文件夹（上限约 2 MB），仅存本机，反馈问题时可附上。\u00010": {
-  "where": "设置 → 关于 → 说明",
-  "kind": "说明文字",
-  "what": "声明第 3 条：出错记录存在哪里、多大、不上传",
-  "before": "运行中的警告和错误记在数据目录的 logs 文件夹里（最多约 2 MB），不会上传；反馈问题时可以附上。"
- },
- "src/renderer/src/SettingsAbout.tsx\u0001SettingsAbout › <li>\u0001更新需手动确认后才会下载。安装包未签名，Windows 可能提示未知发布者。\u00010": {
-  "where": "设置 → 关于 → 说明",
-  "kind": "说明文字",
-  "what": "声明第 4 条：更新要手动点才下载，安装包没签名",
-  "before": "不会自己下载或安装更新，新版本要你点了才下载（见上面的「版本更新」）；安装包未签名，Windows 可能提示未知发布者。"
  },
  "src/renderer/src/SettingsAbout.tsx\u0001SettingsAbout › <h3>\u0001开源组件\u00010": {
   "where": "设置 → 关于 → 开源组件",
@@ -2089,11 +2014,6 @@
   "where": "设置 → 外观 → 我的气泡",
   "kind": "说明文字",
   "what": "用所选颜色画出的一条示例气泡，供预览效果"
- },
- "src/renderer/src/SettingsDialog.tsx\u0001SettingsDialog › <p>\u0001只改变你自己发的消息，文字颜色会自动适配。\u00010": {
-  "where": "设置 → 外观 → 我的气泡",
-  "kind": "说明文字",
-  "what": "说明这个颜色只用在自己发的消息上，字色自动配"
  },
  "src/renderer/src/SettingsDialog.tsx\u0001SettingsDialog › <h4>\u0001发送历史\u00010": {
   "where": "设置 → 弹幕与礼物",
@@ -2982,11 +2902,6 @@
   "kind": "提示条",
   "what": "导出成功提示里的补充：记了播放偏好的房间超过上限，多出的没写进文件；{…}是房间数"
  },
- "src/renderer/src/SettingsTransfer.tsx\u0001SettingsTransfer › toast()\u0001设置已导出。${notes.join('；')}。\u00010": {
-  "where": "设置 → 设置搬运 → 导出后",
-  "kind": "提示条",
-  "what": "导出成功但有内容没包含时弹出；{…}是上面一两句补充"
- },
  "src/renderer/src/SettingsTransfer.tsx\u0001SettingsTransfer › toast()\u0001设置已导出\u00010": {
   "where": "设置 → 设置搬运 → 导出后",
   "kind": "提示条",
@@ -3522,11 +3437,6 @@
   "what": "这个直播间正在出声时，鼠标停在耳机按钮上显示",
   "before": "正在收听这个房间，点一下静音（画面继续播放）"
  },
- "src/renderer/src/ListenButton.tsx\u0001ListenButton › 属性 title\u0001收听这个房间\u00010": {
-  "where": "直播间标题栏等 → 收听按钮",
-  "kind": "悬停提示",
-  "what": "这个直播间没出声时，鼠标停在耳机按钮上显示"
- },
  "src/renderer/src/ListenButton.tsx\u0001ListenButton › <span>\u0001收听中\u00010": {
   "where": "监控室 → 画面控制条 → 收听按钮",
   "kind": "按钮文字",
@@ -3587,12 +3497,12 @@
   "kind": "悬停提示",
   "what": "补帧的程序没能加载出来时的悬停提示；同开超分时画面增强上也显示这句"
  },
- "src/renderer/src/LivePlayer.tsx\u0001LivePlayer › setMessage()\u0001所选编码起播失败，正在恢复自动选择\u00010": {
+ "src/renderer/src/streamRetry.ts\u0001planFailure › message\u0001所选编码起播失败，正在恢复自动选择\u00010": {
   "where": "直播画面 → 中央",
   "kind": "状态文字",
   "what": "手动指定的编码播不起来、自动改回自动选择时短暂显示"
  },
- "src/renderer/src/LivePlayer.tsx\u0001LivePlayer › setMessage()\u0001${text}，稍后自动重试\u00010": {
+ "src/renderer/src/streamRetry.ts\u0001planFailure › message\u0001${text}，稍后自动重试\u00010": {
   "where": "直播画面 → 中央",
   "kind": "报错",
   "what": "快速重连几次都失败后显示，旁边有「重试」按钮，之后仍会定时再试；{text}是失败原因"
@@ -3652,16 +3562,6 @@
   "kind": "报错",
   "what": "FLV 格式的直播流出现网络以外的错误（如解码）时显示；{detail}是英文错误代号"
  },
- "src/renderer/src/LivePlayer.tsx\u0001LivePlayer › 正则比较\u0001/未开播|不支持/\u00010": {
-  "where": "界面上不显示",
-  "kind": "内部用",
-  "what": "用来认出后台报错里的「未开播」或「不支持」，认出就原样显示、不自动重连"
- },
- "src/renderer/src/LivePlayer.tsx\u0001LivePlayer › .includes() 比较\u0001未开播\u00010": {
-  "where": "界面上不显示",
-  "kind": "内部用",
-  "what": "用来认出后台报错里的「未开播」，认出就把画面当成未开播、等开播后自动开始"
- },
  "src/renderer/src/LivePlayer.tsx\u0001LivePlayer › title\u0001直播间 ${roomId}\u00010": {
   "where": "系统媒体控制面板",
   "kind": "标题",
@@ -3682,6 +3582,11 @@
   "kind": "悬停提示",
   "what": "鼠标停在「画面弹幕」开关上时，说明打开后会怎样",
   "before": "聚焦和画面全屏时，把实时弹幕叠在画面上"
+ },
+ "src/renderer/src/PictureDanmaku.tsx\u0001PictureDanmakuControls › <p>\u0001系统已关闭动画效果，暂不显示\u00010": {
+  "where": "直播画面 → 控制条 → 更多 → 画面弹幕",
+  "kind": "状态文字",
+  "what": "画面弹幕打开、但系统开着「减少动态效果」（关闭了动画效果）时显示在滑块上方；画面上不会出现弹幕"
  },
  "src/renderer/src/PictureDanmaku.tsx\u0001PictureDanmakuControls › <span>\u0001画面弹幕\u00010": {
   "where": "直播画面 → 控制条 → 更多",
@@ -4248,150 +4153,25 @@
   "kind": "状态文字",
   "what": "事件记录：这条流只有声音，自动改用另一种格式；前面带时间"
  },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › setNotice()\u0001切换未完成\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断 → 换线路按钮下方",
+ "src/renderer/src/PlayerDiagnostics.tsx\u0001eventNames › from-recording\u0001从录像连接起播\u00010": {
+  "where": "直播画面 → 更多 → 播放诊断 → 最近事件列表",
   "kind": "状态文字",
-  "what": "换线路或换编码途中播放出错、暂停或下播时显示"
+  "what": "事件记录：房间正在录像，画面直接用录像连接里已有的最近几秒起播；前面带时间"
  },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › setNotice()\u0001已切换线路\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断 → 换线路按钮下方",
+ "src/renderer/src/PlayerDiagnostics.tsx\u0001eventNames › own-connection\u0001已换到自己的连接\u00010": {
+  "where": "直播画面 → 更多 → 播放诊断 → 最近事件列表",
   "kind": "状态文字",
-  "what": "点「换一条线路」后确实换到了另一条线路时显示"
+  "what": "事件记录：从录像连接起播后，画面已在一个关键帧处换到自己的直播连接；前面带时间"
  },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › setNotice()\u0001已重新连接，仍使用原线路\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断 → 换线路按钮下方",
+ "src/renderer/src/PlayerDiagnostics.tsx\u0001eventNames › stay-on-recording\u0001继续用录像连接\u00010": {
+  "where": "直播画面 → 更多 → 播放诊断 → 最近事件列表",
   "kind": "状态文字",
-  "what": "点「换一条线路」后重连了，但分到的还是原来那条时显示"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › setNotice()\u0001已重新连接\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断 → 换线路按钮下方",
-  "kind": "状态文字",
-  "what": "点「换一条线路」后重连成功，但无法判断线路变没变时显示"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › setNotice()\u0001已切换编码策略\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断 → 换线路按钮下方",
-  "kind": "状态文字",
-  "what": "在「编码」里选了一种编码并成功用上时显示"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › setNotice()\u0001已回退到自动选择\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断 → 换线路按钮下方",
-  "kind": "状态文字",
-  "what": "选的编码没能用上、自动改回「自动」时显示"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › values\u0001状态\u00010": {
-  "where": "复制出去的播放诊断",
-  "kind": "标签",
-  "what": "复制的诊断里「状态」一行的名字；面板上不显示这个词"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › values\u0001清晰度\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "标签",
-  "what": "这一行显示想要的清晰度和实际拿到的清晰度"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › values\u0001请求／实际\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断 → 「清晰度」旁小字",
-  "kind": "说明文字",
-  "what": "说明清晰度一行斜线前后两个值分别是请求的和实际的"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › values\u0001格式\u00010": {
-  "where": "复制出去的播放诊断",
-  "kind": "标签",
-  "what": "复制的诊断里直播流格式一行的名字；面板上不显示这个词"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › values\u0001分辨率\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "标签",
-  "what": "这一行显示画面的宽 × 高"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › values\u0001缓冲时长\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "标签",
-  "what": "这一行显示画面比最新数据晚多少秒"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › values\u0001${state.buffer.ahead.toFixed(2)} 秒\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断 → 「缓冲领先」一行",
-  "kind": "状态文字",
-  "what": "缓冲领先一行的数值；${…} 是秒数，两位小数"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › values\u0001最近一次采样\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "标签",
-  "what": "这一行显示最近一秒里丢了几帧、一共几帧"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › values\u0001丢帧／总帧\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断 → 「最近一次采样」旁小字",
-  "kind": "说明文字",
-  "what": "说明这一行斜线前后两个值分别是丢帧数和总帧数"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › values\u0001播放列表线路\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "标签",
-  "what": "直播流是 HLS 格式时，这一行显示播放列表来自哪台服务器"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › values\u0001线路\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "标签",
-  "what": "直播流不是 HLS 格式时，这一行显示直播流来自哪台服务器"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › values.push()\u0001最近分段线路\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "标签",
-  "what": "仅 HLS 格式出现；这一行显示最近一段视频来自哪台服务器"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › window.api.clipboard.copy()\u0001Kaleido ${info.version} · 房间 ${roomId}\u00010": {
-  "where": "复制出去的播放诊断",
-  "kind": "说明文字",
-  "what": "复制的诊断文字的第一行；两个值是软件版本号和房间号"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › toast()\u0001已复制播放诊断\u00010": {
-  "where": "点「复制播放诊断」后",
-  "kind": "提示条",
-  "what": "诊断内容已复制到剪贴板时弹出"
+  "what": "事件记录：画面自己的连接连不上或一直跟不上，画面继续用录像连接，录像连接结束时再重连；前面带时间"
  },
  "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › <span>\u0001播放诊断\u00010": {
   "where": "直播画面 → 更多",
   "kind": "标题",
   "what": "可展开的一栏；点了展开或收起播放状态、线路等诊断信息"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › 比较\u0001状态\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "内部用",
-  "what": "用来把「状态」一行从列表里排除，须与 101 行的词一致"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › 比较\u0001格式\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "内部用",
-  "what": "用来把「格式」一行从列表里排除，须与 103 行的词一致"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › 属性 aria-label\u0001最近的线路事件\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断 → 最近事件列表",
-  "kind": "标签",
-  "what": "最近 6 条事件列表的名称，不显示，只给读屏软件念"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › <button>\u0001换一条线路\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "按钮文字",
-  "what": "点了断开重连，尝试换一条服务器线路；能换时才出现"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › <label>\u0001编码[select]\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "标签",
-  "what": "编码下拉框前的字；选了让直播流改用指定的视频编码"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › 属性 aria-label\u0001播放编码\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "标签",
-  "what": "编码下拉框的名称，不显示，只给读屏软件念"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › <p>\u0001正在切换…\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断 → 换线路按钮下方",
-  "kind": "状态文字",
-  "what": "点了换线路或换编码、还没播出新画面时显示，带转圈图标"
- },
- "src/renderer/src/PlayerDiagnostics.tsx\u0001PlayerDiagnostics › <button>\u0001复制播放诊断\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "按钮文字",
-  "what": "点了把上面的诊断信息和最近事件复制成文字"
  },
  "src/renderer/src/playerMirror.ts\u0001createMirror › console.warn()\u0001[player] 小窗画面停住，已重新捕获\u00010": {
   "where": "后台日志（界面上不显示）",
@@ -4607,17 +4387,6 @@
   "where": "录像提示条",
   "kind": "提示条",
   "what": "录像结束并保存后弹出；值是房间名、时长、大小、文件数"
- },
- "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › toast()\u0001已开始录像，画质${savedQuality(ours, settingsQn)}，保存至 ${ours.file ? folderOf(ours.file) : recorder?.folder ?? '录像文件夹'}\u00010": {
-  "where": "点「开始录像」之后",
-  "kind": "提示条",
-  "what": "手动开始的录像真正录上后弹出；值是实际画质和保存的文件夹"
- },
- "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › toast()\u0001已预约开播后录制本场（${recordQualityName(ours.qn ?? settingsQn)} · ${splitLabel(ours.splitMinutes ?? recorder?.settings.splitMinutes ?? 0)}）\u00010": {
-  "where": "点「开播后录像」之后",
-  "kind": "提示条",
-  "what": "主播没开播、改为等开播再录时弹出；括号里是画质和分段",
-  "before": "还没有开播：开播时自动开始录这一场（${recordQualityName(ours.qn ?? settingsQn)}，${splitLabel(ours.splitMinutes ?? recorder?.settings.splitMinutes ?? 0)}）"
  },
  "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › title\u0001录像（已开启自动录像），点击管理\u00010": {
   "where": "直播间标题栏 → 录像按钮",
@@ -4852,10 +4621,10 @@
   "kind": "标题",
   "what": "没在录时录像面板顶部的标题"
  },
- "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › head()\u0001原样保存直播流，不打开画面也能录。\u00010": {
+ "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › head()\u0001录制时可拖画面进度条回看。\u00010": {
   "where": "直播间标题栏 → 录像面板",
   "kind": "说明文字",
-  "what": "没在录时标题下面，说明录的是什么、之后怎么查看和停止"
+  "what": "没在录时标题下面，说明录着的直播能在画面上往回拖着看"
  },
  "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › <span>\u0001上一次录像已停止：{state.message ?? '出错'}\u00010": {
   "where": "直播间标题栏 → 录像面板",
@@ -4887,11 +4656,6 @@
   "kind": "状态文字",
   "what": "刚打开面板、正在查直播状态和磁盘空间时显示"
  },
- "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › <span>\u0001正在直播，可以开始\u00010": {
-  "where": "直播间标题栏 → 录像面板",
-  "kind": "状态文字",
-  "what": "开始前检查：查到主播正在直播"
- },
  "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › <span>\u0001没有读到直播状态\u00010": {
   "where": "直播间标题栏 → 录像面板",
   "kind": "状态文字",
@@ -4901,11 +4665,6 @@
   "where": "直播间标题栏 → 录像面板",
   "kind": "状态文字",
   "what": "开始前检查：查到直播间在轮播、没有真正直播"
- },
- "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › <b>\u0001还没有开播\u00010": {
-  "where": "直播间标题栏 → 录像面板",
-  "kind": "状态文字",
-  "what": "开始前检查：查到主播没开播"
  },
  "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › <small>\u0001已开启自动录像；如需单独指定下一场参数，请点「开播后录像」。\u00010": {
   "where": "直播间标题栏 → 录像面板",
@@ -4932,11 +4691,6 @@
   "where": "直播间标题栏 → 录像面板",
   "kind": "状态文字",
   "what": "开始前检查：空间够用时显示保存位置的剩余空间；值是剩余空间"
- },
- "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › <span>\u0001同时录像已满 {MAX_RECORDINGS} 个，请先停掉一个\u00010": {
-  "where": "直播间标题栏 → 录像面板",
-  "kind": "状态文字",
-  "what": "同时在录的直播间到了上限时显示，此时开始按钮不可点；值是上限 8"
  },
  "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › <label>\u0001画质[select]\u00010": {
   "where": "直播间标题栏 → 录像面板",
@@ -4983,11 +4737,6 @@
   "where": "直播间标题栏 → 录像面板",
   "kind": "图标按钮名称",
   "what": "「更改…」按钮的完整名称（读屏用）"
- },
- "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › 属性 title\u0001所有录像共用这个位置\u00010": {
-  "where": "直播间标题栏 → 录像面板",
-  "kind": "悬停提示",
-  "what": "「更改…」按钮的悬停说明：改了对所有直播间的录像都生效"
  },
  "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › <button>\u0001关闭提示\u00010": {
   "where": "直播间标题栏 → 录像面板",
@@ -5169,6 +4918,11 @@
   "where": "置顶弹幕窗 → 工具栏",
   "kind": "悬停提示",
   "what": "「锁定」按钮的悬停说明；值是解锁快捷键 Ctrl+Alt+L"
+ },
+ "src/renderer/src/OverlayApp.tsx\u0001OverlayApp › 属性 title\u0001锁定后鼠标穿透；在主窗口解锁\u00010": {
+  "where": "置顶弹幕窗 → 工具栏",
+  "kind": "悬停提示",
+  "what": "「锁定」按钮的悬停说明，解锁快捷键没注册上（被别的程序占用）时显示"
  },
  "src/renderer/src/OverlayApp.tsx\u0001OverlayApp › 属性 aria-label\u0001关闭置顶弹幕窗\u00010": {
   "where": "置顶弹幕窗 → 工具栏",
@@ -5482,11 +5236,6 @@
   "kind": "标签",
   "what": "已打开直播间列表的名称，只给读屏软件，界面上看不到"
  },
- "src/renderer/src/FocusNavigation.tsx\u0001FocusNavigation › <li>\u0001直播间 ${typedRoom} 还没有打开，按 Enter 打开\u00010": {
-  "where": "聚焦模式 → 直播导航 → 已打开",
-  "kind": "空状态",
-  "what": "输入的是房间号、但它还没打开时显示在列表里；值是房间号"
- },
  "src/renderer/src/FocusNavigation.tsx\u0001FocusNavigation › <li>\u0001没有匹配的已打开直播间\u00010": {
   "where": "聚焦模式 → 直播导航 → 已打开",
   "kind": "空状态",
@@ -5727,20 +5476,10 @@
   "kind": "状态文字",
   "what": "标在方案名后面，表示现在打开的直播间正是这个方案"
  },
- "src/renderer/src/LayoutMenu.tsx\u0001LayoutMenu › <button>\u0001取消\u00011": {
-  "where": "顶栏 → 布局方案面板 → 删除",
-  "kind": "按钮文字",
-  "what": "点了垃圾桶后出现，放弃删除这个方案"
- },
- "src/renderer/src/LayoutMenu.tsx\u0001LayoutMenu › <button>\u0001确认删除\u00010": {
-  "where": "顶栏 → 布局方案面板 → 删除",
-  "kind": "按钮文字",
-  "what": "点了垃圾桶后出现，点它才真的删掉这个方案"
- },
  "src/renderer/src/LayoutMenu.tsx\u0001LayoutMenu › 属性 aria-label\u0001用当前布局覆盖「${layout.name}」\u00010": {
   "where": "顶栏 → 布局方案面板 → 方案列表",
   "kind": "图标按钮名称",
-  "what": "方案右侧的保存图标：把方案内容换成现在打开的直播间；括号里是方案名"
+  "what": "方案右侧的保存图标：点了出现取消和确认覆盖；括号里是方案名"
  },
  "src/renderer/src/LayoutMenu.tsx\u0001LayoutMenu › 属性 title\u0001用当前打开的房间覆盖\u00010": {
   "where": "顶栏 → 布局方案面板 → 方案列表",
@@ -5933,11 +5672,6 @@
   "kind": "悬停提示",
   "what": "鼠标停在「加入房间栏」图标上时显示，说明普通界面也会打开它",
   "before": "加入房间栏：普通模式里也打开这个房间"
- },
- "src/renderer/src/MonitorWall.tsx\u0001WallTile › 属性 aria-label\u0001关闭这个直播间\u00010": {
-  "where": "监控室 → 画面格 → 角上按钮",
-  "kind": "图标按钮名称",
-  "what": "仅监控室的直播间上的 × 按钮：点了关闭这个直播间"
  },
  "src/renderer/src/MonitorWall.tsx\u0001WallTile › 属性 aria-label\u0001从监控室移除\u00010": {
   "where": "监控室 → 画面格 → 角上按钮",
@@ -6157,17 +5891,27 @@
   "kind": "状态文字",
   "what": "拖着画面还没到落点时给读屏软件读，界面上不显示；括号里是主播名"
  },
- "src/renderer/src/MonitorWall.tsx\u0001MonitorWall › <div>\u0001已打开的房间均未开播\u00010": {
+ "src/renderer/src/MonitorWall.tsx\u0001MonitorWall › <p>\u0001已打开的房间均未开播\u00010": {
   "where": "监控室 → 画面区中间",
   "kind": "空状态",
   "what": "勾了「只看开播中」而没有直播间在开播时显示"
+ },
+ "src/renderer/src/MonitorWall.tsx\u0001MonitorWall › <button>\u0001显示全部\u00010": {
+  "where": "监控室 → 只看开播中且没有开播房间时",
+  "kind": "按钮",
+  "what": "关掉「只看开播中」，显示全部房间"
+ },
+ "src/renderer/src/MonitorWall.tsx\u0001MonitorWall › <button>\u0001打开直播列表\u00010": {
+  "where": "监控室 → 只看开播中且没有开播房间时",
+  "kind": "按钮",
+  "what": "打开直播列表抽屉，添加或打开房间"
  },
  "src/renderer/src/MonitorWall.tsx\u0001MonitorWall › <p>\u0001监控室里没有画面\u00010": {
   "where": "监控室 → 画面区中间",
   "kind": "空状态",
   "what": "监控室里一个直播间都没有时显示（没勾「只看开播中」）"
  },
- "src/renderer/src/MonitorWall.tsx\u0001MonitorWall › <button>\u0001打开直播列表\u00010": {
+ "src/renderer/src/MonitorWall.tsx\u0001MonitorWall › <button>\u0001打开直播列表\u00011": {
   "where": "监控室 → 画面区中间",
   "kind": "按钮文字",
   "what": "空监控室里的按钮：打开直播列表去添加直播间"
@@ -6237,20 +5981,10 @@
   "kind": "悬停提示",
   "what": "鼠标停在粘贴图标上时显示"
  },
- "src/renderer/src/JoinForm.tsx\u0001JoinForm › 属性 aria-label\u0001正在添加直播间\u00010": {
-  "where": "顶栏 → 直播间号输入框",
-  "kind": "图标按钮名称",
-  "what": "正在打开直播间时，添加按钮给读屏软件读的名称"
- },
  "src/renderer/src/JoinForm.tsx\u0001JoinForm › 属性 aria-label\u0001添加直播间\u00010": {
   "where": "顶栏 → 直播间号输入框",
   "kind": "图标按钮名称",
-  "what": "平时添加按钮给读屏软件读的名称"
- },
- "src/renderer/src/JoinForm.tsx\u0001JoinForm › <span>\u0001连接中…\u00010": {
-  "where": "顶栏 → 直播间号输入框",
-  "kind": "按钮文字",
-  "what": "正在打开直播间时，添加按钮上显示的字"
+  "what": "添加按钮给读屏软件读的名称；房间打开期间也可以接着添加下一个"
  },
  "src/renderer/src/JoinForm.tsx\u0001JoinForm › <span>\u0001添加直播间\u00010": {
   "where": "顶栏 → 直播间号输入框",
@@ -6276,11 +6010,6 @@
   "where": "直播列表 → 我的收藏 → 添加收藏",
   "kind": "报错",
   "what": "保存收藏时没填直播间号或链接，显示在列表底部红字处"
- },
- "src/renderer/src/LiveDirectory.tsx\u0001LiveDirectory › Error()\u0001这个直播间已经收藏了\u00010": {
-  "where": "直播列表 → 我的收藏 → 添加收藏",
-  "kind": "报错",
-  "what": "要保存的直播间已经在收藏里时，显示在列表底部红字处"
  },
  "src/renderer/src/LiveDirectory.tsx\u0001LiveDirectory › Error()\u0001最多收藏 100 个直播间\u00010": {
   "where": "直播列表 → 我的收藏 → 添加收藏",
@@ -6473,11 +6202,6 @@
   "kind": "图标按钮名称",
   "what": "已打开的直播间的卡片给读屏软件读的名称，点卡片会关闭它；后面是主播名"
  },
- "src/renderer/src/LiveDirectory.tsx\u0001LiveDirectory › 属性 title\u0001点击关闭这个直播间\u00010": {
-  "where": "直播列表 → 卡片",
-  "kind": "悬停提示",
-  "what": "鼠标停在已打开的直播间的卡片上时显示，说明点了会关闭它"
- },
  "src/renderer/src/LiveDirectory.tsx\u0001LiveDirectory › <small>\u0001直播中\u00010": {
   "where": "直播列表 → 卡片",
   "kind": "状态文字",
@@ -6558,11 +6282,6 @@
   "kind": "图标按钮名称",
   "what": "垃圾桶图标：点一次变成 ✓，再点一次才移除这个收藏；后面是收藏名"
  },
- "src/renderer/src/LiveDirectory.tsx\u0001LiveDirectory › 属性 title\u0001再次点击移除收藏\u00010": {
-  "where": "直播列表 → 我的收藏 → 卡片工具",
-  "kind": "悬停提示",
-  "what": "点过一次垃圾桶（已变成 ✓）后，鼠标停在上面显示"
- },
  "src/renderer/src/LiveDirectory.tsx\u0001LiveDirectory › 属性 title\u0001移除收藏\u00010": {
   "where": "直播列表 → 我的收藏 → 卡片工具",
   "kind": "悬停提示",
@@ -6582,11 +6301,6 @@
   "where": "直播列表 → 列表位置",
   "kind": "空状态",
   "what": "搜索框里有字、但没有直播间对得上时显示"
- },
- "src/renderer/src/LiveDirectory.tsx\u0001LiveDirectory › <h3>\u0001还没有收藏\u00010": {
-  "where": "直播列表 → 我的收藏",
-  "kind": "空状态",
-  "what": "一个收藏都没有时显示"
  },
  "src/renderer/src/LiveDirectory.tsx\u0001LiveDirectory › <h3>\u0001关注的主播都没在直播\u00010": {
   "where": "直播列表 → B 站关注",
@@ -6617,11 +6331,6 @@
   "where": "直播列表 → B 站关注 → 列表末尾",
   "kind": "按钮文字",
   "what": "打开「显示未开播」后还有没读完的，点了再读一批"
- },
- "src/renderer/src/LiveDirectory.tsx\u0001LiveDirectory › <p>\u0001再点一次 ✓ 移除收藏（不影响 B 站关注）\u00010": {
-  "where": "直播列表 → 我的收藏 → 列表下方",
-  "kind": "说明文字",
-  "what": "点过一次垃圾桶后出现，提醒再点一次 ✓ 才移除，且不动 B 站关注"
  },
  "src/renderer/src/LiveDiscovery.tsx\u0001statusNames › 0\u0001未开播\u00010": {
   "where": "直播列表 → 发现 → 结果卡片",
@@ -6698,11 +6407,6 @@
   "kind": "报错",
   "what": "切到分区页，B 站给回的分区列表是空的时显示在红色错误行"
  },
- "src/renderer/src/LiveDiscovery.tsx\u0001LiveDiscovery › setNotice()\u0001没有更多结果，已停止翻页。\u00010": {
-  "where": "直播列表 → 发现 → 结果列表上方",
-  "kind": "状态文字",
-  "what": "点下一页却拿到和当前一样的内容时显示，并禁用下一页"
- },
  "src/renderer/src/LiveDiscovery.tsx\u0001LiveDiscovery › setError()\u0001关键词最多 ${LIVE_SEARCH_LIMIT} 个字符\u00010": {
   "where": "直播列表 → 发现 → 搜索",
   "kind": "报错",
@@ -6717,11 +6421,6 @@
   "where": "直播列表 → 发现",
   "kind": "报错",
   "what": "点星标收藏时，本机收藏已满 100 个，显示在红色错误行"
- },
- "src/renderer/src/LiveDiscovery.tsx\u0001LiveDiscovery › setNotice()\u0001已收藏 ${info.anchorName || card.name}\u00010": {
-  "where": "直播列表 → 发现 → 结果列表上方",
-  "kind": "状态文字",
-  "what": "点星标收藏成功后显示的一行确认；后面是主播名"
  },
  "src/renderer/src/LiveDiscovery.tsx\u0001LiveDiscovery › 属性 entry\u0001预览\u00010": {
   "where": "直播导航 → 直播列表 → 发现",
@@ -6818,11 +6517,6 @@
   "kind": "空状态",
   "what": "还没搜索时，空白处的标题"
  },
- "src/renderer/src/LiveDiscovery.tsx\u0001LiveDiscovery › empty()\u0001输入主播名或标题回车搜索；点卡片打开，点星标收藏。\u00010": {
-  "where": "直播列表 → 发现 → 搜索",
-  "kind": "空状态",
-  "what": "还没搜索时，空白处的说明：怎么搜、点卡片和星标各做什么"
- },
  "src/renderer/src/LiveDiscovery.tsx\u0001LiveDiscovery › empty()\u0001按分区浏览\u00010": {
   "where": "直播列表 → 发现 → 分区",
   "kind": "空状态",
@@ -6857,11 +6551,6 @@
   "where": "直播列表 → 发现 → 结果列表",
   "kind": "空状态",
   "what": "翻到的这一页（分区或单类搜索）没有任何直播间时的标题"
- },
- "src/renderer/src/LiveDiscovery.tsx\u0001LiveDiscovery › empty()\u0001可以返回上一页，或换一个分区。\u00010": {
-  "where": "直播列表 → 发现 → 结果列表",
-  "kind": "空状态",
-  "what": "翻到的这一页没有任何直播间时的说明"
  },
  "src/renderer/src/LiveDiscovery.tsx\u0001LiveDiscovery › 属性 aria-label\u0001翻页\u00010": {
   "where": "直播列表 → 发现 → 列表底部",
@@ -7047,11 +6736,6 @@
   "where": "粉丝牌面板 → 列表每一行",
   "kind": "按钮文字",
   "what": "行尾文字；点这一行就戴上这块粉丝牌"
- },
- "src/renderer/src/CommunityPanel.tsx\u0001CommunityPanel › 属性 title\u0001还没有粉丝牌\u00010": {
-  "where": "粉丝牌面板 → 列表",
-  "kind": "空状态",
-  "what": "读取成功但账号一块粉丝牌都没有时显示"
  },
  "src/renderer/src/CommunityPanel.tsx\u0001CommunityPanel › <button>\u0001加载中…\u00010": {
   "where": "粉丝牌面板 → 列表底部",
@@ -7293,191 +6977,6 @@
   "kind": "状态文字",
   "what": "评论首次加载时灰色占位块的名称，只给读屏软件念"
  },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › toast()\u0001点赞没有成功：${errorMessage(e)}\u00010": {
-  "where": "动态详情 → 给评论点赞",
-  "kind": "提示条",
-  "what": "给评论点赞或取消赞失败时弹出，数字退回原样；后面是原因"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › toast()\u0001评论最多 ${MAX_REPLY_LENGTH} 字\u00010": {
-  "where": "动态详情 → 发布评论时",
-  "kind": "提示条",
-  "what": "评论超过字数上限就点发布时弹出，不会发出；{…} 是上限"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › toast()\u0001回复已发布\u00010": {
-  "where": "动态详情 → 发布评论后",
-  "kind": "提示条",
-  "what": "回复某条评论发布成功后弹出"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › toast()\u0001评论已发布\u00010": {
-  "where": "动态详情 → 发布评论后",
-  "kind": "提示条",
-  "what": "直接评论这条动态发布成功后弹出"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › toast()\u0001发布没有成功：${errorMessage(e)}\u00010": {
-  "where": "动态详情 → 发布评论时",
-  "kind": "提示条",
-  "what": "评论或回复发布失败时弹出，输入的字保留；后面是原因"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › toast()\u0001评论最多 ${MAX_REPLY_LENGTH} 字\u00011": {
-  "where": "动态详情 → 选表情时",
-  "kind": "提示条",
-  "what": "再插入这个表情就超过字数上限时弹出，不插入；{…} 是上限"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <span>\u0001加载中…\u00010": {
-  "where": "动态详情 → 评论下的回复",
-  "kind": "状态文字",
-  "what": "某条评论的回复正在加载时显示"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <button>\u0001更多回复\u00010": {
-  "where": "动态详情 → 评论下的回复",
-  "kind": "按钮文字",
-  "what": "回复已展开且还有下一页时出现；点了再加载一页回复"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <button>\u0001展开 {reply.replies} 条回复\u00010": {
-  "where": "动态详情 → 评论下的回复",
-  "kind": "按钮文字",
-  "what": "还有没显示的回复时出现；点了展开这条评论的回复；{…} 是回复总数"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <button>\u0001收起\u00010": {
-  "where": "动态详情 → 评论下的回复",
-  "kind": "按钮文字",
-  "what": "回复全部展开且超过 3 条时出现；点了收回只显示前几条"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › 属性 aria-label\u0001动态详情\u00010": {
-  "where": "动态详情",
-  "kind": "标签",
-  "what": "整个详情页的名称，只给读屏软件念"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <button>\u0001返回\u00010": {
-  "where": "动态详情 → 顶栏左侧",
-  "kind": "按钮文字",
-  "what": "关掉详情，回到动态列表原来的位置"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › 属性 title\u0001返回动态（Esc）\u00010": {
-  "where": "动态详情 → 顶栏左侧",
-  "kind": "悬停提示",
-  "what": "返回按钮的悬停提示；点了或按 Esc 回到动态列表"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <strong>\u0001动态详情\u00010": {
-  "where": "动态详情 → 顶栏中间",
-  "kind": "标题",
-  "what": "详情页的标题"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › 属性 aria-label\u0001关闭\u00010": {
-  "where": "动态详情 → 顶栏右侧",
-  "kind": "图标按钮名称",
-  "what": "叉号按钮的名称；点了关闭整个侧边面板"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › 属性 title\u0001关闭面板\u00010": {
-  "where": "动态详情 → 顶栏右侧",
-  "kind": "悬停提示",
-  "what": "叉号按钮的悬停提示；点了关闭整个侧边面板，不只是详情"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <h4>\u0001评论{total > 0 && <span>{compactCount(total)}</span>}\u00010": {
-  "where": "动态详情 → 评论区顶部",
-  "kind": "标题",
-  "what": "评论区的小标题；后面是评论总数（有才显示）"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › 属性 aria-label\u0001评论排序\u00010": {
-  "where": "动态详情 → 评论标题右侧",
-  "kind": "标签",
-  "what": "最热／最新这组切换的名称，只给读屏软件念"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <p>\u0001评论读取失败：{detailError}\u00010": {
-  "where": "动态详情 → 评论区",
-  "kind": "报错",
-  "what": "读不到这条动态的详情、因而无法加载评论时显示；后面是原因"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <p>\u0001还没有评论{uid ? '，来说第一句吧' : ''}\u00010": {
-  "where": "动态详情 → 评论区",
-  "kind": "空状态",
-  "what": "这条动态一条评论都没有时显示；已登录才带后半句"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <button>\u0001重试\u00010": {
-  "where": "动态详情 → 评论区红色错误行",
-  "kind": "按钮文字",
-  "what": "评论加载出错后出现；点了重新加载出错的那一页"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <p>\u0001加载中…\u00010": {
-  "where": "动态详情 → 评论区底部",
-  "kind": "状态文字",
-  "what": "滚到底、下一页评论正在加载时显示"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <p>\u0001未登录只能看到前几条评论。[button]\u00010": {
-  "where": "动态详情 → 评论区底部",
-  "kind": "说明文字",
-  "what": "没登录且评论没显示全时，在列表末尾说明原因；后面是登录按钮"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <button>\u0001登录查看全部 {compactCount(total)} 条\u00010": {
-  "where": "动态详情 → 评论区底部",
-  "kind": "按钮文字",
-  "what": "没登录且评论没显示全时出现；点了打开登录；{…} 是评论总数"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <p>\u0001没有更多评论了\u00010": {
-  "where": "动态详情 → 评论区底部",
-  "kind": "状态文字",
-  "what": "评论全部加载完后显示在列表末尾"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <span>\u0001回复 <b>@{answer.name}</b>\u00010": {
-  "where": "动态详情 → 底部输入框上方",
-  "kind": "标签",
-  "what": "点了某条评论的「回复」后出现，标明在回复谁；后面是对方昵称"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › 属性 aria-label\u0001取消回复\u00010": {
-  "where": "动态详情 → 底部输入框上方",
-  "kind": "图标按钮名称",
-  "what": "「回复 @某人」旁小叉号的名称；点了改回直接评论动态"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › 属性 title\u0001取消回复（Esc）\u00010": {
-  "where": "动态详情 → 底部输入框上方",
-  "kind": "悬停提示",
-  "what": "小叉号的悬停提示；点了或按 Esc 改回直接评论动态"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › 属性 aria-label\u0001表情\u00010": {
-  "where": "动态详情 → 底部输入框左侧",
-  "kind": "图标按钮名称",
-  "what": "笑脸按钮的名称；点了打开或收起表情面板"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › 属性 title\u0001表情\u00010": {
-  "where": "动态详情 → 底部输入框左侧",
-  "kind": "悬停提示",
-  "what": "笑脸按钮的悬停提示；点了打开或收起表情面板"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › 属性 placeholder\u0001回复 @${answer.name}\u00010": {
-  "where": "动态详情 → 底部输入框",
-  "kind": "输入框灰字",
-  "what": "正在回复某条评论、输入框空着时显示；后面是对方昵称"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › 属性 placeholder\u0001发一条友善的评论\u00010": {
-  "where": "动态详情 → 底部输入框",
-  "kind": "输入框灰字",
-  "what": "直接评论动态、输入框空着时显示"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › 属性 aria-label\u0001回复 ${answer.name}\u00010": {
-  "where": "动态详情 → 底部输入框",
-  "kind": "标签",
-  "what": "回复某条评论时输入框的名称，只给读屏软件念；后面是对方昵称"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › 属性 aria-label\u0001写评论\u00010": {
-  "where": "动态详情 → 底部输入框",
-  "kind": "标签",
-  "what": "直接评论动态时输入框的名称，只给读屏软件念"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › 属性 title\u0001发布（Ctrl+Enter）\u00010": {
-  "where": "动态详情 → 底部输入框右侧",
-  "kind": "悬停提示",
-  "what": "发布按钮的悬停提示，并告知快捷键"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <span>\u0001发布\u00010": {
-  "where": "动态详情 → 底部输入框右侧",
-  "kind": "按钮文字",
-  "what": "用当前账号把输入的评论或回复发到 B 站；没字或超长时不可点"
- },
- "src/renderer/src/DynamicDetail.tsx\u0001DynamicDetail › <button>\u0001登录后发表评论\u00010": {
-  "where": "动态详情 → 底部",
-  "kind": "按钮文字",
-  "what": "没登录时代替输入框出现；点了打开扫码登录"
- },
  "src/renderer/src/DynamicsFeed.tsx\u0001FILTERS › label\u0001全部\u00010": {
   "where": "动态 → 类型筛选",
   "kind": "选项",
@@ -7538,11 +7037,6 @@
   "kind": "状态文字",
   "what": "点「加载更早的动态」但本机保存已到 300 条上限时显示"
  },
- "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › setMessage()\u0001这几页没有收藏主播的动态，可以再试一次\u00010": {
-  "where": "动态 → 列表底部",
-  "kind": "状态文字",
-  "what": "点「加载更早的动态」后翻了几页没有收藏主播的内容、但后面还有时显示"
- },
  "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › setMessage()\u0001没有更早的动态了\u00010": {
   "where": "动态 → 列表底部",
   "kind": "状态文字",
@@ -7563,7 +7057,7 @@
   "kind": "说明文字",
   "what": "介绍页的一句话说明：这个功能会提醒什么"
  },
- "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › <li>\u0001使用当前账号每 2 分钟检查一次新动态\u00010": {
+ "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › <li>\u0001使用当前账号每 {pollInterval(pollSeconds)}检查一次新动态\u00010": {
   "where": "动态 → 未开启时的介绍页",
   "kind": "说明文字",
   "what": "介绍页要点一：多久自动查一次，自动查询不会替用户互动"
@@ -7633,11 +7127,6 @@
   "kind": "状态文字",
   "what": "正在向 B 站查询新动态时显示"
  },
- "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › <small>\u0001上次检查 ${clock(state.checkedAt)}\u00010": {
-  "where": "动态 → 顶部状态行",
-  "kind": "状态文字",
-  "what": "平时显示最近一次查询的时间；{…} 是时:分"
- },
  "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › <small>\u0001正在读取收藏的主播…\u00010": {
   "where": "动态 → 顶部状态行",
   "kind": "状态文字",
@@ -7647,16 +7136,6 @@
   "where": "动态 → 顶部状态行",
   "kind": "状态文字",
   "what": "还没完成第一次查询时显示"
- },
- "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › 属性 aria-label\u0001立即检查\u00010": {
-  "where": "动态 → 顶部状态行右侧",
-  "kind": "图标按钮名称",
-  "what": "刷新图标的名称；点了马上查一次新动态"
- },
- "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › 属性 title\u0001立即检查\u00010": {
-  "where": "动态 → 顶部状态行右侧",
-  "kind": "悬停提示",
-  "what": "刷新图标的悬停提示；点了马上查一次新动态，暂停期间不可点"
  },
  "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › 属性 aria-label\u0001提醒设置\u00010": {
   "where": "动态 → 顶部状态行右侧",
@@ -7707,11 +7186,6 @@
   "where": "动态 → 列表中的分隔线",
   "kind": "标签",
   "what": "分隔线上的字，线以上是上次看过之后新出现的动态"
- },
- "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › 属性 title\u0001还没有收藏的主播\u00010": {
-  "where": "动态 → 列表",
-  "kind": "空状态",
-  "what": "本机一个收藏的主播都没有时显示的标题"
  },
  "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › 属性 detail\u0001在「直播列表 → 我的收藏」添加主播后，即可在这里看动态。\u00010": {
   "where": "动态 → 列表",
@@ -7894,11 +7368,6 @@
   "kind": "说明文字",
   "what": "标明这条预约发往哪个直播间；填入的是主播名（或房间号）和房间号"
  },
- "src/renderer/src/DanmakuReservation.tsx\u0001DanmakuReservationPanel › <label>\u0001弹幕内容 [textarea] <small>{length}/{maxLength}</small>\u00010": {
-  "where": "预约弹幕面板",
-  "kind": "标签",
-  "what": "填写到时要发的那条弹幕的输入框；后面的数字是已填字数/上限"
- },
  "src/renderer/src/DanmakuReservation.tsx\u0001DanmakuReservationPanel › 属性 aria-label\u0001预约弹幕内容\u00010": {
   "where": "预约弹幕面板 → 弹幕内容",
   "kind": "标签",
@@ -7908,22 +7377,6 @@
   "where": "预约弹幕面板 → 弹幕内容",
   "kind": "输入框灰字",
   "what": "弹幕内容输入框空着时的提示：触发后发的就是这里填的话"
- },
- "src/renderer/src/DanmakuReservation.tsx\u0001DanmakuReservationPanel › <li>\u0001触发复核后直接发送（无倒计时），只发一次，失败不重试。\u00010": {
-  "where": "预约弹幕面板 → 规则",
-  "kind": "说明文字",
-  "what": "规则第 1 条：触发后怎样发出、只发一次、失败不重发",
-  "before": "触发后再查询一次确认，然后直接发送这一条（不像 SC 那样倒计时），只发一次，失败不重试。"
- },
- "src/renderer/src/DanmakuReservation.tsx\u0001DanmakuReservationPanel › <li>\u0001与手动发弹幕共用发送间隔。\u00010": {
-  "where": "预约弹幕面板 → 规则",
-  "kind": "说明文字",
-  "what": "规则第 2 条：预约弹幕也受发送间隔限制，刚发过会等一会儿"
- },
- "src/renderer/src/DanmakuReservation.tsx\u0001DanmakuReservationPanel › <li>\u0001需保持应用运行；退出、刷新或切换账号都会取消预约。\u00010": {
-  "where": "预约弹幕面板 → 规则",
-  "kind": "说明文字",
-  "what": "规则第 3 条：应用要一直开着，哪些操作会让预约作废"
  },
  "src/renderer/src/DanmakuReservation.tsx\u0001DanmakuReservationPanel › <p>\u0001最多同时保留 {MAX_ACTIVE_DANMAKU_RESERVATIONS} 个弹幕预约，请先取消一个。\u00010": {
   "where": "预约弹幕面板",
@@ -7994,11 +7447,6 @@
   "where": "消费账本 → 记录详情",
   "kind": "提示条",
   "what": "复制订单号没成功时弹出；后面是失败原因"
- },
- "src/renderer/src/LedgerPanel.tsx\u0001Detail › <span>\u0001醒目留言<b>¥{yuan(entry.totalGold)}</b>\u00010": {
-  "where": "消费账本 → 记录详情",
-  "kind": "标题",
-  "what": "SC 记录展开后，留言预览卡片的抬头；后面是这条 SC 的金额"
  },
  "src/renderer/src/LedgerPanel.tsx\u0001Detail › <dt>\u0001时间\u00010": {
   "where": "消费账本 → 记录详情",
@@ -8115,11 +7563,6 @@
   "kind": "标题",
   "what": "消费账本面板的标题"
  },
- "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › 属性 subtitle\u0001仅记录本应用内的送礼和 SC，保存在本机\u00010": {
-  "where": "消费账本 → 标题下方",
-  "kind": "说明文字",
-  "what": "标题下的一句话，说明账本记什么、存在哪里"
- },
  "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › <p>\u0001读取账本失败：{readError}\u00010": {
   "where": "消费账本",
   "kind": "报错",
@@ -8175,16 +7618,6 @@
   "kind": "选项",
   "what": "月份下拉的第一项：不按月份筛选"
  },
- "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › 属性 aria-label\u0001按账号筛选\u00010": {
-  "where": "消费账本 → 筛选",
-  "kind": "标签",
-  "what": "账号下拉框的名称，只给读屏软件读；用过多个账号付款才有这个下拉"
- },
- "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › <option>\u0001全部账号\u00010": {
-  "where": "消费账本 → 筛选 → 账号",
-  "kind": "选项",
-  "what": "账号下拉的第一项：不按付款账号筛选"
- },
  "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › 属性 aria-label\u0001按主播筛选\u00010": {
   "where": "消费账本 → 筛选",
   "kind": "标签",
@@ -8229,12 +7662,6 @@
   "where": "消费账本 → 主播排行",
   "kind": "标签",
   "what": "支出最多的前 5 位主播条形排行的名称，只给读屏软件读"
- },
- "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › <p>\u0001暂无记录。在本应用内送礼或发 SC 后会自动记在这里。\u00010": {
-  "where": "消费账本",
-  "kind": "空状态",
-  "what": "账本里一条记录都没有时显示",
-  "before": "还没有记录。以后在本应用里赠送礼物或发送 SC，结果会自动记在这里。"
  },
  "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › <p>\u0001没有符合筛选条件的记录。\u00010": {
   "where": "消费账本",
@@ -8306,35 +7733,15 @@
   "kind": "按钮文字",
   "what": "把输入框里的金额存为月度提醒线；没改动或填错时点不了"
  },
- "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › <p>\u0001本月支出达到提醒线时在付款确认页提示，不阻止付款。\u00010": {
-  "where": "消费账本 → 底部 → 月度提醒线",
+ "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › <p>\u0001本月支出达到提醒线时，在核对订单和付款结果中提示。\u00010": {
+  "where": "消费账本 → 月度提醒",
   "kind": "说明文字",
-  "what": "提醒线下面的说明：到线后在哪里提醒，以及不会拦住付款"
+  "what": "说明在哪些页面可以看到月度支出提醒"
  },
  "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › <button>\u0001导出 CSV{filtering ? '（当前筛选）' : ''}\u00010": {
   "where": "消费账本 → 底部",
   "kind": "按钮文字",
   "what": "把列表里的记录存成表格文件；设了筛选时加括号，只导出筛选结果"
- },
- "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › <span>\u0001清空全部 {entries.length} 条记录，不能撤销？ [button] [button]\u00010": {
-  "where": "消费账本 → 底部 → 清空账本",
-  "kind": "确认框",
-  "what": "点「清空账本」后原地出现的确认问句；数字是账本里的记录总条数"
- },
- "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › 属性 aria-label\u0001确认清空\u00010": {
-  "where": "消费账本 → 底部 → 清空账本",
-  "kind": "标签",
-  "what": "那行确认问句和两个按钮的名称，只给读屏软件读"
- },
- "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › <button>\u0001取消\u00010": {
-  "where": "消费账本 → 底部 → 清空确认",
-  "kind": "按钮文字",
-  "what": "不清空，收起确认问句，变回「清空账本」按钮"
- },
- "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › <button>\u0001确认清空\u00010": {
-  "where": "消费账本 → 底部 → 清空确认",
-  "kind": "按钮文字",
-  "what": "真的删掉账本里的全部记录，不能恢复"
  },
  "src/renderer/src/LedgerPanel.tsx\u0001LedgerPanel › act()\u0001清空失败\u00010": {
   "where": "消费账本 → 底部 → 清空确认",
@@ -8866,10 +8273,55 @@
   "kind": "说明文字",
   "what": "送礼物或包裹而主播没开播时的提醒"
  },
- "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <label>\u0001大额支付：输入人民币金额 {yuan(quote.totalGold)} 以确认 [input]\u00010": {
-  "where": "赠送面板 → 确认赠送",
-  "kind": "标签",
-  "what": "大额付款时出现的输入框标题，要求手打金额才能确认；{…} 是应输入的金额"
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <p>\u0001本月支出已达到提醒线 ¥{yuan(receipt.ledger.reminderGold)}。\u00010": {
+  "where": "赠送面板 → 赠送结果",
+  "kind": "说明文字",
+  "what": "付款后本月支出达到提醒线"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <label>\u0001请输入金额 {yuan(quote.totalGold)} 元以确认 [input]\u00010": {
+  "where": "赠送面板 → 核对订单",
+  "kind": "输入框名称",
+  "what": "付款前输入应付的人民币金额"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <>\u0001支付并发送 SC\u00010": {
+  "where": "赠送面板 → SC 页",
+  "kind": "按钮",
+  "what": "无需核对时直接付款并发出 SC"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <>\u0001下一步：核对订单\u00010": {
+  "where": "赠送面板 → SC 页",
+  "kind": "按钮",
+  "what": "打开核对页，此时不付款"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <small>\u0001{totalGold / 100} 电池 · ¥{yuan(totalGold)}\u00010": {
+  "where": "赠送面板 → SC 页",
+  "kind": "说明文字",
+  "what": "发送按钮上的电池数量和人民币金额"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001处理中…\u00011": {
+  "where": "赠送面板 → 核对订单",
+  "kind": "按钮",
+  "what": "已提交确认，正在等待结果"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001处理中…\u00012": {
+  "where": "赠送面板",
+  "kind": "按钮",
+  "what": "正在获取报价或送出礼物"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001选择礼物和数量\u00010": {
+  "where": "赠送面板",
+  "kind": "按钮",
+  "what": "待选择礼物和有效数量"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001送出 ×${count}\u00010": {
+  "where": "赠送面板 → 包裹",
+  "kind": "按钮",
+  "what": "直接送出指定数量的背包礼物"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001支付 ¥${yuan(totalGold)}\u00010": {
+  "where": "赠送面板 → 礼物",
+  "kind": "按钮",
+  "what": "按显示的金额直接送出礼物"
  },
  "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › 属性 placeholder\u0001请手动输入金额\u00010": {
   "where": "赠送面板 → 确认赠送",
@@ -8926,11 +8378,6 @@
   "kind": "图标按钮名称",
   "what": "不显示；读屏软件念的自定义金额输入框的名称"
  },
- "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › 属性 placeholder\u0001电池数量\u00010": {
-  "where": "赠送面板 → SC 页 → 其他金额",
-  "kind": "输入框灰字",
-  "what": "设置里开了任意金额（实验）时，自定义金额输入框的灰字"
- },
  "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › 属性 placeholder\u0001整十的电池数量\u00010": {
   "where": "赠送面板 → SC 页 → 其他金额",
   "kind": "输入框灰字",
@@ -8940,11 +8387,6 @@
   "where": "赠送面板 → SC 页 → 其他金额",
   "kind": "说明文字",
   "what": "自定义金额有效时显示；依次是折合人民币、按哪一档发、展示时长、字数上限"
- },
- "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <small>\u0001非整十电池为实验功能，可能被 B 站拒绝或按其他规则处理。\u00010": {
-  "where": "赠送面板 → SC 页 → 其他金额",
-  "kind": "说明文字",
-  "what": "填的电池数不是 10 的倍数（需先开实验设置）时的风险提醒"
  },
  "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <p>\u0001房间信息显示未开启 SC，实际能否发送以 B 站校验为准。\u00010": {
   "where": "赠送面板 → SC 页",
@@ -9149,21 +8591,11 @@
   "what": "填了自定义金额时「预约」按钮不可点，悬停说明原因",
   "before": "预约只支持固定档位，自定义金额请直接发送"
  },
- "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › 属性 title\u0001开播时或定时自动发这条 SC\u00010": {
+ "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › 属性 title\u0001按条件或定时自动发这条 SC\u00010": {
   "where": "赠送面板 → SC 页底部",
   "kind": "悬停提示",
-  "what": "「预约」按钮的悬停说明：这个按钮是做什么的",
+  "what": "「预约」按钮的悬停说明：按条件（开播、改标题、主播发言）或定时自动发这条 SC",
   "before": "开播时或在指定时间自动发送这条 SC"
- },
- "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001核对中…\u00010": {
-  "where": "赠送面板 → SC 页底部",
-  "kind": "按钮文字",
-  "what": "点了下一步、正在核对时，主按钮上显示的字"
- },
- "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <>\u0001下一步：核对订单<small>{totalGold / 100} 电池 · ¥{yuan(totalGold)}</small>\u00010": {
-  "where": "赠送面板 → SC 页底部",
-  "kind": "按钮文字",
-  "what": "选好档位后的主按钮，点了进入核对页；小字是电池数和人民币金额"
  },
  "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001请检查自定义金额\u00010": {
   "where": "赠送面板 → SC 页底部",
@@ -9210,11 +8642,6 @@
   "kind": "按钮文字",
   "what": "点了重新读取余额和当前页的礼物"
  },
- "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001核对中…\u00011": {
-  "where": "赠送面板 → 礼物页、包裹页底部",
-  "kind": "按钮文字",
-  "what": "点了下一步、正在核对时，主按钮上显示的字"
- },
  "src/renderer/src/RevenueDialog.tsx\u0001RevenueDialog › <button>\u0001下一步：核对订单\u00010": {
   "where": "赠送面板 → 礼物页、包裹页底部",
   "kind": "按钮文字",
@@ -9224,11 +8651,6 @@
   "where": "赠送面板 → SC 页 → 留言框",
   "kind": "图标按钮名称",
   "what": "不显示；读屏软件念的 SC 留言输入框的名称"
- },
- "src/renderer/src/RevenueDialog.tsx\u0001SuperChatComposer › 属性 placeholder\u0001输入留言内容，传递你的心意吧\u00010": {
-  "where": "赠送面板 → SC 页 → 留言框",
-  "kind": "输入框灰字",
-  "what": "已选档位、留言框为空时的灰字"
  },
  "src/renderer/src/RevenueDialog.tsx\u0001SuperChatComposer › 属性 placeholder\u0001先在下方选择价格档位\u00010": {
   "where": "赠送面板 → SC 页 → 留言框",
@@ -9400,11 +8822,6 @@
   "kind": "状态文字",
   "what": "正在重新核对直播间、档位和余额，且后台没给具体说明时显示"
  },
- "src/renderer/src/ScReservationCenter.tsx\u0001statusText › 返回值\u0001${seconds((item.fireAt ?? now) - now)} 秒后付款\u00010": {
-  "where": "顶栏 → 预约列表",
-  "kind": "状态文字",
-  "what": "预约 SC 付款前的倒计时，此时还能取消；{…} 是剩余秒数"
- },
  "src/renderer/src/ScReservationCenter.tsx\u0001statusText › 返回值\u0001正在提交订单，请勿重复付款…\u00010": {
   "where": "顶栏 → 预约列表",
   "kind": "状态文字",
@@ -9475,21 +8892,6 @@
   "kind": "图标按钮名称",
   "what": "已结束的预约右侧的叉号，点了把这条记录从列表里去掉"
  },
- "src/renderer/src/ScReservationCenter.tsx\u0001ScReservationCenter › <>\u0001正在提交 <b>{item.anchorName}</b> 的 ¥{item.price} 预约 SC…\u00010": {
-  "where": "窗口顶部 → 预约 SC 横幅",
-  "kind": "状态文字",
-  "what": "预约 SC 正在提交订单时横幅上的字；{…} 是主播名、价格"
- },
- "src/renderer/src/ScReservationCenter.tsx\u0001ScReservationCenter › <>\u0001<b>{seconds((item.fireAt ?? now) - now)}</b> 秒后向 <b>{item.anchorName}</b> 发送 ¥{item.price} 预约 SC\u00010": {
-  "where": "窗口顶部 → 预约 SC 横幅",
-  "kind": "状态文字",
-  "what": "预约 SC 付款前倒计时的横幅；{…} 依次是剩余秒数、主播名、价格"
- },
- "src/renderer/src/ScReservationCenter.tsx\u0001ScReservationCenter › <button>\u0001取消发送\u00010": {
-  "where": "窗口顶部 → 预约 SC 横幅",
-  "kind": "按钮文字",
-  "what": "倒计时期间点了取消这条预约 SC，不付款"
- },
  "src/renderer/src/ScReservationSetup.tsx\u0001ScReservationSetup › toast()\u0001已预约 ${room.anchorName || `直播间 ${room.roomId}`} 的 ¥${tier.price} SC：${describeTrigger(trigger)}\u00010": {
   "where": "确认预约 SC 后",
   "kind": "提示条",
@@ -9529,23 +8931,6 @@
   "where": "赠送面板 → 预约 SC",
   "kind": "说明文字",
   "what": "「其他 SC 预约」一行的内容；两个 {…} 是个数、合计人民币金额"
- },
- "src/renderer/src/ScReservationSetup.tsx\u0001ScReservationSetup › <li>\u0001触发后复核档位和余额，倒计时 {SC_RESERVATION_COUNTDOWN_MS / 1000} 秒后付款，期间可取消。\u00010": {
-  "where": "赠送面板 → 预约 SC",
-  "kind": "说明文字",
-  "what": "预约规则第 1 条：触发后会重新核对并倒计时再付款；{…} 是倒计时秒数",
-  "before": "触发后先重新核对直播间、档位、资格和余额，再倒计时 {SC_RESERVATION_COUNTDOWN_MS / 1000} 秒才付款，期间可以取消。"
- },
- "src/renderer/src/ScReservationSetup.tsx\u0001ScReservationSetup › <li>\u0001只发送一次；失败或结果不确定都不会重试。\u00010": {
-  "where": "赠送面板 → 预约 SC",
-  "kind": "说明文字",
-  "what": "预约规则第 2 条：只发一次，不会自动重试"
- },
- "src/renderer/src/ScReservationSetup.tsx\u0001ScReservationSetup › <li>\u0001需保持应用运行；退出、刷新或切换账号会取消预约，重启不补发。\u00010": {
-  "where": "赠送面板 → 预约 SC",
-  "kind": "说明文字",
-  "what": "预约规则第 3 条：哪些操作会让预约作废",
-  "before": "需要保持应用运行。退出、刷新界面或切换账号都会取消预约，重启后不会补发。"
  },
  "src/renderer/src/ScReservationSetup.tsx\u0001ScReservationSetup › <label>\u0001输入金额 {yuan(totalGold)} 以确认预约 [input]\u00010": {
   "where": "赠送面板 → 预约 SC",
@@ -9623,11 +9008,6 @@
   "kind": "悬停提示",
   "what": "悬停在某位观众那一行上，显示其礼物、SC、大航海各花了多少"
  },
- "src/renderer/src/SessionRankPanel.tsx\u0001SessionRankPanel › <p>\u0001还没有收到付费消息。\u00010": {
-  "where": "本场排行 → 本机累计",
-  "kind": "空状态",
-  "what": "打开直播间后还没人送过付费礼物、SC 或大航海时显示"
- },
  "src/renderer/src/SessionRankPanel.tsx\u0001SessionRankPanel › <p>\u0001{tab === 'online' ? `B 站在线榜${list?.count ? ` · 共 ${list.count.toLocaleString('zh-CN')} 人` : ''}` : 'B 站当日贡献榜'}（贡献值不等于消费金额）\u00010": {
   "where": "本场排行 → 在线榜、今日贡献",
   "kind": "说明文字",
@@ -9703,11 +9083,6 @@
   "kind": "图标按钮名称",
   "what": "不显示；读屏软件念的排序选项那一组的名称"
  },
- "src/renderer/src/useLedger.ts\u0001readLedger › Error()\u0001读取期间账本更新过多，请重新读取\u00010": {
-  "where": "消费账本",
-  "kind": "报错",
-  "what": "打开账本读取时期间变动太多、读不完整，接在「读取账本失败：」后显示"
- },
  "src/renderer/src/AutoSendCenter.tsx\u0001AutoSendCenter › toast()\u0001独轮车：${errorMessage(err)}\u00010": {
   "where": "顶栏 → 独轮车任务面板",
   "kind": "提示条",
@@ -9742,16 +9117,6 @@
   "where": "顶栏 → 独轮车任务面板",
   "kind": "说明文字",
   "what": "标题旁的提醒：关掉窗口或直播间，独轮车就停"
- },
- "src/renderer/src/AutoSendCenter.tsx\u0001AutoSendCenter › 属性 title\u0001转到这个直播间\u00010": {
-  "where": "顶栏 → 独轮车任务面板",
-  "kind": "悬停提示",
-  "what": "鼠标停在任务的直播间名上时显示；点了跳到那个直播间"
- },
- "src/renderer/src/AutoSendCenter.tsx\u0001AutoSendCenter › <small>\u0001{state.phase === 'paused' ? '已暂停' : '发送中'} · 已发 {state.sentCount}{state.totalCount ? ` / ${state.totalCount}` : ''} 条\u00010": {
-  "where": "顶栏 → 独轮车任务面板",
-  "kind": "状态文字",
-  "what": "每个任务名下的一行状态；数字是已发条数，有总数时后面带总数"
  },
  "src/renderer/src/AutoSendCenter.tsx\u0001AutoSendCenter › 属性 aria-label\u0001暂停\u00010": {
   "where": "顶栏 → 独轮车任务面板",
@@ -10338,11 +9703,6 @@
   "kind": "按钮文字",
   "what": "正在删这个直播间的记录时，删除按钮上显示"
  },
- "src/renderer/src/HistoryManager.tsx\u0001HistoryManager › <button>\u0001确认删除\u00010": {
-  "where": "设置 → 记录与缓存 → 已保存的直播间",
-  "kind": "按钮文字",
-  "what": "点过一次「删除」后按钮变成这个；再点才真的清空这个直播间的记录"
- },
  "src/renderer/src/HistoryManager.tsx\u0001HistoryManager › <button>\u0001删除\u00010": {
   "where": "设置 → 记录与缓存 → 已保存的直播间",
   "kind": "按钮文字",
@@ -10352,31 +9712,6 @@
   "where": "设置 → 记录与缓存 → 已保存的直播间",
   "kind": "按钮文字",
   "what": "直播间超过 50 个时出现在列表底部，点一次多显示 50 个"
- },
- "src/renderer/src/HistoryManager.tsx\u0001HistoryManager › <span>\u0001再点「确认删除」将清除房间 {confirm} 的全部记录。\u00010": {
-  "where": "设置 → 记录与缓存 → 已保存的直播间",
-  "kind": "确认框",
-  "what": "点了某行「删除」后出现在列表下方的确认条；数字是房间号"
- },
- "src/renderer/src/HistoryManager.tsx\u0001HistoryManager › <button>\u0001取消\u00010": {
-  "where": "设置 → 记录与缓存 → 已保存的直播间",
-  "kind": "按钮文字",
-  "what": "删除确认条上的按钮，点了放弃删除"
- },
- "src/renderer/src/HistoryManager.tsx\u0001HistoryManager › <span>\u0001房间 {keepAsk.roomId} 早于 {keepAsk.days??keepDays} 天的记录会被删除，无法恢复。\u00010": {
-  "where": "设置 → 记录与缓存 → 已保存的直播间",
-  "kind": "确认框",
-  "what": "把某个直播间的保留期限改短、会立刻删记录时出现的确认条；依次是房间号和天数"
- },
- "src/renderer/src/HistoryManager.tsx\u0001HistoryManager › <button>\u0001确认更改\u00010": {
-  "where": "设置 → 记录与缓存 → 已保存的直播间",
-  "kind": "按钮文字",
-  "what": "改短保留期限的确认条上的按钮，点了生效并删掉更早的记录"
- },
- "src/renderer/src/HistoryManager.tsx\u0001HistoryManager › <button>\u0001取消\u00011": {
-  "where": "设置 → 记录与缓存 → 已保存的直播间",
-  "kind": "按钮文字",
-  "what": "改短保留期限的确认条上的按钮，点了不改"
  },
  "src/renderer/src/historyMarks.ts\u0001WEEKDAYS\u0001周日\u00010": {
   "where": "弹幕栏 → 本地记录的日期",
@@ -10609,11 +9944,6 @@
   "kind": "状态文字",
   "what": "选了直播间后，正在计算各场统计时显示"
  },
- "src/renderer/src/HistoryToolsPanel.tsx\u0001StatsTab › <p>\u0001这个直播间没有可统计的记录。\u00010": {
-  "where": "本地记录工具 → 单场统计",
-  "kind": "空状态",
-  "what": "选的直播间算不出任何一场时显示"
- },
  "src/renderer/src/HistoryToolsPanel.tsx\u0001StatsTab › <label>\u0001场次[select]\u00010": {
   "where": "本地记录工具 → 单场统计",
   "kind": "标签",
@@ -10787,21 +10117,10 @@
   "kind": "按钮文字",
   "what": "点了先选保存位置，再把所选记录写成文件"
  },
- "src/renderer/src/HistoryToolsPanel.tsx\u0001ManageTab › toast()\u0001已清空这个房间的本地记录\u00010": {
-  "where": "本地记录工具 → 管理",
-  "kind": "提示条",
-  "what": "确认清空某个直播间的本地记录并成功后弹出"
- },
  "src/renderer/src/HistoryToolsPanel.tsx\u0001ManageTab › toast()\u0001清空失败：${errorMessage(err)}\u00010": {
   "where": "本地记录工具 → 管理",
   "kind": "提示条",
   "what": "清空本地记录出错时弹出；值是出错原因"
- },
- "src/renderer/src/HistoryToolsPanel.tsx\u0001ManageTab › <p>\u0001只删除本地记录，不影响当前弹幕显示。\u00010": {
-  "where": "本地记录工具 → 管理",
-  "kind": "说明文字",
-  "what": "管理页顶部，说明清空只删本机存的记录",
-  "before": "只删除本机保存的记录，直播间里正在显示的消息不受影响。要不要继续保存某个房间，在房间栏的数据库图标处切换。"
  },
  "src/renderer/src/HistoryToolsPanel.tsx\u0001ManageTab › 属性 title\u0001直播间 ${room.roomId}\u00010": {
   "where": "本地记录工具 → 管理 → 列表",
@@ -10818,11 +10137,6 @@
   "kind": "状态文字",
   "what": "直播间名下的小字；值是已存条数和最近一条的时间"
  },
- "src/renderer/src/HistoryToolsPanel.tsx\u0001ManageTab › <button>\u0001取消\u00010": {
-  "where": "本地记录工具 → 管理 → 列表",
-  "kind": "按钮文字",
-  "what": "点过一次「清空」后出现，点了放弃清空"
- },
  "src/renderer/src/HistoryToolsPanel.tsx\u0001ManageTab › 属性 aria-label\u0001清空 ${room.name || room.roomId} 的本地记录\u00010": {
   "where": "本地记录工具 → 管理 → 列表",
   "kind": "图标按钮名称",
@@ -10832,11 +10146,6 @@
   "where": "本地记录工具 → 管理 → 列表",
   "kind": "按钮文字",
   "what": "正在删除这个直播间的记录时，清空按钮显示成这样"
- },
- "src/renderer/src/HistoryToolsPanel.tsx\u0001ManageTab › <button>\u0001确认清空\u00010": {
-  "where": "本地记录工具 → 管理 → 列表",
-  "kind": "确认框",
-  "what": "点过一次「清空」后按钮变成这样，再点才真的删除"
  },
  "src/renderer/src/HistoryToolsPanel.tsx\u0001ManageTab › <button>\u0001清空\u00010": {
   "where": "本地记录工具 → 管理 → 列表",
@@ -11167,11 +10476,6 @@
   "kind": "输入框灰字",
   "what": "读不到能否发弹幕的信息时，被锁住的输入框里的字"
  },
- "src/renderer/src/DanmakuInput.tsx\u0001DanmakuInput › 属性 placeholder\u0001加载中…\u00010": {
-  "where": "直播间输入区 → 弹幕输入框",
-  "kind": "输入框灰字",
-  "what": "刚进直播间、还在读能否发弹幕时，输入框里的字"
- },
  "src/renderer/src/DanmakuInput.tsx\u0001DanmakuInput › 属性 aria-label\u0001弹幕内容\u00010": {
   "where": "直播间输入区 → 弹幕输入框",
   "kind": "图标按钮名称",
@@ -11253,11 +10557,6 @@
   "where": "直播间输入区 → 表情面板",
   "kind": "状态文字",
   "what": "第一次打开、表情还没读回来时显示"
- },
- "src/renderer/src/EmoticonPicker.tsx\u0001EmoticonPicker › <p>\u0001这个直播间没有可用的表情。\u00010": {
-  "where": "直播间输入区 → 表情面板",
-  "kind": "空状态",
-  "what": "读完后这个直播间一组表情都没有时显示"
  },
  "src/renderer/src/EmoticonPicker.tsx\u0001EmoticonPicker › 属性 aria-label\u0001表情包分组\u00010": {
   "where": "直播间输入区 → 表情面板 → 分组图标那一排",
@@ -11343,11 +10642,6 @@
   "where": "弹幕栏 → 悬停弹幕 → +1",
   "kind": "悬停提示",
   "what": "没登录时 +1 不可点，鼠标停上去说明原因"
- },
- "src/renderer/src/MessageActions.tsx\u0001Buttons › 属性 title\u0001无法识别这个表情，不能 +1\u00010": {
-  "where": "弹幕栏 → 悬停弹幕 → +1",
-  "kind": "悬停提示",
-  "what": "这条是表情但认不出是哪个，+1 不可点，鼠标停上去说明原因"
  },
  "src/renderer/src/MessageActions.tsx\u0001Buttons › 属性 title\u0001发送一次相同表情\u00010": {
   "where": "弹幕栏 → 悬停弹幕 → +1",
@@ -11469,23 +10763,23 @@
   "kind": "空状态",
   "what": "刚进直播间、还没有任何消息也没有旧记录时显示，后面跟跳动的点"
  },
- "src/renderer/src/RoomColumn.tsx\u0001CONN_TEXT › connecting\u0001连接中\u00010": {
-  "where": "直播间标题栏 → 状态标记",
+ "src/renderer/src/connectionText.ts\u0001CONN_TEXT › connecting\u0001连接中\u00010": {
+  "where": "直播间标题栏 → 状态标记；置顶弹幕窗 → 左上角",
   "kind": "状态文字",
-  "what": "刚打开、正在连接这个直播间的弹幕时显示；连上后消失"
+  "what": "刚打开、正在连接这个直播间的弹幕时显示；连上后消失（置顶弹幕窗锁定时也显示）"
  },
- "src/renderer/src/RoomColumn.tsx\u0001CONN_TEXT › connected\u0001已连接\u00010": {
+ "src/renderer/src/connectionText.ts\u0001CONN_TEXT › connected\u0001已连接\u00010": {
   "where": "直播间标题栏 → 状态标记",
   "kind": "内部用",
   "what": "连上后不显示状态标记，这个词目前不会出现在界面上"
  },
- "src/renderer/src/RoomColumn.tsx\u0001CONN_TEXT › reconnecting\u0001重连中\u00010": {
-  "where": "直播间标题栏 → 状态标记",
+ "src/renderer/src/connectionText.ts\u0001CONN_TEXT › reconnecting\u0001重连中\u00010": {
+  "where": "直播间标题栏 → 状态标记；置顶弹幕窗 → 左上角",
   "kind": "状态文字",
-  "what": "弹幕连接断了、正在自动重连时显示；连上后消失"
+  "what": "弹幕连接断了、正在自动重连时显示；连上后消失（置顶弹幕窗锁定时也显示）"
  },
- "src/renderer/src/RoomColumn.tsx\u0001CONN_TEXT › closed\u0001已断开\u00010": {
-  "where": "直播间标题栏 → 状态标记",
+ "src/renderer/src/connectionText.ts\u0001CONN_TEXT › closed\u0001已断开\u00010": {
+  "where": "直播间标题栏 → 状态标记；置顶弹幕窗 → 左上角",
   "kind": "状态文字",
   "what": "弹幕连接已断开、没有在重连时显示"
  },
@@ -11571,11 +10865,6 @@
   "kind": "图标按钮名称",
   "what": "已聚焦时的按钮名：点了退出聚焦，回到多栏并排"
  },
- "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › 属性 aria-label\u0001聚焦这个直播间\u00010": {
-  "where": "直播间标题栏 → 聚焦按钮",
-  "kind": "图标按钮名称",
-  "what": "未聚焦时的按钮名：点了让这个直播间占满窗口"
- },
  "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › 属性 title\u0001收起直播画面（停止拉流）\u00010": {
   "where": "直播间标题栏 → 画面按钮",
   "kind": "悬停提示",
@@ -11652,16 +10941,6 @@
   "where": "直播间标题栏 → 屏蔽按钮",
   "kind": "悬停提示",
   "what": "「屏蔽」按钮的提示：点了打开屏蔽与高亮设置"
- },
- "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › 属性 aria-label\u0001停止保存这个房间的本地记录\u00010": {
-  "where": "直播间标题栏 → 记录开关",
-  "kind": "图标按钮名称",
-  "what": "本间正在保存消息时的按钮名：点了停止把本间消息存到本机"
- },
- "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › 属性 aria-label\u0001保存这个房间的本地记录\u00010": {
-  "where": "直播间标题栏 → 记录开关",
-  "kind": "图标按钮名称",
-  "what": "本间没在保存消息时的按钮名：点了开始把本间消息存到本机"
  },
  "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › 属性 title\u0001正在保存本地记录，点击停止\u00010": {
   "where": "直播间标题栏 → 记录开关",
@@ -11800,12 +11079,17 @@
   "kind": "按钮文字",
   "what": "打开失败后出现，点了重新打开这个直播间"
  },
+ "src/renderer/src/RoomPlaceholder.tsx\u0001RoomPlaceholder › <button>\u0001全部重试\u00010": {
+  "where": "直播间 → 打开中的占位栏",
+  "kind": "按钮文字",
+  "what": "不止一个直播间打开失败时出现在每个失败的占位栏里，点了把失败的都重新打开；网络恢复时也会自动重试"
+ },
  "src/renderer/src/RoomPlaceholder.tsx\u0001RoomPlaceholder › <button>\u0001移除此项\u00010": {
   "where": "直播间 → 打开中的占位栏",
   "kind": "按钮文字",
   "what": "打开失败后出现，点了去掉这个占位栏、不再打开"
  },
- "src/renderer/src/usePlayerTransfer.ts\u0001usePlayerTransfer › setError()\u0001${label}失败：${errorMessage(err)}\u00010": {
+ "src/renderer/src/usePlayerTransfer.ts\u0001usePlayerTransfer › showError()\u0001${label}失败：${errorMessage(err)}\u00010": {
   "where": "直播画面、小窗播放窗口 → 红字",
   "kind": "报错",
   "what": "打开小窗、收回小窗或收回画面失败时显示；两个值是操作名、失败原因"
@@ -11829,11 +11113,6 @@
   "where": "弹幕栏 → 列表最上方",
   "kind": "报错",
   "what": "看旧记录时往下翻、读取后面的记录失败时显示；${…} 是原因"
- },
- "src/renderer/src/useRoomTimeline.ts\u0001useRoomTimeline › setHistoryError()\u0001清空失败：${errorMessage(err)}\u00010": {
-  "where": "弹幕栏 → 列表最上方",
-  "kind": "内部用",
-  "what": "清空本间记录失败的报错；清空入口已移到别处，目前没有地方会触发它"
  },
  "src/renderer/src/styles/composer.css\u0001选择器（按界面文字找元素）\u0001@container composer-tools (max-width: 340px) { .auto-send-actions:has(> button[aria-label='停止独轮车']) .sent-history-toggle { display: none; } }\u00010": {
   "where": "直播间输入区 → 独轮车那一行",
@@ -12300,10 +11579,10 @@
   "kind": "说明文字",
   "what": "告诉用户这不是官方客户端，账号和资金风险自己承担"
  },
- "src/shared/payments.ts\u0001PAYMENT_UNLOCK › points\u0001每笔付款仍需二次确认；网络中断时可能显示「待核实」，请以 B 站账单为准。\u00010": {
+ "src/shared/payments.ts\u0001PAYMENT_UNLOCK › points\u0001付款默认需二次确认，可在设置中调整。网络中断时可能显示「待核实」，请以 B 站账单为准。\u00010": {
   "where": "启用付款功能的确认框 → 须知第 3 条",
   "kind": "说明文字",
-  "what": "告诉用户每笔仍要确认，断网可能出现「待核实」"
+  "what": "说明订单核对可调整以及断网后如何核实付款"
  },
  "src/shared/payments.ts\u0001PAYMENT_UNLOCK › points\u0001随时可在「设置 → 弹幕与礼物」中关闭。\u00010": {
   "where": "启用付款功能的确认框 → 须知第 4 条",
@@ -12830,11 +12109,6 @@
   "kind": "状态文字",
   "what": "还不知道每日优惠档今天能不能买时，显示在档位角标和「每日档位」那一行"
  },
- "src/shared/superChatEligibility.ts\u0001SUPER_CHAT_CLOSED\u0001这个直播间没有开通醒目留言 SC\u00010": {
-  "where": "赠送面板 → SC 页",
-  "kind": "空状态",
-  "what": "这个直播间没开通 SC 时，代替档位和输入框显示；付款或预约被拒时也是这句"
- },
  "src/shared/superChatEligibility.ts\u0001customSuperChat › error\u0001请输入电池数量（整数）\u00010": {
   "where": "赠送面板 → SC 页 → 其他金额",
   "kind": "报错",
@@ -13036,11 +12310,6 @@
   "kind": "报错",
   "what": "退出时本地记录或录像没存完，弹出的报错框标题"
  },
- "src/main/app-lifecycle.ts\u0001installAppLifecycle › dialog.showErrorBox()\u0001请检查磁盘空间或权限。尚未写入的消息可能丢失。\\n${String(error)}\u00010": {
-  "where": "退出应用时 → 系统报错框",
-  "kind": "报错",
-  "what": "退出保存失败报错框的正文：提醒检查磁盘和权限；最后一行是具体错误"
- },
  "src/main/app-lifecycle.ts\u0001installAppLifecycle › confirmLeaving()\u0001重启应用\u00010": {
   "where": "设置里点立即重启 → 系统确认框",
   "kind": "确认框",
@@ -13100,11 +12369,6 @@
   "where": "本地记录工具、弹幕栏读记录",
   "kind": "报错",
   "what": "读取、导出或清空记录时房间号不是正整数则拒绝；正常操作不会出现"
- },
- "src/main/atomic-file.ts\u0001renameWithRetry › new Error()\u0001文件被其他程序占用或没有写入权限，请稍后再试（${code}）\u00010": {
-  "where": "保存设置等文件时",
-  "kind": "报错",
-  "what": "写设置、录像设置等文件时被别的程序占用或无权写入，重试约 1 秒仍失败；括号里是系统错误码"
  },
  "src/main/auto-send.ts\u0001AutoSendService › new Error()\u0001直播间已关闭或登录账号已变化\u00010": {
   "where": "直播间输入区 → 独轮车状态",
@@ -13167,12 +12431,6 @@
   "where": "直播间输入区 → 独轮车状态",
   "kind": "报错",
   "what": "发出的一条被 B 站屏蔽或表情被当成文字，任务暂停；{warning} 是那句提醒"
- },
- "src/main/auto-send.ts\u0001AutoSendService › task.state.error\u0001${error instanceof Error ? error.message : String(error)}。任务已暂停（本条可能已送达，继续会重发）\u00010": {
-  "where": "直播间输入区 → 独轮车状态",
-  "kind": "报错",
-  "what": "发送出错后任务暂停，提醒继续会重发这一条；开头是具体错误",
-  "before": "${error instanceof Error ? error.message : String(error)}。已暂停，未自动重试；本条可能已经送达，继续会重新发送当前条。"
  },
  "src/main/auto-send.ts\u0001AutoSendService › new Error()\u0001该房间没有发送任务\u00010": {
   "where": "独轮车面板 → 暂停、继续、停止",
@@ -13290,15 +12548,15 @@
   "kind": "报错",
   "what": "等待扫码期间登录状态被别的操作改了（如退出登录），显示在二维码下方"
  },
+ "src/main/room-reconcile.ts\u0001keptRooms › new Error()\u0001无效的直播间列表\u00010": {
+  "where": "刷新窗口后（不显示）",
+  "kind": "报错",
+  "what": "页面报给主进程的房间列表格式不对时拒绝；页面不显示这条，只记日志"
+ },
  "src/main/bili/auth.ts\u0001AuthService › new Error()\u0001扫码登录失败：${data.message} [${data.code}]\u00010": {
   "where": "扫码登录窗口",
   "kind": "报错",
   "what": "B 站返回了未知的扫码结果，显示在二维码下方；后两项是 B 站的说明和错误码"
- },
- "src/main/bili/auth.ts\u0001AuthService › new Error()\u0001扫码成功但未能获取登录信息\u00010": {
-  "where": "扫码登录窗口",
-  "kind": "报错",
-  "what": "手机上确认了登录，但随后查不到登录信息，显示在二维码下方"
  },
  "src/main/bili/community.ts\u0001parseFollowing › new Error()\u0001关注列表格式变化，请刷新重试\u00010": {
   "where": "直播列表 → B 站关注",
@@ -13375,11 +12633,6 @@
   "kind": "报错",
   "what": "查直播间时输入不是文字或超过 2048 字则拒绝；输入框有长度限制，属兜底"
  },
- "src/main/bili/community.ts\u0001CommunityService › new Error()\u0001未找到这个直播间\u00010": {
-  "where": "直播列表 → 添加收藏",
-  "kind": "报错",
-  "what": "按输入的房间号查不到直播间或主播时显示，收藏不成功"
- },
  "src/main/bili/community.ts\u0001CommunityService › new Error()\u0001无效的关注列表页码\u00010": {
   "where": "直播列表 → 显示未开播",
   "kind": "报错",
@@ -13409,11 +12662,6 @@
   "where": "粉丝牌面板 → 佩戴",
   "kind": "报错",
   "what": "要佩戴的牌子编号不是正整数时拒绝；界面正常操作不会出现，属兜底"
- },
- "src/main/bili/community.ts\u0001CommunityService › new Error()\u0001粉丝牌正在切换，请稍后再试\u00010": {
-  "where": "粉丝牌面板 → 佩戴、摘下",
-  "kind": "报错",
-  "what": "上一次佩戴或摘下还没完成时又点了一次"
  },
  "src/main/bili/community.ts\u0001CommunityService › new Error()\u0001请先从粉丝牌列表选择一枚牌子\u00010": {
   "where": "粉丝牌面板 → 佩戴",
@@ -13470,11 +12718,6 @@
   "where": "直播间输入区 → 弹幕输入框",
   "kind": "输入框灰字",
   "what": "没登录时显示在弹幕输入框里；独轮车和预约弹幕被拒时也用它当原因"
- },
- "src/main/bili/danmaku.ts\u0001DanmakuSender › new Error()\u0001该直播间有一条弹幕正在发送，请稍后再试\u00010": {
-  "where": "直播间输入区 → 发送弹幕时",
-  "kind": "报错",
-  "what": "这个直播间上一条弹幕或表情还没发完时又发了一条"
  },
  "src/main/bili/danmaku.ts\u0001DanmakuSender › new Error()\u0001登录后才能发送弹幕\u00010": {
   "where": "直播间输入区 → 发送弹幕时",
@@ -13666,10 +12909,40 @@
   "kind": "标签",
   "what": "礼物消息里名字和礼物名之间的动词；B 站没给动词时用这个，悬浮窗里也用"
  },
- "src/main/bili/http.ts\u0001biliData › hint\u0001（触发风控，请稍后重试或先登录）\u00010": {
+ "src/main/bili/http.ts\u0001BiliNetworkError › super()\u0001网络连接失败\u00010": {
+  "where": "任何向 B 站读取或提交时；直播间标题栏下方",
+  "kind": "报错",
+  "what": "断网或连不上 B 站时；房间重连时后面接「，N 秒后重试」"
+ },
+ "src/main/bili/http.ts\u0001BiliNetworkError › super()\u0001B 站接口超时\u00010": {
+  "where": "任何向 B 站读取或提交时；直播间标题栏下方",
+  "kind": "报错",
+  "what": "请求在时限内没有回应；房间重连时后面接「，N 秒后重试」"
+ },
+ "src/main/bili/http.ts\u0001BiliNetworkError › super()\u0001B 站返回内容无法识别\u00010": {
+  "where": "任何向 B 站读取或提交时；直播间标题栏下方",
+  "kind": "报错",
+  "what": "B 站回的不是数据（例如网页形式的错误页）"
+ },
+ "src/main/bili/http.ts\u0001statusError › new BiliApiError()\u0001请求太频繁\u00010": {
+  "where": "任何向 B 站读取或提交时；直播间标题栏下方",
+  "kind": "报错",
+  "what": "B 站以 HTTP 412 或 429 拒绝时，后面跟方括号里的 HTTP 状态码"
+ },
+ "src/main/bili/http.ts\u0001statusError › new BiliApiError()\u0001B 站接口出错\u00010": {
+  "where": "任何向 B 站读取或提交时；直播间标题栏下方",
+  "kind": "报错",
+  "what": "B 站以其他 HTTP 错误状态回应时，后面跟方括号里的 HTTP 状态码"
+ },
+ "src/main/bili/http.ts\u0001biliData › new BiliApiError()\u0001触发风控 [-352]，请稍后重试或先登录\u00010": {
   "where": "任何向 B 站读取或提交时",
   "kind": "报错",
-  "what": "B 站以风控为由拒绝（错误码 -352）时，接在原报错和错误码后面的提示"
+  "what": "B 站以风控为由拒绝（错误码 -352）时"
+ },
+ "src/main/bili/http.ts\u0001biliData › brief\u0001触发风控 [-352]\u00010": {
+  "where": "直播间标题栏下方",
+  "kind": "状态文字",
+  "what": "弹幕连接被风控拒绝时的原因，后面接「，N 分钟后重试」一起显示，所以不再写「请稍后重试」"
  },
  "src/main/bili/http.ts\u0001biliData › new BiliApiError()\u0001B 站接口错误\u00010": {
   "where": "任何向 B 站读取或提交时",
@@ -14096,11 +13369,6 @@
   "kind": "报错",
   "what": "拼成「余额无效」：读到的电池余额不是合法数字"
  },
- "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001有一笔赠送正在处理，请稍后再试\u00010": {
-  "where": "赠送面板",
-  "kind": "报错",
-  "what": "上一笔付款还在提交时又点「下一步」，显示在面板底部"
- },
  "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001确认已失效，未发送\u00010": {
   "where": "赠送面板",
   "kind": "报错",
@@ -14126,10 +13394,15 @@
   "kind": "报错",
   "what": "确认页超过 60 秒才点确认支付，「未发送：」加这句"
  },
- "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001请输入本次应付金额以确认大额支付\u00010": {
-  "where": "赠送面板 → 赠送结果",
+ "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001请重新核对订单\u00010": {
+  "where": "赠送面板",
   "kind": "报错",
-  "what": "大额支付没填对人民币金额就提交，「未发送：」加这句"
+  "what": "付款确认条件已改变，需要重新核对订单"
+ },
+ "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001请输入本次应付金额以确认\u00010": {
+  "where": "赠送面板 → 核对订单",
+  "kind": "报错",
+  "what": "输入的金额未通过核对"
  },
  "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001登录账号已变化，请重新确认\u00010": {
   "where": "赠送面板 → 赠送结果",
@@ -14226,11 +13499,6 @@
   "kind": "报错",
   "what": "拼成「背包 ID无效」：送包裹礼物时那一格的编号不合法"
  },
- "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001这个直播间不支持自定义 SC 金额\u00010": {
-  "where": "赠送面板 → SC 页",
-  "kind": "报错",
-  "what": "填了「其他金额」点下一步，但这个直播间不接受自定义金额"
- },
  "src/main/bili/revenue.ts\u0001RevenueService › integer()\u0001SC 总价\u00010": {
   "where": "赠送面板 → SC 页",
   "kind": "报错",
@@ -14245,11 +13513,6 @@
   "where": "赠送面板 → 确认赠送",
   "kind": "说明文字",
   "what": "确认页提醒自定义金额按哪一档发；{price} 档位价，{maxLength} 字数上限"
- },
- "src/main/bili/revenue.ts\u0001RevenueService › notices.push()\u0001实验功能：非整十电池可能被 B 站拒绝或按其他规则扣款，提交后请到 B 站核对账单。\u00010": {
-  "where": "赠送面板 → 确认赠送",
-  "kind": "说明文字",
-  "what": "确认页的警告：金额不是整十电池（开了实验功能才会出现）"
  },
  "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001该 SC 价格档位已不可用，请刷新\u00010": {
   "where": "赠送面板 → SC 页",
@@ -14311,31 +13574,10 @@
   "kind": "报错",
   "what": "播轮播时拿到的视频地址都不能用，显示在画面上并自动重试"
  },
- "src/main/bili/stream.ts\u0001parsePlayInfo › new Error()\u0001主播未开播\u00010": {
-  "where": "直播画面、录像面板",
-  "kind": "报错",
-  "what": "取直播流时主播没开播；画面改显示固定的未开播提示，录像处原样显示"
- },
  "src/main/bili/stream.ts\u0001parsePlayInfo › new Error()\u0001没有取到直播流，请稍后重试\u00010": {
   "where": "直播画面、录像面板",
   "kind": "报错",
   "what": "开播了但 B 站没给任何直播流，显示在画面上并自动重试"
- },
- "src/main/bili/stream.ts\u0001parsePlayInfo › new Error()\u0001直播间仅提供 ${needs} 画面，当前显卡不支持解码\u00010": {
-  "where": "直播画面",
-  "kind": "报错",
-  "what": "直播间只有这台电脑解不了的编码时显示，不重试；{needs} 是编码名",
-  "before": "这个直播间只提供 ${needs} 画面，这台电脑不支持解码（需要显卡硬件解码）"
- },
- "src/main/bili/stream.ts\u0001parsePlayInfo › new Error()\u0001暂不支持该直播间的流格式（${[...new Set(unknown)].join('、') || '未知格式'}）\u00010": {
-  "where": "直播画面",
-  "kind": "报错",
-  "what": "直播间只有本应用不认识的流时显示，不重试；括号里是格式名"
- },
- "src/main/bili/stream.ts\u0001parsePlayInfo › new Error()\u0001没有可用的直播流地址\u00010": {
-  "where": "直播画面、录像面板",
-  "kind": "报错",
-  "what": "有能播的流但 B 站没给可用的下载地址，显示在画面上并自动重试"
  },
  "src/main/bili/stream.ts\u0001getPlayInfo › new Error()\u0001轮播暂未开始或正在切换视频，请稍后重试\u00010": {
   "where": "直播画面",
@@ -14387,11 +13629,6 @@
   "kind": "选项",
   "what": "系统打开文件窗口里「文件类型」一栏显示的名称"
  },
- "src/main/data-ipc.ts\u0001registerPreferencesIpc › new Error()\u0001还没有导入前的设置备份\u00010": {
-  "where": "设置 → 设置搬运 → 导入设置",
-  "kind": "报错",
-  "what": "点「读取导入前备份」但从没导入过设置时，显示在按钮下方"
- },
  "src/main/data-ipc.ts\u0001registerHistoryIpc › new Error()\u0001无效的导出设置\u00010": {
   "where": "本地记录工具 → 导出",
   "kind": "报错",
@@ -14411,11 +13648,6 @@
   "where": "消费账本 → 导出",
   "kind": "标题",
   "what": "消费账本点导出后，系统保存文件窗口的标题"
- },
- "src/main/data-ipc.ts\u0001registerLedgerIpc › join()\u0001Kaleido-消费账本-${dayKey(Date.now())}.csv\u00010": {
-  "where": "消费账本 → 导出",
-  "kind": "标签",
-  "what": "导出账本时保存窗口里预先填好的文件名；后面是当天日期"
  },
  "src/main/dynamic-interactions.ts\u0001page › new Error()\u0001无效的页码\u00010": {
   "where": "动态详情 → 评论",
@@ -14582,30 +13814,15 @@
   "kind": "报错",
   "what": "动态提醒没开或没登录时点「加载更早」显示"
  },
- "src/main/dynamics-monitor.ts\u0001DynamicsMonitor › new Error()\u0001还在第一次读取，请稍后再试\u00010": {
-  "where": "动态",
-  "kind": "报错",
-  "what": "第一次读取还没完成就点「加载更早」时显示"
- },
  "src/main/dynamics-monitor.ts\u0001DynamicsMonitor › new Error()\u0001无效的用户\u00010": {
   "where": "动态",
   "kind": "报错",
   "what": "点某位主播只看其动态时主播编号不合法；正常操作不会出现"
  },
- "src/main/dynamics-monitor.ts\u0001DynamicsMonitor › new Error()\u0001这个账号不在收藏里\u00010": {
-  "where": "动态",
-  "kind": "报错",
-  "what": "点某位主播只看其动态，但这位主播已不在收藏里时显示"
- },
  "src/main/dynamics-monitor.ts\u0001DynamicsMonitor › new Error()\u0001无效的用户\u00011": {
   "where": "后台报错",
   "kind": "内部用",
   "what": "把动态标为已读时主播编号不合法，界面忽略这个错误，不显示"
- },
- "src/main/exit-guard.ts\u0001describeActiveWork › lines.push()\u0001有一笔付款正在提交，中断后可能看不到结果\u00010": {
-  "where": "关闭或刷新窗口时的确认框",
-  "kind": "确认框",
-  "what": "有付款正在提交时关窗口或刷新，确认框里列出的一条影响"
  },
  "src/main/exit-guard.ts\u0001describeActiveWork › lines.push()\u0001${sc} 个预约 SC 会被取消\u00010": {
   "where": "关闭或刷新窗口时的确认框",
@@ -14632,30 +13849,10 @@
   "kind": "内部用",
   "what": "开了「后台全速」但设置用的小程序没跑起来时写入日志；后面是原因"
  },
- "src/main/index.ts\u0001installDiagnostics()\u0001（安装包 ${boot.baseVersion}）\u00010": {
-  "where": "后台报错",
-  "kind": "内部用",
-  "what": "日志文件开头的版本行里注明安装包自带的版本；后面是版本号"
- },
- "src/main/index.ts\u0001console.warn()\u0001[update] ${boot.failed.version} 没能启动，已回到 ${appVersion()}\u00010": {
-  "where": "后台报错",
-  "kind": "内部用",
-  "what": "新版本没能启动、退回旧版时写入日志；两个值是失败版本和当前版本"
- },
  "src/main/index.ts\u0001traceStartup()\u0001Electron 就绪\u00010": {
   "where": "后台报错",
   "kind": "内部用",
   "what": "开发模式下打印启动耗时用的阶段名，用户看不到"
- },
- "src/main/index.ts\u0001reportArchiveError › message\u0001本地记录保存失败，将在下次自动重试\u00010": {
-  "where": "主窗口 → 提示条",
-  "kind": "提示条",
-  "what": "本地记录写入磁盘失败时弹出，说明消息会留着下次再存"
- },
- "src/main/index.ts\u0001ledger › mainWindow.webContents.send()\u0001消费账本写入失败（不影响付款），请检查磁盘空间或权限，并以 B 站记录为准\u00010": {
-  "where": "主窗口 → 提示条",
-  "kind": "提示条",
-  "what": "消费账本读写出错时弹出，10 秒内最多弹一次"
  },
  "src/main/index.ts\u0001revenue › new Error()\u0001请先登录后再赠送礼物或发送 SC\u00010": {
   "where": "赠送面板",
@@ -14671,16 +13868,6 @@
   "where": "独轮车面板 → 发送预览",
   "kind": "报错",
   "what": "预览拆分文本时参数不合法（如文本超过 5 万字），显示在预览处"
- },
- "src/main/index.ts\u0001reservations › showNotification()\u0001预约 SC 即将发送\u00010": {
-  "where": "系统通知",
-  "kind": "系统通知",
-  "what": "预约 SC 进入付款倒计时、而应用不在前台时，通知的标题"
- },
- "src/main/index.ts\u0001reservations › showNotification()\u0001${item.anchorName} · ¥${item.price}，约 10 秒后付款；点击回到应用可取消\u00010": {
-  "where": "系统通知",
-  "kind": "系统通知",
-  "what": "同一条通知的正文；{anchorName} 是主播名，{price} 是金额"
  },
  "src/main/index.ts\u0001new Error()\u0001登录账号已变化，请重新确认\u00010": {
   "where": "启用付款功能的确认框",
@@ -14762,20 +13949,10 @@
   "kind": "内部用",
   "what": "切换窗口全屏时参数不合法，界面忽略，不显示"
  },
- "src/main/index.ts\u0001new Error()\u0001请先在主窗口打开这个直播间\u00010": {
-  "where": "直播画面 → 小窗按钮",
-  "kind": "报错",
-  "what": "给没在主窗口打开的直播间开小窗时，显示「打开小窗失败：」加这句"
- },
  "src/main/index.ts\u0001title\u0001直播间 ${info.roomId}\u00010": {
   "where": "小窗播放窗口 → 标题",
   "kind": "标题",
   "what": "直播间没有主播名时，小窗顶部代替显示的名字；数字是房间号"
- },
- "src/main/index.ts\u0001new Error()\u0001请先在主窗口打开这个直播间\u00011": {
-  "where": "直播间标题栏 → 置顶弹幕窗按钮",
-  "kind": "报错",
-  "what": "给没在主窗口打开的直播间开置顶弹幕窗时，弹「置顶弹幕窗：」加这句"
  },
  "src/main/index.ts\u0001state › overlay.open()\u0001直播间 ${info.roomId}\u00010": {
   "where": "置顶弹幕窗 → 标题",
@@ -14851,11 +14028,6 @@
   "where": "消费账本 → 记录详情",
   "kind": "报错",
   "what": "核实结果既不是已扣费也不是未扣费；正常操作不会出现"
- },
- "src/main/ledger.ts\u0001LedgerService › new Error()\u0001只有待核实的记录可以标记核实结果\u00010": {
-  "where": "消费账本 → 记录详情",
-  "kind": "报错",
-  "what": "给不是「待核实」的记录标记已扣费/未扣费，弹「保存失败：」加这句"
  },
  "src/main/ledger.ts\u0001LedgerService › new Error()\u0001备注最多 ${MAX_LEDGER_NOTE} 字\u00010": {
   "where": "消费账本 → 记录详情",
@@ -14957,30 +14129,10 @@
   "kind": "报错",
   "what": "切换播放模式时模式不合规；正常操作不会出现"
  },
- "src/main/player-dom.ts\u0001createDomPlayerHost › new Error()\u0001只有主窗口可以选择画面模式\u00010": {
-  "where": "后台报错",
-  "kind": "内部用",
-  "what": "不是主窗口却申请选择画面模式时拒绝，只写进日志，界面不显示"
- },
  "src/main/player-dom.ts\u0001createDomPlayerHost › title\u0001小窗播放\u00010": {
   "where": "小窗播放窗口",
   "kind": "标题",
   "what": "小窗播放窗口的系统窗口名；窗口没有标题栏，只在系统的窗口列表里看得到"
- },
- "src/main/player-runtime.ts\u0001createPlayerRuntime › new Error()\u0001播放状态已变化，请刷新诊断后再试\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "报错",
-  "what": "点「换一条线路」或改编码时画面状态已变，或上次切换没完成，显示在诊断面板里"
- },
- "src/main/player-runtime.ts\u0001createPlayerRuntime › new Error()\u0001当前没有可切换的备用线路\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "报错",
-  "what": "点「换一条线路」但没有别的线路可换时显示在诊断面板里"
- },
- "src/main/player-runtime.ts\u0001createPlayerRuntime › new Error()\u0001当前清晰度没有该编码\u00010": {
-  "where": "直播画面 → 更多 → 播放诊断",
-  "kind": "报错",
-  "what": "在「编码」里选了当前清晰度不提供的编码时显示"
  },
  "src/main/player-runtime.ts\u0001createPlayerRuntime › new Error()\u0001找不到播放器所在窗口\u00010": {
   "where": "直播画面 → 画面位置",
@@ -15057,16 +14209,6 @@
   "kind": "报错",
   "what": "要导出（或导入前自动备份）的设置内容超过 2 MB 时显示在下方红字"
  },
- "src/main/recorder/capture.ts\u0001captureFlv › error\u0001所有线路都连接失败\u00010": {
-  "where": "直播间标题栏 → 录像面板",
-  "kind": "状态文字",
-  "what": "录像连不上任何一条直播线路时，作为原因显示在「正在重试（…）」的括号里"
- },
- "src/main/recorder/capture.ts\u0001captureFlv › error\u0001不是 FLV 直播流\u00010": {
-  "where": "直播间标题栏 → 录像面板",
-  "kind": "状态文字",
-  "what": "录像连上的内容不是 FLV 直播流时，作为重试原因显示在括号里"
- },
  "src/main/recorder/capture.ts\u0001parseMediaPlaylist › list.unsupported\u0001直播流已加密\u00010": {
   "where": "直播间标题栏 → 录像面板",
   "kind": "状态文字",
@@ -15086,11 +14228,6 @@
   "where": "直播间标题栏 → 录像面板",
   "kind": "状态文字",
   "what": "直播流的分段列表格式认不出时，作为重试原因显示在括号里"
- },
- "src/main/recorder/capture.ts\u0001captureHls › error\u0001直播流初始化段读取失败\u00010": {
-  "where": "直播间标题栏 → 录像面板",
-  "kind": "状态文字",
-  "what": "直播流开头的初始化段下载失败时，作为重试原因显示在括号里"
  },
  "src/main/recorder/flv.ts\u0001FlvRemuxer › new FlvError()\u0001不是 FLV 直播流\u00010": {
   "where": "直播间标题栏 → 录像面板",
@@ -15142,11 +14279,6 @@
   "kind": "报错",
   "what": "连接直播流前发现保存位置剩余不足 1 GB；结尾按是否已录到画面二选一"
  },
- "src/main/recorder/recorder.ts\u0001Recorder › session.failure\u0001${result.end === 'disk' ? result.error : text(refused!.reason)}，录像已停止\u00010": {
-  "where": "录像出错提示",
-  "kind": "报错",
-  "what": "写文件失败导致录像停止，以提示条和录像面板显示；前半是具体的磁盘原因"
- },
  "src/main/recorder/recorder.ts\u0001Recorder › problem\u0001直播流中断\u00010": {
   "where": "直播间标题栏 → 录像面板",
   "kind": "状态文字",
@@ -15156,11 +14288,6 @@
   "where": "录像出错提示",
   "kind": "报错",
   "what": "手动开始录像，主播在播但没有能保存的直播流时，以提示条和录像面板显示"
- },
- "src/main/recorder/recorder.ts\u0001Recorder › session.failure\u0001没有找到这个直播间\u00010": {
-  "where": "录像出错提示",
-  "kind": "报错",
-  "what": "手动开始录像，B 站查不到这个房间时，以提示条和录像面板显示"
  },
  "src/main/recorder/recorder.ts\u0001Recorder › session.failure\u0001磁盘剩余空间不足 1 GB，录像已停止\u00010": {
   "where": "录像出错提示",
@@ -15207,11 +14334,6 @@
   "kind": "报错",
   "what": "选的保存位置不是有效的文件夹路径时以提示条显示"
  },
- "src/main/recorder/service.ts\u0001createRecorderService › new Error()\u0001这个文件夹无法写入，请换一个位置\u00010": {
-  "where": "录像面板、设置里的录像 → 更改保存位置",
-  "kind": "报错",
-  "what": "选的文件夹建不了或不能写入时以提示条显示，保存位置不变"
- },
  "src/main/recorder/service.ts\u0001createRecorderService › new Error()\u0001无效的直播间\u00013": {
   "where": "后台报错",
   "kind": "内部用",
@@ -15252,6 +14374,11 @@
   "kind": "报错",
   "what": "要检查的文字超过 5 万字符时显示在独轮车的报错位置"
  },
+ "src/main/risk-worker.ts\u0001new Error()\u0001风险检查出错，请重试\u00010": {
+  "where": "独轮车面板",
+  "kind": "报错",
+  "what": "风险检查进程没有收到应有的词典时显示；正常操作不会出现，下一次请求会重新带上词典"
+ },
  "src/main/risk-worker.ts\u0001new Error()\u0001无效的字数上限\u00010": {
   "where": "独轮车面板",
   "kind": "报错",
@@ -15267,20 +14394,20 @@
   "kind": "状态文字",
   "what": "弹幕连接断开时的原因，后面接「，N 秒后重试」一起显示"
  },
- "src/main/rooms.ts\u0001RoomConnection › message\u0001${reason}，${Math.round(delay / 1000)} 秒后重试\u00010": {
+ "src/main/rooms.ts\u0001retryIn › 返回值\u0001${Math.max(1, Math.ceil(ms / 60_000))} 分钟后重试\u00010": {
   "where": "直播间标题栏下方",
   "kind": "状态文字",
-  "what": "弹幕连接断开后等待重连时显示，监控室和聚焦导航里也有；前半是原因，数字是等待秒数"
+  "what": "被风控或限流拒绝后等待重连时，接在原因后面（「触发风控 [-352]，3 分钟后重试」），监控室和聚焦导航里也有；每过一分钟减一"
+ },
+ "src/main/rooms.ts\u0001retryIn › 返回值\u0001${Math.max(1, Math.round(ms / 1000))} 秒后重试\u00010": {
+  "where": "直播间标题栏下方",
+  "kind": "状态文字",
+  "what": "弹幕连接断开后等待不到一分钟的重连时，接在原因后面（「连接已断开，2 秒后重试」），监控室和聚焦导航里也有"
  },
  "src/main/rooms.ts\u0001RoomManager › text\u0001已手动刷新连接\u00010": {
   "where": "弹幕栏",
   "kind": "状态文字",
   "what": "点了「重新连接」后插进弹幕列表的一行系统消息"
- },
- "src/main/sc-reservations.ts\u0001payThroughRevenue › new Error()\u0001账号、主播或金额与预约时不一致\u00010": {
-  "where": "顶栏 → 预约列表",
-  "kind": "报错",
-  "what": "预约 SC 付款前账号、主播或价格与预约时对不上，接在「未发送：」后显示"
  },
  "src/main/sc-reservations.ts\u0001payThroughRevenue › new Error()\u0001付款前主播未在直播\u00010": {
   "where": "顶栏 → 预约列表",
@@ -15337,11 +14464,6 @@
   "kind": "报错",
   "what": "确认预约的过程中换了账号或刷新了界面，预约没有设成"
  },
- "src/main/sc-reservations.ts\u0001ScReservationService › new Error()\u0001当前账号不能在这个直播间发送弹幕\u00010": {
-  "where": "预约弹幕面板",
-  "kind": "报错",
-  "what": "当前账号在这个房间不能发弹幕、B 站又没给原因时显示"
- },
  "src/main/sc-reservations.ts\u0001ScReservationService › new Error()\u0001弹幕太长了（${length}/${config.maxLength}）\u00010": {
   "where": "预约弹幕面板",
   "kind": "报错",
@@ -15388,11 +14510,6 @@
   "where": "顶栏 → 预约列表",
   "kind": "状态文字",
   "what": "换账号或退出登录时未发送的预约被取消，显示在记录上并弹提示条"
- },
- "src/main/sc-reservations.ts\u0001ScReservationService › this.reset()\u0001应用已退出，预约已取消\u00010": {
-  "where": "顶栏 → 预约列表",
-  "kind": "状态文字",
-  "what": "退出应用时写到未发送的预约上；应用随即关闭，一般看不到"
  },
  "src/main/sc-reservations.ts\u0001ScReservationService › task.state.message\u0001已检测到主播弹幕\u00010": {
   "where": "顶栏 → 预约列表",
@@ -15459,11 +14576,6 @@
   "kind": "报错",
   "what": "预约弹幕要发送时登录账号已不是预约时的账号，预约作废"
  },
- "src/main/sc-reservations.ts\u0001ScReservationService › new Error()\u0001预约已取消\u00010": {
-  "where": "后台报错",
-  "kind": "内部用",
-  "what": "弹幕发出前发现预约已取消时用来中止发送；预约已结束，界面不显示"
- },
  "src/main/sc-reservations.ts\u0001ScReservationService › new Error()\u0001登录账号已变化\u00010": {
   "where": "顶栏 → 预约列表",
   "kind": "报错",
@@ -15518,26 +14630,6 @@
   "where": "后台报错",
   "kind": "内部用",
   "what": "提交订单前发现预约已取消时用来中止付款；预约已结束，界面通常不显示"
- },
- "src/main/sc-reservations.ts\u0001ScReservationService › new Error()\u0001预约已过期，未提交订单\u00010": {
-  "where": "后台报错",
-  "kind": "内部用",
-  "what": "提交订单前发现预约已过期时用来中止付款；界面显示的是另一条过期说明"
- },
- "src/main/sc-reservations.ts\u0001ScReservationService › new Error()\u0001登录账号已变化\u00011": {
-  "where": "顶栏 → 预约列表",
-  "kind": "报错",
-  "what": "提交 SC 订单前一刻账号变了，接在「未发送：」后显示"
- },
- "src/main/sc-reservations.ts\u0001ScReservationService › this.finish()\u0001未发送：${err instanceof Error ? err.message : String(err)}\u00010": {
-  "where": "顶栏 → 预约列表",
-  "kind": "报错",
-  "what": "预约 SC 没有付款发送时的结果，也弹提示条；后面是具体原因"
- },
- "src/main/sc-reservations.ts\u0001ScReservationService › this.finish()\u0001付款倒计时超时（可能因电脑休眠），未发送\u00010": {
-  "where": "顶栏 → 预约列表",
-  "kind": "报错",
-  "what": "SC 倒计时结束后拖了太久才轮到付款，作废不付"
  },
  "src/main/sc-reservations.ts\u0001ScReservationService › this.finish()\u0001已错过预定时间（可能因电脑休眠），未发送\u00011": {
   "where": "顶栏 → 预约列表",
@@ -15624,11 +14716,6 @@
   "kind": "内部用",
   "what": "开发版启动计时日志里的阶段名：页面开始加载；界面不显示"
  },
- "src/main/storage.ts\u0001moveRecords › new Error()\u0001复制不完整\u00010": {
-  "where": "启动时提示条",
-  "kind": "报错",
-  "what": "搬记录时复制出的文件大小不对，接在「移动记录到…失败：」后显示"
- },
  "src/main/storage.ts\u0001prepareRecords › problem\u0001记录目录「${to}」不可用，本次记录暂存于默认位置，恢复后重启应用将自动合并。\u00010": {
   "where": "启动时提示条",
   "kind": "提示条",
@@ -15677,11 +14764,6 @@
   "where": "设置 → 记录与缓存 → 更改记录位置",
   "kind": "报错",
   "what": "选的不是有效的文件夹路径时以提示条显示"
- },
- "src/main/storage.ts\u0001requestRecordsFolder › new Error()\u0001这个文件夹无法写入，请换一个\u00010": {
-  "where": "设置 → 记录与缓存 → 更改记录位置",
-  "kind": "报错",
-  "what": "选的文件夹建不了或不能写入时以提示条显示"
  },
  "src/main/storage.ts\u0001requestRecordsFolder › new Error()\u0001该目录已有记录文件（${RECORDS_FILE}），请移走该文件或更换目录\u00010": {
   "where": "设置 → 记录与缓存 → 更改记录位置",
@@ -15808,20 +14890,10 @@
   "kind": "报错",
   "what": "取直播流时清晰度数值不合规，显示在画面上；正常操作不会出现"
  },
- "src/main/update-check.ts\u0001fetchManifest › new Error()\u0001读取更新清单失败（${response.status}）\u00010": {
-  "where": "设置 → 关于 → 版本更新",
-  "kind": "报错",
-  "what": "读新版本的更新清单失败，接在「检查更新失败：」或「下载更新失败：」后；括号里是状态码"
- },
  "src/main/update-check.ts\u0001UpdateChecker › new Error()\u0001无效的项目地址\u00010": {
   "where": "设置 → 关于 → 版本更新",
   "kind": "报错",
   "what": "检查更新时项目地址格式不对；正常操作不会出现"
- },
- "src/main/update-check.ts\u0001UpdateChecker › new Error()\u0001还没有发布的版本\u00010": {
-  "where": "设置 → 关于 → 版本更新",
-  "kind": "报错",
-  "what": "点「检查更新」而项目还没发布过版本，接在「检查更新失败：」后显示"
  },
  "src/main/update-check.ts\u0001UpdateChecker › new Error()\u0001GitHub 返回 ${response.status}\u00010": {
   "where": "设置 → 关于 → 版本更新",
@@ -15922,5 +14994,436 @@
   "where": "设置 → 关于 → 版本更新",
   "kind": "报错",
   "what": "下载更新包出错时显示在红字里；后面是具体原因"
+ },
+ "src/renderer/src/paymentLock.tsx\u0001PaymentLockProvider › toast()\u0001读取付款设置失败：${errorMessage(err)}\u00011": {
+  "where": "主窗口",
+  "kind": "提示条",
+  "what": "读取当前账号的付款确认设置失败"
+ },
+ "src/main/payment-consent.ts\u0001PaymentConsentStore › new Error()\u0001无效的付款确认设置\u00010": {
+  "where": "设置 → 弹幕与礼物 → 付款功能",
+  "kind": "报错",
+  "what": "付款确认设置格式无效"
+ },
+ "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › <p>\u0001聚焦画面出错\u00010": {
+  "where": "聚焦模式 → 画面区",
+  "kind": "报错",
+  "what": "聚焦画面画出错时代替画面区显示，右侧弹幕栏不受影响"
+ },
+ "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › <button>\u0001返回\u00010": {
+  "where": "聚焦画面出错时",
+  "kind": "按钮",
+  "what": "退出聚焦，回到房间栏"
+ },
+ "src/renderer/src/App.tsx\u0001App › <h1>\u0001暂无打开的直播间\u00010": {
+  "where": "主界面（没开直播间时）",
+  "kind": "空状态",
+  "what": "一个直播间都没打开时，窗口中央的大标题"
+ },
+ "src/renderer/src/App.tsx\u0001App › label\u0001转到该直播间\u00010": {
+  "where": "已打开的直播间 → 右键菜单",
+  "kind": "菜单项",
+  "what": "非聚焦时出现；点了把这个直播间移到眼前并标出来"
+ },
+ "src/renderer/src/LoginDialog.tsx\u0001STATE_TEXT › waiting\u0001请使用 B 站手机客户端扫码\u00010": {
+  "where": "扫码登录窗口",
+  "kind": "状态文字",
+  "what": "二维码已显示、等用户用手机扫码时显示"
+ },
+ "src/renderer/src/LoginDialog.tsx\u0001LoginDialog › <h2>\u0001扫码登录 B 站\u00010": {
+  "where": "扫码登录窗口",
+  "kind": "标题",
+  "what": "登录窗口顶部的标题"
+ },
+ "src/renderer/src/UserCardDialog.tsx\u0001UserCardDialog › <p>\u0001已屏蔽，该用户的消息和进场提示不再显示。\u00010": {
+  "where": "用户资料卡 → 按钮下方",
+  "kind": "说明文字",
+  "what": "这个用户已在屏蔽名单里时显示，说明屏蔽后的效果"
+ },
+ "src/renderer/src/preferencesTransfer.ts\u0001applyPreferenceImport › new Error()\u0001设置导入正在进行，请稍后重试\u00010": {
+  "where": "设置 → 设置搬运 → 导入设置",
+  "kind": "报错",
+  "what": "上一次导入还没做完又触发导入时，红字显示在导入区下方"
+ },
+ "src/renderer/src/RecorderSettings.tsx\u0001RecorderSettings › 属性 title\u0001不再等该直播间开播\u00010": {
+  "where": "设置 → 直播画面 → 录像列表",
+  "kind": "悬停提示",
+  "what": "不在自动名单里、手动开始的录像，鼠标停在「取消等待」上时显示"
+ },
+ "src/renderer/src/SettingsAbout.tsx\u0001SettingsAbout › <p>\u0001本地运行的 B 站直播观众工具{info ? ` · 版本 ${info.version}` : ''}{INTERNAL ? ' · 内部测试版' : ''}\u00010": {
+  "where": "设置 → 关于",
+  "kind": "说明文字",
+  "what": "应用名下方的一行介绍；后面接版本号，内部测试版再加一个标记"
+ },
+ "src/renderer/src/SettingsDialog.tsx\u0001SettingsDialog › <p>\u0001仅用于自己发的消息，文字颜色自动适配。\u00010": {
+  "where": "设置 → 外观 → 我的气泡",
+  "kind": "说明文字",
+  "what": "说明这个颜色只用在自己发的消息上，字色自动配"
+ },
+ "src/renderer/src/SettingsTransfer.tsx\u0001SettingsTransfer › toast()\u0001设置已导出；${notes.join('；')}\u00010": {
+  "where": "设置 → 设置搬运 → 导出后",
+  "kind": "提示条",
+  "what": "导出成功但有内容没包含时弹出；{…}是上面一两句补充"
+ },
+ "src/renderer/src/ListenButton.tsx\u0001ListenButton › 属性 title\u0001收听本房间\u00010": {
+  "where": "直播间标题栏等 → 收听按钮",
+  "kind": "悬停提示",
+  "what": "这个直播间没出声时，鼠标停在耳机按钮上显示"
+ },
+ "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › <b>\u0001未开播\u00010": {
+  "where": "直播间标题栏 → 录像面板",
+  "kind": "状态文字",
+  "what": "开始前检查：查到主播没开播"
+ },
+ "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › 属性 title\u0001所有录像共用该位置\u00010": {
+  "where": "直播间标题栏 → 录像面板",
+  "kind": "悬停提示",
+  "what": "「更改…」按钮的悬停说明：改了对所有直播间的录像都生效"
+ },
+ "src/renderer/src/FocusNavigation.tsx\u0001FocusNavigation › <li>\u0001直播间 ${typedRoom} 未打开，按 Enter 打开\u00010": {
+  "where": "聚焦模式 → 直播导航 → 已打开",
+  "kind": "空状态",
+  "what": "输入的是房间号、但它还没打开时显示在列表里；值是房间号"
+ },
+ "src/renderer/src/LiveDirectory.tsx\u0001LiveDirectory › Error()\u0001该直播间已收藏\u00010": {
+  "where": "直播列表 → 我的收藏 → 添加收藏",
+  "kind": "报错",
+  "what": "要保存的直播间已经在收藏里时，显示在列表底部红字处"
+ },
+ "src/renderer/src/LiveDirectory.tsx\u0001LiveDirectory › <h3>\u0001暂无收藏\u00010": {
+  "where": "直播列表 → 我的收藏",
+  "kind": "空状态",
+  "what": "一个收藏都没有时显示"
+ },
+ "src/renderer/src/CommunityPanel.tsx\u0001CommunityPanel › 属性 title\u0001暂无粉丝牌\u00010": {
+  "where": "粉丝牌面板 → 列表",
+  "kind": "空状态",
+  "what": "读取成功但账号一块粉丝牌都没有时显示"
+ },
+ "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › setMessage()\u0001这几页没有收藏主播的动态，可再试一次\u00010": {
+  "where": "动态 → 列表底部",
+  "kind": "状态文字",
+  "what": "点「加载更早的动态」后翻了几页没有收藏主播的内容、但后面还有时显示"
+ },
+ "src/renderer/src/DanmakuReservation.tsx\u0001DanmakuReservationPanel › <label>\u0001弹幕内容 [textarea] <small>{length}/{length > maxLength ? maxLength : soft}</small>\u00010": {
+  "where": "预约弹幕面板",
+  "kind": "标签",
+  "what": "填写到时要发的那条弹幕的输入框；后面的数字是已填字数/上限"
+ },
+ "src/renderer/src/LedgerPanel.tsx\u0001Detail › <span>\u0001醒目留言<b>{yuan(entry.totalGold)}</b>\u00010": {
+  "where": "消费账本 → 记录详情",
+  "kind": "标题",
+  "what": "SC 记录展开后，留言预览卡片的抬头；后面是这条 SC 的金额"
+ },
+ "src/renderer/src/RevenueDialog.tsx\u0001SuperChatComposer › 属性 placeholder\u0001输入留言内容\u00010": {
+  "where": "赠送面板 → SC 页 → 留言框",
+  "kind": "输入框灰字",
+  "what": "已选档位、留言框为空时的灰字"
+ },
+ "src/renderer/src/SessionRankPanel.tsx\u0001SessionRankPanel › <p>\u0001暂无付费消息。\u00010": {
+  "where": "本场排行 → 本机累计",
+  "kind": "空状态",
+  "what": "打开直播间后还没人送过付费礼物、SC 或大航海时显示"
+ },
+ "src/renderer/src/AutoSendCenter.tsx\u0001AutoSendCenter › 属性 title\u0001转到该直播间\u00010": {
+  "where": "顶栏 → 独轮车任务面板",
+  "kind": "悬停提示",
+  "what": "鼠标停在任务的直播间名上时显示；点了跳到那个直播间"
+ },
+ "src/renderer/src/AutoSendCenter.tsx\u0001AutoSendCenter › <small>\u0001{paused ? '已暂停' : '发送中'} · 已发 {state.sentCount}{state.totalCount ? ` / ${state.totalCount}` : ''} 条\u00010": {
+  "where": "顶栏 → 独轮车任务面板",
+  "kind": "状态文字",
+  "what": "每个任务名下的一行状态；数字是已发条数，有总数时后面带总数"
+ },
+ "src/renderer/src/HistoryToolsPanel.tsx\u0001StatsTab › <p>\u0001该直播间没有可统计的记录。\u00010": {
+  "where": "本地记录工具 → 单场统计",
+  "kind": "空状态",
+  "what": "选的直播间算不出任何一场时显示"
+ },
+ "src/renderer/src/HistoryToolsPanel.tsx\u0001ManageTab › <p>\u0001仅删除临时记录，原记录盘未连接\u00010": {
+  "where": "本地记录工具 → 管理",
+  "kind": "说明文字",
+  "what": "管理页顶部，说明清空只删本机存的记录",
+  "before": "只删除本机保存的记录，直播间里正在显示的消息不受影响。要不要继续保存某个房间，在房间栏的数据库图标处切换。"
+ },
+ "src/renderer/src/EmoticonPicker.tsx\u0001EmoticonPicker › <p>\u0001本直播间没有可用的表情。\u00010": {
+  "where": "直播间输入区 → 表情面板",
+  "kind": "空状态",
+  "what": "读完后这个直播间一组表情都没有时显示"
+ },
+ "src/renderer/src/MessageActions.tsx\u0001Buttons › 属性 title\u0001无法识别该表情，不能 +1\u00010": {
+  "where": "弹幕栏 → 悬停弹幕 → +1",
+  "kind": "悬停提示",
+  "what": "这条是表情但认不出是哪个，+1 不可点，鼠标停上去说明原因"
+ },
+ "src/shared/superChatEligibility.ts\u0001SUPER_CHAT_CLOSED\u0001该直播间未开通醒目留言 SC\u00010": {
+  "where": "赠送面板 → SC 页",
+  "kind": "空状态",
+  "what": "这个直播间没开通 SC 时，代替档位和输入框显示；付款或预约被拒时也是这句"
+ },
+ "src/main/app-lifecycle.ts\u0001installAppLifecycle › dialog.showErrorBox()\u0001${warning}请检查磁盘空间或权限。尚未写入的消息可能丢失。\\n${String(error)}\u00010": {
+  "where": "退出应用时 → 系统报错框",
+  "kind": "报错",
+  "what": "退出保存失败报错框的正文：提醒检查磁盘和权限；最后一行是具体错误"
+ },
+ "src/main/bili/danmaku.ts\u0001DanmakuSender › new Error()\u0001该直播间有一条弹幕正在发送，请稍后重试\u00010": {
+  "where": "直播间输入区 → 发送弹幕时",
+  "kind": "报错",
+  "what": "这个直播间上一条弹幕或表情还没发完时又发了一条"
+ },
+ "src/main/data-ipc.ts\u0001registerPreferencesIpc › new Error()\u0001暂无导入前的设置备份\u00010": {
+  "where": "设置 → 设置搬运 → 导入设置",
+  "kind": "报错",
+  "what": "点「读取导入前备份」但从没导入过设置时，显示在按钮下方"
+ },
+ "src/main/data-ipc.ts\u0001registerLedgerIpc › join()\u0001Kaleido-消费账本-${selected.uid}-${dayKey(Date.now())}.csv\u00010": {
+  "where": "消费账本 → 导出",
+  "kind": "标签",
+  "what": "导出账本时保存窗口里预先填好的文件名；后面是当天日期"
+ },
+ "src/main/index.ts\u0001console.warn()\u0001[update] ${boot.failed.version} 启动失败，已回到 ${appVersion()}\u00010": {
+  "where": "后台报错",
+  "kind": "内部用",
+  "what": "新版本没能启动、退回旧版时写入日志；两个值是失败版本和当前版本"
+ },
+ "src/main/index.ts\u0001ledger › mainWindow.webContents.send()\u0001消费账本读写失败（不影响付款），请检查磁盘空间或权限，并以 B 站记录为准\u00010": {
+  "where": "主窗口 → 提示条",
+  "kind": "提示条",
+  "what": "消费账本读写出错时弹出，10 秒内最多弹一次"
+ },
+ "src/main/player-dom.ts\u0001createDomPlayerHost › new Error()\u0001仅主窗口可选择画面模式\u00010": {
+  "where": "后台报错",
+  "kind": "内部用",
+  "what": "不是主窗口却申请选择画面模式时拒绝，只写进日志，界面不显示"
+ },
+ "src/main/sc-reservations.ts\u0001payThroughRevenue › new Error()\u0001付款前标题不符合预约条件\u00010": {
+  "where": "顶栏 → 预约列表",
+  "kind": "报错",
+  "what": "预约 SC 付款前账号、主播或价格与预约时对不上，接在「未发送：」后显示"
+ },
+ "src/renderer/src/PaymentSetting.tsx\u0001PaymentSetting › status\u0001登录后可为当前账号设置\u00010": {
+  "where": "设置 → 弹幕与礼物 → 付款功能",
+  "kind": "状态文字",
+  "what": "没登录时显示在付款开关名称下方，此时开关点不了"
+ },
+ "src/renderer/src/DanmakuReservation.tsx\u0001DanmakuReservationPanel › <li>\u0001触发复核后直接发送（无倒计时），只发一次，失败不重试\u00010": {
+  "where": "预约弹幕面板 → 规则",
+  "kind": "说明文字",
+  "what": "规则第 1 条：触发后怎样发出、只发一次、失败不重发",
+  "before": "触发后再查询一次确认，然后直接发送这一条（不像 SC 那样倒计时），只发一次，失败不重试。"
+ },
+ "src/renderer/src/DanmakuReservation.tsx\u0001DanmakuReservationPanel › <li>\u0001与手动发弹幕共用发送间隔\u00010": {
+  "where": "预约弹幕面板 → 规则",
+  "kind": "说明文字",
+  "what": "规则第 2 条：预约弹幕也受发送间隔限制，刚发过会等一会儿"
+ },
+ "src/renderer/src/DanmakuReservation.tsx\u0001DanmakuReservationPanel › <li>\u0001需保持应用运行；退出、刷新或切换账号都会取消预约\u00010": {
+  "where": "预约弹幕面板 → 规则",
+  "kind": "说明文字",
+  "what": "规则第 3 条：应用要一直开着，哪些操作会让预约作废"
+ },
+ "src/renderer/src/onboarding.ts\u0001ROOM_GUIDE › points\u0001在「设置 → 记录与缓存」里设保留时间\u00010": {
+  "where": "设置 → 使用说明 → 直播间",
+  "kind": "说明文字",
+  "what": "「本地记录」下的要点：在哪里设置记录保留多久",
+  "before": "↑ 同上"
+ },
+ "src/renderer/src/SettingsAbout.tsx\u0001UpdateSection › <p>\u0001尚未检查。\u00010": {
+  "where": "设置 → 关于 → 版本更新",
+  "kind": "状态文字",
+  "what": "这台电脑上从没成功检查过更新时显示"
+ },
+ "src/main/update-check.ts\u0001UpdateChecker › new Error()\u0001暂无发布的版本\u00010": {
+  "where": "设置 → 关于 → 版本更新",
+  "kind": "报错",
+  "what": "点「检查更新」而项目还没发布过版本，接在「检查更新失败：」后显示"
+ },
+ "src/renderer/src/LiveDiscovery.tsx\u0001LiveDiscovery › setNotice()\u0001没有更多结果，已停止翻页\u00010": {
+  "where": "直播列表 → 发现 → 结果列表上方",
+  "kind": "状态文字",
+  "what": "点下一页却拿到和当前一样的内容时显示，并禁用下一页"
+ },
+ "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001有一笔赠送正在处理，请稍后重试\u00010": {
+  "where": "赠送面板",
+  "kind": "报错",
+  "what": "上一笔付款还在提交时又点「下一步」，显示在面板底部"
+ },
+ "src/main/bili/revenue.ts\u0001RevenueService › new Error()\u0001该直播间不支持自定义 SC 金额\u00010": {
+  "where": "赠送面板 → SC 页",
+  "kind": "报错",
+  "what": "填了「其他金额」点下一步，但这个直播间不接受自定义金额"
+ },
+ "src/renderer/src/SettingsAbout.tsx\u0001SettingsAbout › <li>\u0001非官方客户端，使用 B 站网页接口，官方调整后部分功能可能失效\u00010": {
+  "where": "设置 → 关于 → 说明",
+  "kind": "说明文字",
+  "what": "声明第 1 条：不是官方工具，B 站改动后功能可能失效",
+  "before": "非官方工具，与哔哩哔哩无关。使用网页内部接口，B 站调整后部分功能可能失效。"
+ },
+ "src/renderer/src/SettingsAbout.tsx\u0001SettingsAbout › <li>\u0001登录信息、弹幕记录和消费账本只保存在本机；消费和订单以 B 站为准\u00010": {
+  "where": "设置 → 关于 → 说明",
+  "kind": "说明文字",
+  "what": "声明第 2 条：数据只存在本机，消费以 B 站为准"
+ },
+ "src/renderer/src/SettingsAbout.tsx\u0001SettingsAbout › <li>\u0001运行日志保存在数据目录的 logs 文件夹（上限约 2 MB），仅存本机，反馈问题时可附上\u00010": {
+  "where": "设置 → 关于 → 说明",
+  "kind": "说明文字",
+  "what": "声明第 3 条：出错记录存在哪里、多大、不上传",
+  "before": "运行中的警告和错误记在数据目录的 logs 文件夹里（最多约 2 MB），不会上传；反馈问题时可以附上。"
+ },
+ "src/renderer/src/SettingsAbout.tsx\u0001SettingsAbout › <li>\u0001更新需手动确认后才会下载；安装包未签名，Windows 可能提示未知发布者\u00010": {
+  "where": "设置 → 关于 → 说明",
+  "kind": "说明文字",
+  "what": "声明第 4 条：更新要手动点才下载，安装包没签名",
+  "before": "不会自己下载或安装更新，新版本要你点了才下载（见上面的「版本更新」）；安装包未签名，Windows 可能提示未知发布者。"
+ },
+ "src/main/ledger.ts\u0001LedgerService › new Error()\u0001仅待核实的记录可标记核实结果\u00010": {
+  "where": "消费账本 → 记录详情",
+  "kind": "报错",
+  "what": "给不是「待核实」的记录标记已扣费/未扣费，弹「保存失败：」加这句"
+ },
+ "src/main/bili/community.ts\u0001CommunityService › new Error()\u0001未找到该直播间\u00010": {
+  "where": "直播列表 → 添加收藏",
+  "kind": "报错",
+  "what": "按输入的房间号查不到直播间或主播时显示，收藏不成功"
+ },
+ "src/main/bili/community.ts\u0001CommunityService › new Error()\u0001粉丝牌正在切换，请稍后重试\u00010": {
+  "where": "粉丝牌面板 → 佩戴、摘下",
+  "kind": "报错",
+  "what": "上一次佩戴或摘下还没完成时又点了一次"
+ },
+ "src/renderer/src/RecordVideoButton.tsx\u0001RecordVideoButton › <span>\u0001正在直播，可开始\u00010": {
+  "where": "直播间标题栏 → 录像面板",
+  "kind": "状态文字",
+  "what": "开始前检查：查到主播正在直播"
+ },
+ "src/main/recorder/service.ts\u0001createRecorderService › new Error()\u0001该文件夹无法写入，请换一个位置\u00010": {
+  "where": "录像面板、设置里的录像 → 更改保存位置",
+  "kind": "报错",
+  "what": "选的文件夹建不了或不能写入时以提示条显示，保存位置不变"
+ },
+ "src/main/storage.ts\u0001requestRecordsFolder › new Error()\u0001该文件夹无法写入，请换一个\u00010": {
+  "where": "设置 → 记录与缓存 → 更改记录位置",
+  "kind": "报错",
+  "what": "选的文件夹建不了或不能写入时以提示条显示"
+ },
+ "src/renderer/src/LiveDiscovery.tsx\u0001LiveDiscovery › empty()\u0001按 Enter 搜索主播名或标题；点卡片打开，点星标收藏。\u00010": {
+  "where": "直播列表 → 发现 → 搜索",
+  "kind": "空状态",
+  "what": "还没搜索时，空白处的说明：怎么搜、点卡片和星标各做什么"
+ },
+ "src/renderer/src/LiveDiscovery.tsx\u0001LiveDiscovery › empty()\u0001可返回上一页，或换一个分区。\u00010": {
+  "where": "直播列表 → 发现 → 结果列表",
+  "kind": "空状态",
+  "what": "翻到的这一页没有任何直播间时的说明"
+ },
+ "src/renderer/src/HistoryToolsPanel.tsx\u0001ManageTab › toast()\u0001已清空该房间的本地记录\u00010": {
+  "where": "本地记录工具 → 管理",
+  "kind": "提示条",
+  "what": "确认清空某个直播间的本地记录并成功后弹出"
+ },
+ "src/main/sc-reservations.ts\u0001ScReservationService › new Error()\u0001当前账号不能在该直播间发送弹幕\u00010": {
+  "where": "预约弹幕面板",
+  "kind": "报错",
+  "what": "当前账号在这个房间不能发弹幕、B 站又没给原因时显示"
+ },
+ "src/renderer/src/MonitorWall.tsx\u0001WallTile › 属性 aria-label\u0001关闭直播间\u00010": {
+  "where": "监控室 → 画面格 → 角上按钮",
+  "kind": "图标按钮名称",
+  "what": "仅监控室的直播间上的 × 按钮：点了关闭这个直播间"
+ },
+ "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › 属性 aria-label\u0001聚焦本直播间\u00010": {
+  "where": "直播间标题栏 → 聚焦按钮",
+  "kind": "图标按钮名称",
+  "what": "未聚焦时的按钮名：点了让这个直播间占满窗口"
+ },
+ "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › 属性 aria-label\u0001停止保存本房间的本地记录\u00010": {
+  "where": "直播间标题栏 → 记录开关",
+  "kind": "图标按钮名称",
+  "what": "本间正在保存消息时的按钮名：点了停止把本间消息存到本机"
+ },
+ "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › 属性 aria-label\u0001保存本房间的本地记录\u00010": {
+  "where": "直播间标题栏 → 记录开关",
+  "kind": "图标按钮名称",
+  "what": "本间没在保存消息时的按钮名：点了开始把本间消息存到本机"
+ },
+ "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › 属性 title\u0001暂无收藏的主播\u00010": {
+  "where": "动态 → 列表",
+  "kind": "空状态",
+  "what": "本机一个收藏的主播都没有时显示的标题"
+ },
+ "src/renderer/src/LiveDirectory.tsx\u0001LiveDirectory › 属性 title\u0001点击关闭\u00010": {
+  "where": "直播列表 → 卡片",
+  "kind": "悬停提示",
+  "what": "鼠标停在已打开的直播间的卡片上时显示，说明点了会关闭它"
+ },
+ "src/main/recorder/recorder.ts\u0001Recorder › session.failure\u0001未找到该直播间\u00010": {
+  "where": "录像出错提示",
+  "kind": "报错",
+  "what": "手动开始录像，B 站查不到这个房间时，以提示条和录像面板显示"
+ },
+ "src/main/dynamics-monitor.ts\u0001DynamicsMonitor › new Error()\u0001还在第一次读取，请稍后重试\u00010": {
+  "where": "动态",
+  "kind": "报错",
+  "what": "第一次读取还没完成就点「加载更早」时显示"
+ },
+ "src/main/dynamics-monitor.ts\u0001DynamicsMonitor › new Error()\u0001该账号不在收藏里\u00010": {
+  "where": "动态",
+  "kind": "报错",
+  "what": "点某位主播只看其动态，但这位主播已不在收藏里时显示"
+ },
+ "src/main/index.ts\u0001new Error()\u0001请先在主窗口打开该直播间\u00010": {
+  "where": "直播画面 → 小窗按钮",
+  "kind": "报错",
+  "what": "给没在主窗口打开的直播间开小窗时，显示「打开小窗失败：」加这句"
+ },
+ "src/main/index.ts\u0001new Error()\u0001请先在主窗口打开该直播间\u00011": {
+  "where": "直播间标题栏 → 置顶弹幕窗按钮",
+  "kind": "报错",
+  "what": "给没在主窗口打开的直播间开置顶弹幕窗时，弹「置顶弹幕窗：」加这句"
+ },
+ "src/renderer/src/ChatItem.tsx\u0001SuperChatCard › <span>\u0001已删除\u00011": {
+  "where": "直播间消息列表 → SC 卡片",
+  "kind": "状态文字",
+  "what": "列表里的 SC 被主播或房管删除后，卡片右上角显示，正文加删除线"
+ },
+ "src/renderer/src/DanmakuInput.tsx\u0001DanmakuInput › text\u0001已出现在直播间\u00010": {
+  "where": "直播间输入区 → 输入框上方",
+  "kind": "状态文字",
+  "what": "发送没收到回执，但随后在直播间看到了自己这条"
+ },
+ "src/renderer/src/DanmakuInput.tsx\u0001DanmakuInput › watchEcho()\u0001已发送\u00010": {
+  "where": "直播间输入区 → 输入框上方",
+  "kind": "状态文字",
+  "what": "弹幕发出后，只看到隐身观众发的同样内容、没看到自己账号这条时显示"
+ },
+ "src/renderer/src/DanmakuInput.tsx\u0001DanmakuInput › text\u0001表情「${emoticon.name}」已出现在直播间\u00010": {
+  "where": "直播间输入区 → 输入框上方",
+  "kind": "状态文字",
+  "what": "表情发送没收到回执，但随后在直播间看到了自己这条；{emoticon.name} 是表情名"
+ },
+ "src/renderer/src/DanmakuInput.tsx\u0001DanmakuInput › watchEcho()\u0001表情「${emoticon.name}」已发送\u00010": {
+  "where": "直播间输入区 → 输入框上方",
+  "kind": "状态文字",
+  "what": "表情发出后，只看到隐身观众发的同样表情时显示；{emoticon.name} 是表情名"
+ },
+ "src/renderer/src/DanmakuInput.tsx\u0001DanmakuInput › 属性 placeholder\u0001登录后才能发送弹幕\u00010": {
+  "where": "直播间输入区 → 弹幕输入框",
+  "kind": "输入框灰字",
+  "what": "未登录时输入框里的字，输入框不可用"
+ },
+ "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › text\u0001+1 已出现在直播间\u00011": {
+  "where": "直播间输入区 → 发送状态",
+  "kind": "状态文字",
+  "what": "+1 发出后在弹幕里看到了自己这条"
+ },
+ "src/renderer/src/RoomColumn.tsx\u0001RoomColumn › text\u0001已发送 +1\u00010": {
+  "where": "直播间输入区 → 发送状态",
+  "kind": "状态文字",
+  "what": "+1 发出后，只看到隐身观众发的同样内容时显示"
+ },
+ "src/renderer/src/sendEcho.ts\u0001UNCONFIRMED_SAME\u0001未收到回执，直播间有同样内容，请核对\u00010": {
+  "where": "直播间输入区 → 输入框上方；输入框已关时弹提示条",
+  "kind": "状态文字",
+  "what": "发送没收到回执，直播间只出现了隐身观众发的同样内容，不确定是不是自己这条；原文不放回输入框"
  }
 }
