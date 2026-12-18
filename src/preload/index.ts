@@ -10,7 +10,7 @@ import type { LedgerUpdate } from '@shared/ledger'
 import type { OverlayState } from '@shared/overlay'
 import type { LotteryState } from '@shared/lottery'
 import type { RecorderSnapshot, ShiftTimeline } from '@shared/recorder'
-import type { PlaybackState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerViewState, PopoutState } from '@shared/player'
+import type { PlaybackState, PlayerUiState, PlayerCommand, PlayerViewState, PopoutState } from '@shared/player'
 import type { ChatEvent } from '@shared/types'
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 
@@ -178,11 +178,8 @@ const api: BiliApi = {
     onUiChanged: listener => subscribe<PlayerUiState | undefined>(IPC.playerUiChanged, listener),
     command: command => invoke(IPC.playerCommand, command),
     onCommand: listener => subscribe<PlayerCommand>(IPC.playerCommand, listener),
-    forwardKey: key => invoke(IPC.playerKey, key),
-    onShortcut: listener => subscribe<PlayerShortcut>(IPC.playerShortcut, listener),
     attach: spec => invoke(IPC.playerAttach, spec),
     detach: id => invoke(IPC.playerDetach, id),
-    still: roomId => invoke(IPC.playerStill, roomId),
     viewState: roomId => invoke(IPC.playerViewState, roomId),
     onViewChanged: listener => subscribe<PlayerViewState>(IPC.playerViewChanged, listener),
     claim: (owner, roomId) => invoke(IPC.playerClaim, owner, roomId),
@@ -201,7 +198,7 @@ const api: BiliApi = {
     timelines: () => invoke(IPC.playerTimelines),
     onTimelinesChanged: listener => subscribe<ShiftTimeline[]>(IPC.playerTimelinesChanged, listener),
     shiftFrame: (roomId, at, tape) => invoke(IPC.playerShiftFrame, roomId, at, tape),
-    declareHost: inDom => invoke(IPC.playerHost, inDom),
+    declareHost: () => invoke(IPC.playerHost),
   },
   appWindow: {
     onVisibility: listener => subscribe<boolean>(IPC.windowVisibility, listener),
@@ -244,8 +241,8 @@ const api: BiliApi = {
   },
 }
 
-// The overlay, the picture window and the legacy picture page share this bundle but get only what they use
-// (shared/ipcAccess.ts); the main process refuses them the rest too (ipc-handler.ts).
+// The overlay shares this bundle but gets only what it uses (shared/ipcAccess.ts); the main process refuses it the
+// rest too (ipc-handler.ts). Any other page that is not the main window gets nothing.
 if (process.isMainFrame && process.argv.includes('--kaleido-main-ui')) {
   contextBridge.exposeInMainWorld('api', api)
 } else {

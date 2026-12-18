@@ -4,6 +4,10 @@ const { join, resolve } = require('node:path')
 const { mkdtempSync, rmSync, mkdirSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const root = resolve(__dirname, '../..'), mode = process.argv.find(a => ['navigation', 'enhancement', 'round', 'round-local', 'client-revision'].includes(a)) || 'navigation'
+// `enhancement` and `client-revision` read each room's own player page (a native view), which was removed with the
+// native pictures on 2026-12-18. Their checks run in the page now: 超分 and 补帧 in tests/integration/player.cjs and E8
+// (tests/research/video-in-dom/e8.cjs), the layout and frame costs in E3 and E7.
+if (['enhancement', 'client-revision'].includes(mode)) { console.error(`${mode}：依赖 2026-12-18 删除的旧版画面，已不能运行；对应检查见 tests/integration/player.cjs 和 video-in-dom 的 E3、E7、E8。`); process.exit(2) }
 if (!process.versions.electron) {
   const modules = ['player-view', 'player-dom', 'playback', 'stream-proxy', 'player-gates', 'popout', 'overlay', 'overlay-window', 'layered-window', 'bili/stream']
   const build = spawnSync('bun', ['build', 'src/preload/index.ts', ...modules.map(n => `src/main/${n}.ts`), '--root=src', '--target=node', '--format=cjs', '--external=electron', '--outdir=test-results/player-research'], { cwd: root, stdio: 'inherit' })

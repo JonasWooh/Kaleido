@@ -691,7 +691,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
       tree = result.tree
       paint(tree)
     }
-    // Writing in the shared layout frame lets each native picture be measured in the same frame as its tile.
+    // Drawn once per frame, in the same frame as any player's own size change (playerLayout.ts).
     const stop = addLayoutMotion(draw)
     const onMove = (e: PointerEvent): void => { if (e.pointerId === pointerId) pointer = read(e) }
     const finish = (commit: boolean): void => {

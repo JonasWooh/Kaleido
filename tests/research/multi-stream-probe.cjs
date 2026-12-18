@@ -1,4 +1,8 @@
 // Visible, read-only Bilibili playback probe for 4, 6 and 9 concurrent live streams.
+// It reads each room's own player page (a native view), removed with the native pictures on 2026-12-18, and no longer
+// runs. The same measure with the pictures in the page: E3 (tests/research/video-in-dom/e3.cjs, KALEIDO_PROBE_ROOMS).
+console.error('multi-stream-probe：依赖 2026-12-18 删除的旧版画面，已不能运行；多路真实直播负载改用 bun tests/research/video-in-dom.cjs e3。')
+process.exit(2)
 const { spawnSync } = require('node:child_process')
 const { join, resolve } = require('node:path')
 const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')

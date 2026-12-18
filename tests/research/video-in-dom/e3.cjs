@@ -1,8 +1,8 @@
 // E3 真实多路负载: with every decoder in the page's process, do the page and the pictures both stay smooth?
 // N rooms play in their columns of a visible 1600×1200 window while deterministic chat traffic (stress.cjs's
 // generator) arrives: 80 messages per second and room throughout, 500 for 15 s near the end. After 30 s to settle,
-// 3 minutes are sampled. One run is one mode and one count (`--mode=a|b --streams=4|6`); the runner does A-B-B-A for
-// 4 and for 6, and summary.cjs compares them.
+// 3 minutes are sampled. One run is one count (`--streams=4|6`). The native pictures (mode A) were removed on 2026-12-18:
+// only mode B runs now, and the A/B comparisons recorded before then (summary.cjs) are history.
 const assert = require('node:assert/strict')
 const createTraffic = require('../stress-traffic.cjs')
 
@@ -10,8 +10,7 @@ const createTraffic = require('../stress-traffic.cjs')
 // Profiling (2026-11-27, where the page's time goes under this load):
 //   `--trace=S` records a Chromium trace of S seconds in the sustained traffic and S seconds in the burst instead of
 //   sampling, with the JS sampling profiler (trace-summary.cjs reads it). The build then keeps function names.
-//   `--throttle=N` slows the page's main thread N times (DevTools CPU throttling), as a slower computer would; in the
-//   native mode every player page as well.
+//   `--throttle=N` slows the page's main thread N times (DevTools CPU throttling), as a slower computer would.
 //   `--variant=a,b` switches page features off with injected CSS, to see what each costs: `no-cv` (message rows
 //   without content-visibility), `no-anim` (no arrival animation).
 //   Each sample also records the rows each column renders, how far its newest row is behind the newest message sent
@@ -44,7 +43,7 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
   const ids = real ? roomIds.slice(0, streams) : [201, 202, 203, 204, 205, 206].slice(0, streams)
   report.setup = { mode, streams, rooms: ids, real, seed, settleSeconds, sampleSeconds, burstSeconds, sustainedRate, burstRate, sampleEveryMs: 2000, hardwareAcceleration: true,
     note: real ? '真实直播，只读拉流' : '本地流演练：流程与真实直播相同，结果不计入验收' }
-  await harness({ inDom: mode === 'b', roomIds: real ? roomIds : undefined, sourceFactory: real ? realSource : undefined, fixture: { width: 1280, height: 720, bitrate: 2500000 }, research: async context => {
+  await harness({ roomIds: real ? roomIds : undefined, sourceFactory: real ? realSource : undefined, fixture: { width: 1280, height: 720, bitrate: 2500000 }, research: async context => {
     const ab = require('./ab.cjs')(context, mode), { ui, views, win, broadcast } = context
     win.setSize(1600, 1200); win.center()
     await ab.delay(300)
@@ -79,10 +78,10 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
     report.setup.layout = await ui.evaluate(`[...document.querySelectorAll('.room-slot[data-room-id]')].map(slot=>{const stage=slot.querySelector('.live-player-stage')?.getBoundingClientRect(),list=slot.querySelector('.event-list')?.getBoundingClientRect();return {roomId:Number(slot.dataset.roomId),stage:stage&&{x:Math.round(stage.x),width:Math.round(stage.width),height:Math.round(stage.height)},chatHeight:list&&Math.round(list.height),inView:Boolean(stage&&stage.left>=0&&stage.right<=innerWidth)}})`)
     assert.ok(report.setup.layout.every(item => item.inView), `every picture is in view: ${JSON.stringify(report.setup.layout)}`)
     report.setup.quality = Object.fromEntries(await Promise.all(ids.map(async roomId => [roomId, { ...(await ab.quality(roomId)), qn: views.uiState(roomId)?.current }])))
-    // Which processes are which in a trace: the page, and in the native mode each room's player page.
-    report.setup.processes = { page: win.webContents.getOSProcessId(), players: Object.fromEntries(ids.map(roomId => [roomId, views.contentsFor(roomId)?.getOSProcessId()]).filter(([, pid]) => pid)) }
+    // Which process is the page in a trace: it decodes every room too.
+    report.setup.processes = { page: win.webContents.getOSProcessId(), players: {} }
     if (throttle > 1) {
-      const targets = [win.webContents, ...ids.map(roomId => views.contentsFor(roomId)).filter(Boolean)]
+      const targets = [win.webContents]
       for (const contents of targets) {
         if (!contents.debugger.isAttached()) contents.debugger.attach('1.3')
         await contents.debugger.sendCommand('Emulation.setCPUThrottlingRate', { rate: throttle })

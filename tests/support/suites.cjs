@@ -1,6 +1,6 @@
 exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'seek']
-// Run the design review and the standalone decoder's alternate replay path explicitly.
-exports.onRequest = ['tour', 'shiftnative']
+// Run the design review explicitly.
+exports.onRequest = ['tour']
 
 // The entry points in integration.cjs sometimes use a different name or share a helper.
 // Only background scenarios are eligible here. A unit test never selects an Electron scenario.
@@ -42,12 +42,13 @@ const source = [
   [/^main\/player-(runtime|gates)\.ts$/, ['startup']],
   // The player IPC's checks, which the player scenarios load in place of player-runtime.ts.
   [/^main\/player-gates\.ts$/, ['player', 'hls']],
-  // A picture shown by a window that does not place it (the overlay's controls), in the default page mode.
-  [/^main\/(player-view|player-dom|overlay)\.ts$|^renderer\/src\/(PlayerSurfaceRemote|PlayerSurfaceInDom|DomPlayers)\.tsx$|^renderer\/src\/(playerRegistry|overlayPictureWindow)\.ts$/, ['overlay']],
+  // The pictures in the page: the player scenario moves a room's one player through every place that shows it (the
+  // picture window and the overlay's picture are pages the main page opens, childWindow.ts); the overlay scenario, a
+  // picture shown by a window that does not place it (the overlay's controls).
+  [/^main\/(player-view|player-dom|overlay)\.ts$|^renderer\/src\/(PlayerSurfaceRemote|PlayerSurfaceInDom|DomPlayers)\.tsx$|^renderer\/src\/(playerRegistry|overlayPictureWindow|childWindow)\.ts$/, ['player', 'overlay']],
   // Only the startup scenario runs the real main entry and preload; every other one is wired by tests/support/app.cjs.
   [/^main\/(index|app-lifecycle|app-window|settings|startup|start-failure|data-ipc|ipc-handler|storage|user-data|boot|code-bundle|diagnostics|exit-guard|window-state|preferences-files|room-reconcile)\.ts$|^preload\/|^shared\/ipc(Access)?\.ts$|^renderer\/index\.html$/, ['startup']],
-  // What the overlay, the picture window and the legacy picture page are handed by the real preload, in every scenario
-  // that opens one of them.
+  // What the main page and the overlay are handed by the real preload, in every scenario that opens one of them.
   [/^shared\/ipcAccess\.ts$|^preload\//, ['rooms', 'player', 'hoverplayer', 'overlay', 'shift']],
   // The modules the integration build compiles (INTEGRATION_MODULES) run in the scenarios that load them.
   [/^main\/(archive|archive-client|archive-worker|archive-errors|buffered-archive|ledger|ledger-db|risk-planner|risk-worker|bili\/cookies)\.ts$/, ['storage']],
@@ -98,10 +99,11 @@ exports.INTEGRATION_MODULES = ['index', 'archive', 'archive-client', 'archive-wo
   'shift-playback', 'recorder/capture', 'recorder/shift', 'recorder/flv', 'recorder/fmp4', 'live-tap', 'player-gates']
 /**
  * How long one run of a scenario may take inside the integration process. The design review photographs some sixty
- * surfaces; everything else is a check and gets 45 s. The player suite takes about 40 s on a quiet machine, so on a
- * busy one 45 s cut it off mid-step (2026-12-13: twice in six runs); it and 回看 (shift about 55 s) get twice that.
+ * surfaces; everything else is a check and gets 45 s. 回看 (shift about 55 s) gets twice that. The player suite took
+ * about 40 s on a quiet machine, and on a busy one 45 s cut it off mid-step (2026-12-13: twice in six runs); since it
+ * tests the pictures in the page with their windows (2026-12-18) it takes about 70 s, and gets 120 s.
  */
-exports.limitFor = name => name === 'tour' ? 240000 : name === 'player' || name.startsWith('shift') ? 90000 : 45000
+exports.limitFor = name => name === 'tour' ? 240000 : name === 'player' ? 120000 : name.startsWith('shift') ? 90000 : 45000
 /** The integration process as a whole: every scenario's own limit, once per repeat, plus Electron and Vite starting. */
 exports.integrationBudget = ({ suites, repeat }) => suites.reduce((sum, name) => sum + exports.limitFor(name), 0) * repeat + 30000
 exports.suiteReasons = files => {

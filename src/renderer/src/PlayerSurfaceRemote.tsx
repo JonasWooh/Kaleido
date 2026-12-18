@@ -5,10 +5,10 @@ import { PlayerChrome } from './PlayerChrome'
 import { errorMessage } from './toasts'
 
 /**
- * The overlay window's picture controls in option B. The main page plays the room and draws its picture into a view
- * under this page (DomPlayers.tsx); this page only shows the room's state and sends its commands, as it does over a
- * native picture, and asks for nothing to be placed. A picture the main page could not start (the playback limit) says
- * why, and its 播放 asks the main page to try again.
+ * The overlay window's picture controls. The main page plays the room and draws its picture into a view under this
+ * page (DomPlayers.tsx); this page only shows the room's state and sends its commands, and asks for nothing to be
+ * placed. A picture the main page could not start (the playback limit) says why, and its 播放 asks the main page to
+ * try again.
  */
 export function PlayerSurfaceRemote({ roomId, liveStatus }: { roomId: number; liveStatus?: LiveStatus }) {
   const [view, setView] = useState<PlayerViewState>()

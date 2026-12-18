@@ -1,6 +1,7 @@
 // E7 动画观感, the measurable part: the page's frame intervals while four pictures play and the layout moves (into and
-// out of focus, into and out of the wall, a swap in the wall, a dialog and a drawer over the pictures). One run is one
-// mode (`--mode=a|b`); the runner does A-B-B-A and summary.cjs compares the p95 of each movement.
+// out of focus, into and out of the wall, a swap in the wall, a dialog and a drawer over the pictures). The native
+// pictures (mode A) were removed on 2026-12-18: only mode B runs now, and the A/B comparisons recorded before then
+// (summary.cjs) are history.
 // In B the picture is part of the page, so a run also checks that the source stays laid out through every movement and
 // saves screenshots taken during the transitions for a person to look at (test-results/video-in-dom/e7/*.png).
 // Whether a movement looks right (no black frame, nothing misplaced or wrongly covered) is still a judgement by eye.
@@ -12,7 +13,7 @@ module.exports = async ({ harness, report, save, option, output }) => {
   const mode = option('mode', 'b'), repeats = Number(option('repeats', 5)), ids = [201, 202, 203, 204]
   report.setup = { mode, repeats, rooms: ids, real: false }
   report.manual = ['监控室拖动停靠、拖缝；栏拖动排序（需要真实指针拖动）', '各过渡是否有可见黑帧、错位或错误遮挡（看截图序列或实际操作）']
-  await harness({ inDom: mode === 'b', fixture: { width: 1280, height: 720, bitrate: 2500000 }, research: async context => {
+  await harness({ fixture: { width: 1280, height: 720, bitrate: 2500000 }, research: async context => {
     const ab = require('./ab.cjs')(context, mode), { ui, views, win } = context
     win.setSize(1600, 1000); win.center()
     await ab.delay(300)

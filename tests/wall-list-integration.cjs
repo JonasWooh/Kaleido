@@ -56,7 +56,7 @@ module.exports = async ({ win, views, ui, joinFlags, wallOnlyCalls, leaveCalls }
     await ui.wait('document.querySelector(\'.wall-tile.is-selected[data-room-id="203"]\')')
     await ui.evaluate('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Delete",code:"Delete",bubbles:true,cancelable:true}));void 0')
     await ui.wait('!document.querySelector(\'.wall-tile[data-room-id="203"]\')')
-    await until(() => !views.contentsFor(203), 'the picture taken off the wall stops')
+    await until(() => !views.showsRoom(203), 'the picture taken off the wall stops')
     assert.ok((await columns()).includes(203))
     assert.equal(await ui.evaluate('document.activeElement===document.querySelector(".monitor-wall")'), true, 'the keyboard stays with the wall')
 
@@ -84,7 +84,7 @@ module.exports = async ({ win, views, ui, joinFlags, wallOnlyCalls, leaveCalls }
     await ui.button('.wall-bar', '按房间栏重置')
     await ui.wait('document.querySelectorAll(".wall-tile").length===5 && document.querySelector(\'.wall-tile[data-room-id="205"]\')')
     assert.deepEqual(await tiles(), [201, 202, 203, 204, 205])
-    await until(() => !views.contentsFor(206), 'the wall-only room is closed')
+    await until(() => !views.showsRoom(206), 'the wall-only room is closed')
     assert.equal(await ui.evaluate('[...document.querySelectorAll(".wall-bar button")].some(b=>b.textContent.includes("按房间栏重置"))'), false, 'nothing left to reset')
 
     await openDrawer()

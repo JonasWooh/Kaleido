@@ -54,7 +54,7 @@ module.exports = async ({ harness, report, save, built, flag }) => {
     }
     return { roomId, qn: QUALITIES.some(q => q.qn === qn) ? qn : 10000, liveStatus: 1, qualities: QUALITIES, urls: [`http://127.0.0.1:${port}/live/${roomId}?qn=${qn}`] }
   }
-  await harness({ inDom: true, autoplay: false, liveStatuses: Object.fromEntries(status), fixture: { width: 640, height: 360, bitrate: 1000000 },
+  await harness({ autoplay: false, liveStatuses: Object.fromEntries(status), fixture: { width: 640, height: 360, bitrate: 1000000 },
     sourceFactory: (roomId, qn) => source(roomId, qn),
     upstreamHook: req => { if (req.url.startsWith('/round/')) roundRequests.push({ url: req.url, range: req.headers.range ?? null }); return false },
     research: async context => {

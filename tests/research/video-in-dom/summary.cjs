@@ -1,4 +1,6 @@
 // Compares the A and B runs of E3 and E4 by section 7.2 of docs/plan-video-in-dom-2026-11-26.md and writes summary.json.
+// Mode A was removed on 2026-12-18 and the runner no longer calls this: it only reads runs recorded before then, as
+// `require('./summary.cjs')(experiment, dir, prefix, comparisonId, runs)`.
 const { readdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { isDeepStrictEqual } = require('node:util')

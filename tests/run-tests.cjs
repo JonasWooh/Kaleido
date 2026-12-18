@@ -93,7 +93,7 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
   }
   if (options.suites.length) {
     const { INTEGRATION_MODULES, integrationBudget } = require('./support/suites.cjs')
-    await run('build', 'bun', [join(__dirname, 'build-integration.ts'), ...(options.suites.some(name => ['round', 'hls', 'nopicture', 'shifthls', 'shiftnative'].includes(name)) ? ['--mp4'] : []),
+    await run('build', 'bun', [join(__dirname, 'build-integration.ts'), ...(options.suites.some(name => ['round', 'hls', 'nopicture', 'shifthls'].includes(name)) ? ['--mp4'] : []),
       'src/preload/index.ts', ...INTEGRATION_MODULES.map(name => `src/main/${name}.ts`)])
     const dir = resolve(mkdtempSync(join(tmpdir(), 'kaleido-check-')))
     assert.equal(dirname(dir), resolve(tmpdir())); assert(basename(dir).startsWith('kaleido-check-'))
@@ -108,8 +108,8 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
       try { report.integration = JSON.parse(readFileSync(join(output, 'integration.json'), 'utf8')) } catch { /* the stage error says why */ }
       removeNow(dir)
     }
-    // Pictures in the page are the default (option B): its child windows, overlay picture, reload and crash clean-up and
-    // the way back to the native views, in visible windows (E6 of plan-video-in-dom; results in test-results/video-in-dom/e6).
+    // Pictures in the page: their child windows, the overlay's picture, and the clean-up after a reload or a crash, in
+    // visible windows (E6 of plan-video-in-dom; results in test-results/video-in-dom/e6).
     if (mode === 'desktop') await run('pictures', 'bun', [join(__dirname, 'research/video-in-dom.cjs'), 'e6'], process.env, 300000)
   }
   if (key && fingerprint(root, changes(root, base)) === key) report.key = key

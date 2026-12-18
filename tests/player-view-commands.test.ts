@@ -27,7 +27,7 @@ class Win {
   isVisible() { return true }
 }
 
-/** Option B: the main page places every picture; the overlay's page only shows one room's controls. */
+/** The main page places every picture; the overlay's page only shows one room's controls. */
 function setup({ pageTrusted = true } = {}) {
   const page = new Contents(1), overlay = new Contents(2)
   const pageWindow = new Win(1, page), overlayWindow = new Win(2, overlay)
@@ -35,14 +35,14 @@ function setup({ pageTrusted = true } = {}) {
   windows.push(overlayWindow)
   if (pageTrusted) windows.push(pageWindow)
   const published: PlayerViewState[] = []
-  const service = new PlayerViewService({ preload: '', load: () => {}, publish: state => published.push(state),
+  const service = new PlayerViewService({ publish: state => published.push(state),
     room: id => ({ roomId: id, anchorName: `主播 ${id}`, title: '', liveStatus: 1 }) as never })
   service.setDomHost(page as never)
   const spec = (roomId: number, variant: PlayerSurfaceSpec['variant'] = 'column', activate = true): PlayerSurfaceSpec =>
     ({ id: `dom-${roomId}`, roomId, variant, bounds: { x: 0, y: 0, width: 2, height: 2 }, visible: true, effect: 'clear', activate })
   const attach = (...specs: PlayerSurfaceSpec[]) => service.attach(pageWindow as never, specs)
   const commands = () => page.sent.filter(([channel]) => channel === IPC.playerCommand).map(([, command]) => command)
-  return { service, page, overlay, pageWindow, published, spec, attach, commands }
+  return { service, page, overlay, pageWindow, overlayWindow, published, spec, attach, commands }
 }
 
 test('a picture refused at the limit says why to every window, and 播放 from the overlay asks the page to try again', () => {
@@ -123,4 +123,24 @@ test('the page that plays a picture is not sent its own state back; the other wi
   // Only the page that plays it may report it.
   service.report(overlay as never, { ...(state as object), phase: 'paused' } as never)
   expect(service.uiState(201)).toBe(state)
+})
+
+test('only the page that plays the rooms places them: no session for any other window, before the page says so, or after it went', () => {
+  const { service, page, overlayWindow, pageWindow, spec, attach } = setup()
+  // Another window (the overlay's page) never places a picture.
+  expect(() => service.attach(overlayWindow as never, [spec(201)])).toThrow('播放器已关闭')
+  expect(service.showsRoom(201)).toBe(false)
+  // The page went (a reload): a late call from it opens nothing and holds no place under the limit.
+  service.setDomHost(undefined)
+  service.setLimit(1)
+  expect(() => attach(spec(201))).toThrow('播放器已关闭')
+  expect(service.showsRoom(201)).toBe(false)
+  expect(service.playbackState().rooms).toEqual([])
+  // The next page declares itself: it starts the room it asks for, at the limit of one.
+  service.setDomHost(page as never)
+  expect(attach(spec(201))[0].state?.surfaceId).toBe('dom-201')
+  expect(service.showsRoom(201)).toBe(true)
+  // After the service is closed nothing is placed at all.
+  service.dispose()
+  expect(() => service.attach(pageWindow as never, [spec(202)])).toThrow('播放器已关闭')
 })

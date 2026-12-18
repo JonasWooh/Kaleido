@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 
 const clamp = (n: number): number => Math.max(0, Math.min(1, n))
 
-/** The interaction layer follows the decoded picture's real aspect ratio, above the native video. */
+/** The interaction layer follows the decoded picture's real aspect ratio, above the picture drawn under this page. */
 export function OverlayVideoEditor({ roomId, position, onChange }: {
   roomId: number; position: OverlayVideoPosition; onChange: (value: OverlayVideoPosition) => void
 }) {

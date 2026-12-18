@@ -5,8 +5,8 @@ let running = 0
 
 /**
  * Cross-fades the whole window across a layout change that has no geometry worth animating, such as going from one
- * focused room to another. Sizes and positions are not animated: the picture is a native view under the page and
- * would lag behind. `direction` adds a short shift that way: 1 for the next of a row of things, -1 for the previous.
+ * focused room to another. Sizes and positions are not animated: the picture moves to its new place at once and would
+ * show two sizes at the same time. `direction` adds a short shift that way: 1 for the next of a row of things, -1 for the previous.
  * The update runs synchronously inside the transition (one frame later than a plain call); with reduced motion, in a
  * hidden window or without the API it simply runs.
  */

@@ -9,7 +9,6 @@ import type { LiveStatus } from '@shared/types'
 import { AudioLines, Ellipsis, FastForward, Maximize, Maximize2, Minimize, PictureInPicture2, Play, Pause, RotateCcw, RotateCw } from '@icons'
 import { LotteryBadges } from './LotteryBadges'
 import { queuePlayerLayoutWrite } from './playerLayout'
-import { inDomPlayers } from './playerMode'
 import { openPopoutWindow } from './popoutWindow'
 import { usePlayerTransfer } from './usePlayerTransfer'
 import { PlayerVolume } from './PlayerVolume'
@@ -24,12 +23,12 @@ type UiCommand<T = PlayerCommand> = T extends PlayerCommand ? Omit<T, 'roomId'> 
 type LatencyMode = PlayerUiState['latency']
 
 
-/** Controls and overlays live in the same DOM as all panels; the native decoder is underneath. */
+/** Controls and overlays over the room's picture, in the same DOM as all panels; the picture is moved into `slot`. */
 export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false, liveStatus, roomId, onFocus, slot, barSlot, showPictureDanmaku = false }: {
   state?: PlayerUiState; variant: PlayerVariant; fullscreen?: boolean; liveStatus?: LiveStatus; roomId: number; onFocus?: () => void
   /** Receives an element in the control bar, after the sound controls, for the caller to draw into (a wall tile's input). */
   barSlot?: (element: HTMLElement | null) => void
-  /** Option B: receives the element, under the controls and inside the stage, that the room's picture is moved into. */
+  /** Receives the element, under the controls and inside the stage, that the room's picture is moved into. */
   slot?: (element: HTMLDivElement | null) => void
   showPictureDanmaku?: boolean
 }) {
@@ -106,7 +105,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     : audioOnly ? '仅播放声音' : soundOnly ? '当前清晰度仅有声音，请尝试切换清晰度' : undefined
 
   const fullscreen = (): void => {
-    // The stage's own document: in the picture window of option B that is not this page's.
+    // The stage's own document: in the picture window that is not this page's.
     const doc = stage.current?.ownerDocument ?? document
     if (doc.fullscreenElement) void doc.exitFullscreen().catch(err => toast(errorMessage(err)))
     else void stage.current?.requestFullscreen().catch(err => toast(`无法进入画面全屏：${errorMessage(err)}`))
@@ -188,7 +187,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         {qualities.map((q) => <option key={q.qn} value={q.qn}>{q.name}</option>)}
       </select>}
       {variant !== 'wall' && variant !== 'popout' && variant !== 'overlay' && <button type="button" className="icon-btn" aria-label="小窗播放" title="移到置顶小窗继续播放"
-        disabled={!live || transfer.busy} onClick={() => void transfer.run('打开小窗', () => inDomPlayers() ? openPopoutWindow(roomId) : window.api.popout.open(roomId))}><PictureInPicture2 size={16}/></button>}
+        disabled={!live || transfer.busy} onClick={() => void transfer.run('打开小窗', () => openPopoutWindow(roomId))}><PictureInPicture2 size={16}/></button>}
       {variant !== 'overlay' && <button type="button" className="icon-btn" aria-label={inFullscreen ? '退出画面全屏' : '全屏'} title={inFullscreen ? '退出画面全屏（Esc）' : '全屏（可双击画面）'} disabled={!showVideo}
         onClick={fullscreen}>{inFullscreen ? <Minimize size={16}/> : <Maximize size={16}/>}</button>}
       {variant === 'wall' && <button type="button" className="icon-btn wall-focus-control" aria-label="进入聚焦" title="进入聚焦" onClick={onFocus}><Maximize2 size={16}/></button>}

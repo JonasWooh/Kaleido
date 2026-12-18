@@ -68,7 +68,7 @@ function analyse(source, mirror, edgeMs = 2000) {
 
 module.exports = async ({ harness, report, save, option, output }) => {
   const seconds = Number(option('seconds', 120)), limits = report.thresholds.E2
-  await harness({ inDom: true, fixture: { width: 1280, height: 720, bitrate: 2500000, barcode: true }, research: async context => {
+  await harness({ fixture: { width: 1280, height: 720, bitrate: 2500000, barcode: true }, research: async context => {
     const lib = require('./lib.cjs')(context), { ui, win, popoutChild } = context
     const target = option('target', 'popout') === 'overlay' ? 'overlay' : 'popout'
     await lib.remember(201)

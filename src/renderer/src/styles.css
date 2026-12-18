@@ -1,5 +1,5 @@
 /* Ordered style entry point. Keep this order: later files include intentional overrides.
- * Shared tokens live in styles/tokens.css; native video integration overrides stay last.
+ * Shared tokens live in styles/tokens.css; window and picture integration overrides stay last.
  */
 @import './styles/tokens.css';
 @import './styles/base.css';

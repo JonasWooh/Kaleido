@@ -12,7 +12,7 @@ import { useOverlayState } from './useOverlayState'
 import { usePopoutState } from './usePopoutState'
 
 /**
- * Option B of plan-video-in-dom, mounted once beside the app: one `LivePlayer` per playing room, each rendered into the
+ * Mounted once beside the app (plan-video-in-dom, option B): one `LivePlayer` per playing room, each rendered into the
  * container the registry keeps for that room. The container is what moves between a column, the focus stage, a wall
  * tile and its parking place; the player inside it is the same React instance and the same `<video>` throughout.
  */
@@ -20,7 +20,7 @@ export function DomPlayers() {
   const rooms = useSyncExternalStore(subscribePlayers, playerRooms)
   const concealed = useSyncExternalStore(presentation.subscribe, () => presentation.current() === 'conceal')
   return <>
-    {rooms.map(room => room.view?.surfaceId && createPortal(<LivePlayer embedded roomId={room.roomId} variant={room.view.variant}
+    {rooms.map(room => room.view?.surfaceId && createPortal(<LivePlayer roomId={room.roomId} variant={room.view.variant}
       effect={embeddedEffect(room.view.variant, room.view.fullscreen ?? false, concealed ? 'conceal' : 'clear')}
       fullscreen={room.view.fullscreen ?? false} liveStatus={room.view.liveStatus} title={room.view.title} subtitle={room.view.subtitle}
       listening={room.view.listening ?? false} requested={room.view.requested ?? false} visible={room.view.visible ?? false}/>, room.container, String(room.roomId)))}
@@ -34,7 +34,7 @@ function DomPopout() {
   const state = usePopoutState()
   const child = useSyncExternalStore(subscribePopoutWindow, popoutWindow)
   const open = state?.open === true
-  // The page before this one had it open (it was reloaded, or crashed): it comes back, as the native one never went.
+  // The page before this one had it open (it was reloaded, or crashed): it comes back.
   useEffect(() => {
     const roomId = takePopoutRestore()
     if (roomId !== undefined) void openPopoutWindow(roomId).catch(error => console.warn('[player] 小窗没有恢复', error))

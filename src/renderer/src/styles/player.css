@@ -145,14 +145,11 @@
 [data-focus-part='bar'] { view-transition-name: focus-bar; }
 [data-focus-part='actions'] { view-transition-name: focus-actions; }
 [data-focus-part='topbar'] { view-transition-name: focus-topbar; }
-/* One captured frame stands in for the native picture while it travels. focusMorph.ts sizes it to the picture's own
+/* One frame drawn from the room's video stands in for the picture while it travels. focusMorph.ts sizes it to the picture's own
    rectangle inside its box, so it has the same shape on both sides and the letterbox stays with the layout behind. */
 .focus-still { position: absolute; z-index: 2; object-fit: fill; pointer-events: none; }
 /* Behind it, the stage is black, as it will be around the live picture. A box travelling without a frame is black too. */
 html.focus-morphing [data-focus-dest], html.focus-morphing [data-focus-dest] .live-player-stage, html.focus-morphing .focus-player .player-surface, html.focus-morphing [data-focus-part='video'] { background: #000; }
-/* The native picture jumps to its new place at once. Snapshots are taken without the cut-outs it shows through, or
-   the live picture would be visible around the travelling frame. */
-html.focus-morphing:not(.player-page):not(.overlay-page) body::before, html.focus-morphing .player-cutout-host::after { clip-path: none; }
 /* Lengths come from classes, and the two measured values (where a lone picture grows from, how far the old chat image
    is slid) from a small style sheet focusMorph.ts writes. A custom property on the root element would carry them too,
    but changing one restyles the whole document, every message row included. */
@@ -188,11 +185,9 @@ html.focus-morphing::view-transition-new(focus-topbar):only-child { animation: f
 html.focus-morphing::view-transition-old(focus-bar):only-child, html.focus-morphing::view-transition-old(focus-topbar):only-child { animation: focus-to-top 180ms var(--ease-out) both; }
 html.focus-morphing::view-transition-old(focus-actions):only-child { animation: focus-to-bottom 180ms var(--ease-out) both; }
 /* A change inside one column (its picture opening or closing, `morphPlayer`). The rest of the window is not part of
-   it: no fading copy of the old window is shown, the live page is, and the cut-outs stay so other rooms' pictures keep
-   showing. The column is the same box before and after, so its two images simply cross-fade over the live page. */
+   it: no fading copy of the old window is shown, the live page is, so other rooms' pictures keep showing. The column is the same box before and after, so its two images simply cross-fade over the live page. */
 html.focus-morphing.focus-local::view-transition-old(root) { display: none; }
 html.focus-morphing.focus-local::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-html.focus-morphing.focus-local:not(.player-page):not(.overlay-page) body::before, html.focus-morphing.focus-local .player-cutout-host::after { clip-path: var(--player-background-clip, none); }
 html.focus-morphing.focus-local::view-transition-group(focus-chat) { background: none; }
 @keyframes focus-from-top { from { opacity: 0; transform: translateY(-100%); } }
 @keyframes focus-from-bottom { from { opacity: 0; transform: translateY(100%); } }

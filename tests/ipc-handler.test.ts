@@ -77,7 +77,7 @@ test('restricted handlers accept only the active main window and its main frame 
   } finally { printed.mockRestore() }
 })
 
-test('the overlay, the picture window and the legacy picture page reach only what they use; unknown pages and frames nothing', async () => {
+test('the overlay reaches only what it uses; unknown pages and frames nothing', async () => {
   const printed = spyOn(console, 'error').mockImplementation(() => {})
   try {
     const { viewChannels } = await import('../src/shared/ipcAccess')
@@ -90,7 +90,7 @@ test('the overlay, the picture window and the legacy picture page reach only wha
     for (const channel of [...open, ...closed]) handle(channel, action)
     const raw = mock(() => ({ ok: true as const, data: 'raw' }))
     handleWithEvent(IPC.playerClaim, raw)
-    const pages = { overlay: contents(), popout: contents(), player: contents() }
+    const pages = { overlay: contents() }
     for (const [page, sender] of Object.entries(pages)) markIpcPage(sender as unknown as WebContents, page as keyof typeof pages)
     const denied = { ok: false, error: '此操作只能在主窗口进行' }
     for (const [page, sender] of Object.entries(pages)) {
@@ -102,8 +102,6 @@ test('the overlay, the picture window and the legacy picture page reach only wha
     }
     for (const channel of closed) expect([...Object.keys(pages)].some(page => viewChannels(page as keyof typeof pages).has(channel))).toBe(false)
     expect([...viewChannels('overlay')]).toContain(IPC.overlayLock)
-    expect([...viewChannels('popout')]).not.toContain(IPC.overlayLock)
-    expect([...viewChannels('player')]).toContain(IPC.playerClaim)
     expect([...viewChannels('overlay')]).not.toContain(IPC.playerClaim)
     // The main window's page reaches everything; a page no window marked, a frame inside a page and a page that is gone
     // reach nothing.
@@ -149,7 +147,7 @@ test('each view page is handed exactly what its code uses, through the channel t
     }
     return paths
   }
-  const entries = { player: 'src/renderer/src/PlayerHostApp.tsx', overlay: 'src/renderer/src/OverlayApp.tsx', popout: 'src/renderer/src/PopoutApp.tsx' }
+  const entries = { overlay: 'src/renderer/src/OverlayApp.tsx' }
   for (const page of VIEW_PAGES) expect([...VIEW_API[page]].sort()).toEqual([...used(entries[page])].sort())
 
   // The real preload, as the main window gets it, then cut down for each page.

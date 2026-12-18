@@ -50,10 +50,12 @@ test('video controls, seek, capture and shared replay have different scenarios',
   expect(forChanges(['src/renderer/src/PlayerVolume.tsx'])).toEqual(['interaction', 'hoverplayer'])
   expect(forChanges(['src/renderer/src/mediaKeys.ts'])).toEqual(['shift'])
   expect(forChanges(['src/renderer/src/shiftPlayback.ts'])).toEqual(['shift', 'shifthls'])
-  // The overlay's controls over a picture the main page places.
-  expect(forChanges(['src/main/player-view.ts'])).toEqual(['overlay', 'shift', 'shifthls'])
-  expect(forChanges(['src/renderer/src/PlayerSurfaceRemote.tsx'])).toEqual(['fit', 'hover', 'overlay'])
+  // The pictures in the page: every place a room's player goes (player), and the overlay's controls over a picture the
+  // main page places (overlay).
+  expect(forChanges(['src/main/player-view.ts'])).toEqual(['player', 'overlay', 'shift', 'shifthls'])
+  expect(forChanges(['src/renderer/src/PlayerSurfaceRemote.tsx'])).toEqual(['fit', 'hover', 'player', 'overlay'])
   expect(forChanges(['src/renderer/src/playerRegistry.ts'])).toEqual(['player', 'overlay'])
+  expect(forChanges(['src/renderer/src/childWindow.ts'])).toEqual(['player', 'overlay'])
 })
 
 test('the main entry, preload, compiled main modules and renderer logic each run a scenario', () => {
@@ -84,13 +86,13 @@ test('the main entry, preload, compiled main modules and renderer logic each run
 
 test('the integration process gets the sum of its scenarios’ own limits', () => {
   expect(limitFor('chat')).toBe(45000)
-  expect(limitFor('player')).toBe(90000)
-  for (const name of ['shift', 'shiftlive', 'shifthls', 'shiftnative']) expect(limitFor(name)).toBe(90000)
+  expect(limitFor('player')).toBe(120000)
+  for (const name of ['shift', 'shiftlive', 'shifthls']) expect(limitFor(name)).toBe(90000)
   expect(limitFor('tour')).toBe(240000)
   // src/main/recorder/capture.ts selects three 回看 scenarios: 270 s of their own, not 3 × 45 s.
   expect(integrationBudget({ suites: forChanges(['src/main/recorder/capture.ts']), repeat: 1 })).toBe(3 * 90000 + 30000)
-  expect(integrationBudget({ suites: ['chat', 'player'], repeat: 3 })).toBe((45000 + 90000) * 3 + 30000)
-  for (const name of [...background, 'tour', 'shiftnative']) expect(integrationBudget({ suites: [name], repeat: 1 })).toBeGreaterThan(limitFor(name))
+  expect(integrationBudget({ suites: ['chat', 'player'], repeat: 3 })).toBe((45000 + 120000) * 3 + 30000)
+  for (const name of [...background, 'tour']) expect(integrationBudget({ suites: [name], repeat: 1 })).toBeGreaterThan(limitFor(name))
 })
 
 test('ordinary components keep layout, hover and relevant feature coverage', () => {

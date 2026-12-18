@@ -11,8 +11,8 @@ import { onPageVisibility, pageHidden } from './playerMode'
  * slot, in the same task, so the `<video>` never leaves the document and its decoder is never rebuilt. A surface in a
  * window this page opened gets a mirror of the picture instead, and the container waits, hidden, in this page.
  *
- * The main process still decides what may play and what is heard (PlayerViewService in its page-hosted mode). It is
- * told one surface per room, the one picked here, through the same `attach` / `detach` calls the native views use.
+ * The main process still decides what may play and what is heard (PlayerViewService). It is told one surface per
+ * room, the one picked here, through `attach` / `detach`.
  */
 const RANK: Record<PlayerVariant, number> = { overlay: 5, popout: 4, focus: 3, wall: 2, column: 1 }
 

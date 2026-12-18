@@ -6,7 +6,7 @@ const createTraffic = require('../stress-traffic.cjs')
 
 module.exports = async ({ harness, report, save, option }) => {
   const seconds = Number(option('seconds', 30))
-  await harness({ inDom: true, fixture: { width: 1280, height: 720, bitrate: 2500000 }, research: async context => {
+  await harness({ fixture: { width: 1280, height: 720, bitrate: 2500000 }, research: async context => {
     const lib = require('./lib.cjs')(context), { ui, views, broadcast, win } = context
     win.setSize(1600, 1000); win.center()
     await lib.realTransitions()

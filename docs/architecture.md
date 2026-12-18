@@ -12,17 +12,17 @@
 │ 原生窗口 · 流代理 · 各类定时任务              │
 └───────▲──────────────▲──────────────▲────────┘
         │ window.api（src/preload/index.ts，通道名在 src/shared/ipc.ts）
-┌───────┴──────┐ ┌─────┴───────┐ ┌────┴─────────────┐
-│ 主界面        │ │ 播放器宿主   │ │ 置顶弹幕窗 / 小窗 │
-│ index.html    │ │ #player      │ │ #overlay / #popout│
-│ App.tsx       │ │ 每个房间一个 │ │ 各一个            │
-└──────────────┘ └─────────────┘ └──────────────────┘
+┌───────┴────────────────────────┐ ┌──────────┴───────┐
+│ 主界面 index.html · App.tsx     │ │ 置顶弹幕窗        │
+│ 所有画面（DomPlayers）           │ │ #overlay          │
+│ 小窗、置顶窗画面页由它打开并绘制 │ │ OverlayApp.tsx    │
+└────────────────────────────────┘ └──────────────────┘
 ```
 
-- 同一份渲染层代码按地址 hash 分成四种页面：[main.tsx](../src/renderer/src/main.tsx) 只做分流和首屏骨架，[mount.tsx](../src/renderer/src/mount.tsx) 再按 hash 加载 `App`、`PlayerHostApp`、`OverlayApp` 或 `PopoutApp`。播放器宿主（`#player`）和小窗页面（`#popout`）只在旧版画面下使用；新版画面里小窗由主界面直接画。
+- 同一份渲染层代码按地址 hash 分成两种页面：[main.tsx](../src/renderer/src/main.tsx) 只做分流和首屏骨架，[mount.tsx](../src/renderer/src/mount.tsx) 再加载主界面 `App`（和画面 `DomPlayers`）或置顶窗 `OverlayApp`。小窗和置顶窗的画面页是主界面用 `window.open` 打开的空白页，由主界面直接画（2026-12-18 起只有这一种；之前旧版画面另有每房间一个的 `#player` 页和 `#popout` 小窗页）。
 - 渲染层不直接碰网络、文件和数据库，全部经 `window.api` 调主进程。它的类型 `BiliApi` 和各进程共用的数据类型（房间、消息事件、设置、付款等）都在 [shared/types.ts](../src/shared/types.ts)。主进程的每个处理函数由 [ipc-handler.ts](../src/main/ipc-handler.ts) 统一包装：先看是哪个页面调用的，再等登录数据读完，返回 `{ ok, data }` 或 `{ ok: false, error }`。
-- **只有主界面能调用全部接口**（2026-12-17）。置顶窗、小窗和播放器宿主各自能用的接口列在 [shared/ipcAccess.ts](../src/shared/ipcAccess.ts)：preload 只交给它们这一份，主进程按创建窗口时登记的页面（`markIpcPage`）拒绝清单外的通道，没登记的页面和子框架什么都调不了。给这三个页面加功能时要把新用到的接口加进清单，`tests/ipc-handler.test.ts` 会从页面代码里找出漏掉的。需要读调用者的处理函数用 `handleWithEvent`，不直接用 `ipcMain.handle`。
-- **视频默认就在主界面里**（2026-11-27 起，方案 B）。每个打开画面的房间是主界面里的一个 `<video>`，在栏、聚焦、监控室之间移动的是同一个元素；小窗和置顶窗显示它的镜像。旧版画面（方案 A）作为回退保留一个版本周期：设置 → 直播画面 → 使用旧版画面后，每个房间又是一个独立的 `WebContentsView`（播放器宿主页面），叠在主界面视图的下面，主界面挖洞让画面透出来。两种方式都只通过 `PlayerSurface` 使用，详见第四节。
+- **只有主界面能调用全部接口**（2026-12-17）。置顶窗能用的接口列在 [shared/ipcAccess.ts](../src/shared/ipcAccess.ts)：preload 只交给它这一份，主进程按创建窗口时登记的页面（`markIpcPage`）拒绝清单外的通道，没登记的页面和子框架什么都调不了。给置顶窗加功能时要把新用到的接口加进清单，`tests/ipc-handler.test.ts` 会从页面代码里找出漏掉的。2026-12-18 删掉旧版画面后，清单只剩置顶窗一页，取流、上报、领用这类只有播放页面用的通道不再对任何其他页面开放。需要读调用者的处理函数用 `handleWithEvent`，不直接用 `ipcMain.handle`。
+- **视频在主界面里**（2026-11-27 起默认，2026-12-18 起唯一的方式）。每个打开画面的房间是主界面里的一个 `<video>`，在栏、聚焦、监控室之间移动的是同一个元素；小窗和置顶窗显示它的镜像。调用方只用 `PlayerSurface`，详见第四节。旧版画面（每房间一个原生视图叠在界面下面、界面挖洞透出）已于 2026-12-18 删除。
 
 ## 二、主进程分区
 
@@ -167,7 +167,7 @@ Esc 的完整顺序在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) 和 `App
 | --- | --- | --- |
 | 进出 | `App.tsx` 的 `toggleWall`、`leaveWall`；`Alt+W` 在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) | 单画面播放模式下先原位确认（顶栏按钮换成 `ConfirmActions`，聚焦模式下是带动作的提示条），确认后持久切到「多画面 · 单声音」；墙外包一层 `ErrorBoundary`，画出错时只换掉墙；关掉弹出层、抽屉和直播导航后再切换。房间栏和墙之间走 `wallMorph`；墙和聚焦之间用 [crossFade.ts](../src/renderer/src/crossFade.ts) 整窗淡入淡出，在聚焦房间之间切换也用它。`Esc` 在 `closeTop` 的最后一步退出监控室。 |
 | 代码加载 | [wallLoader.tsx](../src/renderer/src/wallLoader.tsx) | 墙的代码单独成块，鼠标移到「监控室」按钮上或按钮得到焦点时就开始取。已经加载过就直接渲染，不经过 `React.lazy` 的占位：进场过渡在状态切换后立即截取新布局，占位会让墙晚出现几百毫秒。 |
-| 墙和格子 | [MonitorWall.tsx](../src/renderer/src/MonitorWall.tsx) | 顶部细栏，加上每个房间一个 `WallTile`，格子里是 `PlayerSurface variant="wall"`（画面怎样移进格子见第四节）。按「同时播放上限」挑出能播的格子：进入前已在播的优先，其余按房间顺序补位。拖动换位、拖缝、键盘选择和换位都在这个文件里；拖缝时每帧直接写格子位置，并且写在 `playerLayout` 的同一帧里（`addLayoutMotion`），旧版画面的原生视图才能同帧跟上，松手才保存。名字和控件随鼠标出现，只改 `data-awake` 属性，不重新渲染格子。`WallTile` 的 `memo` 逐项比较属性，**给格子加属性时要一起加进比较函数**，否则这个属性变了格子也不重绘。 |
+| 墙和格子 | [MonitorWall.tsx](../src/renderer/src/MonitorWall.tsx) | 顶部细栏，加上每个房间一个 `WallTile`，格子里是 `PlayerSurface variant="wall"`（画面怎样移进格子见第四节）。按「同时播放上限」挑出能播的格子：进入前已在播的优先，其余按房间顺序补位。拖动换位、拖缝、键盘选择和换位都在这个文件里；拖缝时每帧直接写格子位置，写在 `playerLayout` 的同一帧里（`addLayoutMotion`），和播放器自己的高度变化同一帧生效，松手才保存。名字和控件随鼠标出现，只改 `data-awake` 属性，不重新渲染格子。`WallTile` 的 `memo` 逐项比较属性，**给格子加属性时要一起加进比较函数**，否则这个属性变了格子也不重绘。 |
 | 自动布局 | [shared/wallLayout.ts](../src/shared/wallLayout.ts) | 「等分宫格」和「一大多小」：按格子数和墙的尺寸算出整数像素、互不重叠的 16:9 矩形。一大多小在主画面右侧放一列或两列、或在底部放一行或两行，取主画面最大的一种。拖动换位后墙有自己的顺序，`orderWallRooms` 把它和房间栏的顺序合并：记住的房间在前，新房间接在后面。 |
 | 自由排布 | [shared/wallTiles.ts](../src/shared/wallTiles.ts) | 一棵分割树，叶子是房间；格子铺满整面墙、互不重叠，每路画面都有自己的矩形。初次按露出画面最多的行列均分；新房间分走最大格子的一半，关掉的房间把空间让给相邻格子；拖到格子中央交换，靠边停靠；拖缝时每格最小 160×90，在 16:9 和均分处吸附。「只看开播中」隐藏的格子仍在树里：`wallView` 记下每个可见分割对应的存储分割，隐藏期间调的大小按比例写回。 |
 | 偏好 | [wallPreferences.ts](../src/renderer/src/wallPreferences.ts)，键名在 [shared/storageKeys.ts](../src/shared/storageKeys.ts) | 布局类型、主画面、只看开播中、自由排布的树和自动布局的顺序，存在本机 `localStorage`（`wall.*.v1`）。读取时用上面两个文件的解析函数校验，格式不对的整份不用。切到别的布局时树保留，切回来还原。 |
@@ -184,18 +184,18 @@ Esc 的完整顺序在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) 和 `App
 
 墙打开时，抽屉里的「已打开」表示“在墙上”，抽屉的添加和关闭换成 `addToWall` 和 `removeFromWall`；从动态或开播提醒进入的房间也加到墙上（`openNotifiedRoom`）。聚焦需要房间栏，从墙上聚焦仅监控室的房间会先 `keepAsColumn`。
 
-测试：纯布局在 [wall-layout.test.ts](../tests/wall-layout.test.ts) 和 [wall-tiles.test.ts](../tests/wall-tiles.test.ts)；界面部分由 `player` 场景（[player-integration.cjs](../tests/player-integration.cjs)）依次调用 [wall-order-integration.cjs](../tests/wall-order-integration.cjs)、[wall-free-integration.cjs](../tests/wall-free-integration.cjs)、[wall-morph-integration.cjs](../tests/wall-morph-integration.cjs)、[wall-list-integration.cjs](../tests/wall-list-integration.cjs)、[wall-send-integration.cjs](../tests/wall-send-integration.cjs)，各自覆盖什么见 [本地测试](testing.md)。
+测试：纯布局在 [wall-layout.test.ts](../tests/wall-layout.test.ts) 和 [wall-tiles.test.ts](../tests/wall-tiles.test.ts)；界面部分由 `player` 场景（[integration/player.cjs](../tests/integration/player.cjs)）依次调用 [wall-order-integration.cjs](../tests/wall-order-integration.cjs)、[wall-free-integration.cjs](../tests/wall-free-integration.cjs)、[wall-morph-integration.cjs](../tests/wall-morph-integration.cjs)、[wall-list-integration.cjs](../tests/wall-list-integration.cjs)、[wall-send-integration.cjs](../tests/wall-send-integration.cjs)，各自覆盖什么见 [本地测试](testing.md)。
 
 ## 四、播放：一个画面涉及的全部代码
 
-`PlayerSurface` 是栏、聚焦、监控室、小窗、置顶窗五处唯一使用的组件。页面启动时定下本次的画面方式（[playerMode.ts](../src/renderer/src/playerMode.ts)），之后 `PlayerSurface` 一直用同一种实现。两种实现共用 `PlayerChrome`、`LivePlayer`、播放策略和流代理。主进程和界面共用的协议名（`kaleido-stream`）、画面位置的种类、播放模式和上限、命令与状态类型都在 [shared/player.ts](../src/shared/player.ts)。设计和实验见[实施与实验记录](dev-video-in-dom-2026-11-27.md)。
+`PlayerSurface` 是栏、聚焦、监控室、小窗四处使用的组件（置顶窗自己的页面只画控件，见下表），它就是 `PlayerSurfaceInDom`。主界面启动时向主进程声明由它播放全部画面（[playerMode.ts](../src/renderer/src/playerMode.ts)）。2026-12-18 之前还有一种旧版画面（方案 A，每房间一个原生视图），已删除。主进程和界面共用的协议名（`kaleido-stream`）、画面位置的种类、播放模式和上限、命令与状态类型都在 [shared/player.ts](../src/shared/player.ts)。设计和实验见[实施与实验记录](dev-video-in-dom-2026-11-27.md)。
 
-### 新版画面（方案 B，默认）
+### 画面在主界面里（方案 B）
 
 ```
 主界面（index.html）                                                   主进程
-PlayerSurface ─登记─▶ playerRegistry ─player:attach（每房间一个位置）─▶ PlayerViewService（页面托管）
-                       │ 每房间一个容器，LivePlayer 用 portal 渲染在里面          player-dom.ts：模式、开窗、收回
+PlayerSurface ─登记─▶ playerRegistry ─player:attach（每房间一个位置）─▶ PlayerViewService（会话、上限、命令校验）
+                       │ 每房间一个容器，LivePlayer 用 portal 渲染在里面          player-dom.ts：托管声明、开窗、收回
                        ├─ 栏 / 聚焦 / 监控室：把容器移进槽位（同一个 <video>）
                        ├─ 小窗：主界面打开的 about:blank 子窗口，里面是镜像
                        └─ 置顶窗：主界面打开的页面，主进程包成视图垫在弹幕页下面，里面是镜像
@@ -208,39 +208,24 @@ PlayerChrome ─player:command─▶ 主进程 ─转发─▶ 主界面里的 L
 
 | 环节 | 文件 | 工作方式 |
 | --- | --- | --- |
-| 模式与回退 | [playerMode.ts](../src/renderer/src/playerMode.ts)、[player-dom.ts](../src/main/player-dom.ts) | 启动时读 `localStorage['player.inDom.v1']`，`'off'`（设置 → 直播画面 → 使用旧版画面）走旧版，其他情况走新版；主进程确认后两边同一模式，直到下次加载。页面重载、崩溃或关闭时，主进程收回小窗、置顶窗画面页、会话和 lease，并记下小窗的房间，交给下一个页面重新打开。 |
+| 托管声明 | [playerMode.ts](../src/renderer/src/playerMode.ts)、[player-dom.ts](../src/main/player-dom.ts) | 主界面每次加载、开始播放之前声明由它播放全部画面；主进程只接受主窗口的声明，声明之前和别的窗口发来的 `player:attach` 一律拒绝，不建会话、不占名额。页面重载、崩溃或关闭时，主进程收回小窗、置顶窗画面页、会话和 lease，并记下小窗的房间，交给下一个页面重新打开。启动时顺手清掉旧版画面开关留下的 `localStorage['player.inDom.v1']`。 |
+| 是否打开画面 | [playerOpen.ts](../src/renderer/src/playerOpen.ts) | 每个房间一个开关，存在本机。打开画面才会开始拉流。 |
 | 注册表 | [playerRegistry.ts](../src/renderer/src/playerRegistry.ts)、[PlayerSurfaceInDom.tsx](../src/renderer/src/PlayerSurfaceInDom.tsx)、[DomPlayers.tsx](../src/renderer/src/DomPlayers.tsx) | 每个房间一个固定容器。按「置顶窗 > 小窗 > 聚焦 > 监控室 > 栏」在有布局的位置里挑一个，在同一任务里把容器移进它的槽位（`moveBefore`），视频不重建；没有可用位置时停在 1 像素的停泊位。 |
 | 镜像 | [playerMirror.ts](../src/renderer/src/playerMirror.ts) | 小窗和置顶窗里是 `captureStream()` 的静音镜像，按视频轨切换，带看门狗；声音只从源元素出。 |
 | 子页面 | [childWindow.ts](../src/renderer/src/childWindow.ts)、[popoutWindow.ts](../src/renderer/src/popoutWindow.ts)、[overlayPictureWindow.ts](../src/renderer/src/overlayPictureWindow.ts)、[overlay.ts](../src/main/overlay.ts)、[popout.ts](../src/main/popout.ts) | 主界面打开 `about:blank`，复制自己的样式和主题再画进去。主进程只放行这两种请求：小窗是子窗口；置顶窗的画面页不建窗口，由 `OverlayService.adoptPicture` 放进置顶窗最底层。 |
 | 置顶窗控件 | [PlayerSurfaceRemote.tsx](../src/renderer/src/PlayerSurfaceRemote.tsx) | 置顶窗自己的页面盖在画面上，只画控件：读主进程广播的状态，发命令。 |
 | 可见性 | [playerMode.ts](../src/renderer/src/playerMode.ts) | 主界面不节流（小窗要在主窗口最小化时继续播），窗口最小化、隐藏由主进程告知，`pageHidden()` 代替 `document.hidden`。 |
 | 过渡 | [focusMorph.ts](../src/renderer/src/focusMorph.ts)、[wallMorph.ts](../src/renderer/src/wallMorph.ts) | 静帧直接从页面里的 `<video>` 画到 canvas，过渡期间两端的活画面盖 99% 的黑色遮罩。 |
+| 同帧写入 | [playerLayout.ts](../src/renderer/src/playerLayout.ts) | 拖栏、拖缝的逐帧绘制和播放器改高度合在同一个动画帧里写，卡片和画面不会差一帧。 |
 | 测试探针 | [playerProbe.ts](../src/renderer/src/playerProbe.ts) | 只在 [tests/research/video-in-dom.cjs](../tests/research/video-in-dom.cjs) 打的测试构建里启用（`__PLAYER_PROBE__`）：让实验读每个房间的源元素、镜像、连接次数、租约和媒体事件。正式构建里不启用，也不改变播放。 |
-
-### 旧版画面（方案 A，回退一个版本周期）
-
-```
-主界面                                主进程                         播放器宿主（#player）
-PlayerSurface ──量位置──▶ playerLayout ──player:attach──▶ PlayerViewService ──创建/移动──▶ WebContentsView
-PlayerChrome  ──命令────────────────player:command──────▶        │                         PlayerHostApp
-     ▲                                                           │                         LivePlayer
-     └────────────player:ui-changed◀──────player:ui-report───────┴────────────────────────────┘
-                                                      StreamProxy ◀── kaleido-stream:// ── mpegts.js
-```
-
-| 环节 | 文件 | 工作方式 |
-| --- | --- | --- |
-| 是否打开画面 | [playerOpen.ts](../src/renderer/src/playerOpen.ts) | 每个房间一个开关，存在本机。打开画面才会开始拉流。 |
-| 占位与量位置 | [PlayerSurface.tsx](../src/renderer/src/PlayerSurface.tsx)、[playerLayout.ts](../src/renderer/src/playerLayout.ts) | `PlayerSurface` 是主界面里的一个空框。`playerLayout` 是全局的帧调度器：只在窗口缩放、相关元素滚动或动画时重新量这个框的位置，位置变了才发 `player:attach`。 |
-| 挖洞 | [playerHoles.ts](../src/renderer/src/playerHoles.ts) | 把所有画面的矩形合成一个裁切路径写到背景上，让下面的视频露出来。拖动一栏时，相邻栏也要为被拖动的画面让位。 |
-| 遮挡策略 | [playerPresentation.ts](../src/renderer/src/playerPresentation.ts) | 模态对话框打开时隐藏画面，抽屉打开时模糊画面。因为视频在界面下面，不这样处理对话框的阴影和遮罩会穿帮。 |
-| 控制条 | [PlayerChrome.tsx](../src/renderer/src/PlayerChrome.tsx)、[PlayerVolume.tsx](../src/renderer/src/PlayerVolume.tsx)、[usePlayerTransfer.ts](../src/renderer/src/usePlayerTransfer.ts)、[useDraftValue.ts](../src/renderer/src/useDraftValue.ts) | 画面上的按钮在主界面里，它们只发命令；显示的状态（音量、缓冲、清晰度）是播放器宿主报回来的。滑块在拖动期间用 `useDraftValue` 先显示手上的值，不等这一圈回报。 |
-| 视图管理 | [player-view.ts](../src/main/player-view.ts) | 每个房间一个解码视图，在栏内、聚焦、小窗、置顶窗之间移动而不重建。多个位置同时存在时按“置顶窗 > 小窗 > 聚焦 > 栏内”选一个。 |
-| 播放和收听策略 | [playback.ts](../src/main/playback.ts)、[PlaybackMenu.tsx](../src/renderer/src/PlaybackMenu.tsx)、[usePlayback.ts](../src/renderer/src/usePlayback.ts) | 单路、多路单声、多路混音三种模式，以及同时播放上限。切换声音时主进程先静音旧的再放开新的。 |
-| 解码 | [PlayerHostApp.tsx](../src/renderer/src/PlayerHostApp.tsx)、[LivePlayer.tsx](../src/renderer/src/LivePlayer.tsx)、[latencyController.ts](../src/renderer/src/latencyController.ts)、[playbackStart.ts](../src/renderer/src/playbackStart.ts)、[roundPlayback.ts](../src/renderer/src/roundPlayback.ts)、[hls-light.d.ts](../src/renderer/src/hls-light.d.ts) | FLV 直播用 mpegts.js，只有 HLS 的直播间用 hls.js（轻量 UMD 版，首次播放 HLS 时才加载），轮播用原生 MP4。H.265、AV1 只在这台电脑能解码时才选。延迟控制每 250ms 调整播放速度或跳到最新，HLS 的目标按分段长度放宽。断流后按 1、3、10 秒自动重连三次。 |
+| 遮挡策略 | [playerPresentation.ts](../src/renderer/src/playerPresentation.ts) | 设置、登录这类强模态对话框和首次引导盖住时，聚焦页停下超分和补帧，画面照常播放；小窗、置顶窗和全屏画面不受影响。 |
+| 控制条 | [PlayerChrome.tsx](../src/renderer/src/PlayerChrome.tsx)、[PlayerVolume.tsx](../src/renderer/src/PlayerVolume.tsx)、[usePlayerTransfer.ts](../src/renderer/src/usePlayerTransfer.ts)、[useDraftValue.ts](../src/renderer/src/useDraftValue.ts) | 画面上的按钮只发命令；显示的状态（音量、缓冲、清晰度）由同一页面的播放器直接交给注册表。滑块在拖动期间用 `useDraftValue` 先显示手上的值，不等回报。 |
+| 会话、上限和命令校验 | [player-view.ts](../src/main/player-view.ts) | 每个房间一个会话，记着是否在播、是否收听、显示在哪种位置；建会话时按同时播放上限放行，被拒的原因告诉所有窗口；只有主界面的窗口能发全部命令，播放页面只能转发系统的播放、暂停键；没有位置 250 毫秒后结束会话。 |
+| 播放和收听策略 | [playback.ts](../src/main/playback.ts)、[PlaybackMenu.tsx](../src/renderer/src/PlaybackMenu.tsx)、[usePlayback.ts](../src/renderer/src/usePlayback.ts) | 单路、多路单声、多路混音三种模式，以及同时播放上限。切换声音时主进程先通知变成静音的房间，再通知新出声的房间，两路不会同时出声。 |
+| 解码 | [LivePlayer.tsx](../src/renderer/src/LivePlayer.tsx)、[latencyController.ts](../src/renderer/src/latencyController.ts)、[playbackStart.ts](../src/renderer/src/playbackStart.ts)、[roundPlayback.ts](../src/renderer/src/roundPlayback.ts)、[hls-light.d.ts](../src/renderer/src/hls-light.d.ts) | FLV 直播用 mpegts.js，只有 HLS 的直播间用 hls.js（轻量 UMD 版，首次播放 HLS 时才加载），轮播用原生 MP4。H.265、AV1 只在这台电脑能解码时才选。延迟控制每 250ms 调整播放速度或跳到最新，HLS 的目标按分段长度放宽。断流后按 1、3、10 秒自动重连三次。 |
 | 画面增强 | [videoEnhancement.ts](../src/renderer/src/videoEnhancement.ts)、[enhancementPolicy.ts](../src/renderer/src/enhancementPolicy.ts) | 只在聚焦或全屏时可用，WebGPU 处理后画到 canvas 上。 |
 | 流代理 | [stream-proxy.ts](../src/main/stream-proxy.ts)、[stream-readiness.ts](../src/main/stream-readiness.ts)、[hls-playlist.ts](../src/main/hls-playlist.ts)、[bili/stream.ts](../src/main/bili/stream.ts) | 播放器请求 `kaleido-stream://`，主进程带着正确的请求头去取 CDN 并原样转发，页面不接触签名地址。HLS 的播放列表被改写成只含 `kaleido-stream://…/m/<编号>` 的地址，一个播放器的全部请求共用一个会话和一个播放名额。 |
-| 小窗和置顶窗里的画面 | [PopoutApp.tsx](../src/renderer/src/PopoutApp.tsx)、[OverlayApp.tsx](../src/renderer/src/OverlayApp.tsx)、[OverlayVideoEditor.tsx](../src/renderer/src/OverlayVideoEditor.tsx)、[usePopoutState.ts](../src/renderer/src/usePopoutState.ts)、[useOverlayState.ts](../src/renderer/src/useOverlayState.ts) | 这两个窗口里也放一个 `PlayerSurface`，主进程把同一个解码视图移过去。 |
+| 小窗和置顶窗里的画面 | [PopoutApp.tsx](../src/renderer/src/PopoutApp.tsx)、[OverlayApp.tsx](../src/renderer/src/OverlayApp.tsx)、[OverlayVideoEditor.tsx](../src/renderer/src/OverlayVideoEditor.tsx)、[usePopoutState.ts](../src/renderer/src/usePopoutState.ts)、[useOverlayState.ts](../src/renderer/src/useOverlayState.ts) | 小窗里是 `PlayerSurface variant="popout"`，由主界面画进子窗口；置顶窗的画面由主界面画进垫在弹幕下面的页面，置顶窗自己的页面只画控件（`PlayerSurfaceRemote`）和「调整画面」。 |
 
 ## 五、样式与动效
 
@@ -251,7 +236,7 @@ PlayerChrome  ──命令────────────────player
 | `tokens.css` | 颜色、圆角、阴影、时长和缓动曲线等变量；三套浅色配色。启动页（`index.html`）在样式表加载前用自己的 `--shell-*`，取同样的页面和文字颜色（`tests/palette.test.ts` 对照），启动错误页的按钮用 `--shell-control`、`--shell-control-line`。 |
 | `base.css`、`app-shell.css` | 基础元素、顶栏、通知。 |
 | `rooms.css`、`messages.css`、`gifts-superchat.css`、`composer.css` | 房间栏、消息、礼物和 SC、输入区。 |
-| `player.css`、`wall.css`、`overlay.css`、`integrations.css` | 画面与聚焦、监控室（墙总是深色；进出过渡是 `html.wall-morphing`）、置顶窗、原生视频透明区域等末尾覆写。 |
+| `player.css`、`wall.css`、`overlay.css`、`integrations.css` | 画面与聚焦、监控室（墙总是深色；进出过渡是 `html.wall-morphing`）、置顶窗、窗口透明底色和画面槽位等末尾覆写。 |
 | `community.css`、`dynamics.css`、`revenue.css`、`ledger.css`、`dialogs.css`、`layouts.css`、`onboarding.css` | 各面板和对话框；`dynamics.css` 是直播列表抽屉的「动态」标签。 |
 | `viewer.css` | 动态和评论里的看大图层，任何主题下都是深色。 |
 | `motion-settings.css`、`activity.css` | 公共关键帧、设置页，以及较晚加入的动效（提示气泡、定位光圈、切换条等）。 |
@@ -260,7 +245,7 @@ PlayerChrome  ──命令────────────────player
 动效有五种写法，改动时要找对地方：
 
 1. **纯 CSS**：`@keyframes`、`@starting-style` 入场和 popover 的 `allow-discrete` 退场。
-2. **脚本驱动的位移**（FLIP）：[useFlip.ts](../src/renderer/src/useFlip.ts) 用于房间栏和 SC 金额条换位；拖动排序在 [useColumnReorder.ts](../src/renderer/src/useColumnReorder.ts)。凡是会移动画面的动画都要通知 `playerLayout`，否则视频不跟着走。
+2. **脚本驱动的位移**（FLIP）：[useFlip.ts](../src/renderer/src/useFlip.ts) 用于房间栏和 SC 金额条换位；拖动排序在 [useColumnReorder.ts](../src/renderer/src/useColumnReorder.ts)。画面就在栏和格子里，跟着它们移动，不用另外通知（2026-12-18 之前旧版画面要通知 `playerLayout`）。
 3. **带退场延时的卸载**：`Modal`、`FloatingPanel`、通知、关闭房间栏都是先加退场样式，等固定毫秒数再卸载。CSS 里的时长和脚本里的常量必须一起改（例如 `COLUMN_EXIT_MS`、`EXIT_MS`、`FOLD_CLOSE_MS`）。
 4. **脚本里的一次性动画**（Web Animations）：[useSwapIn.ts](../src/renderer/src/useSwapIn.ts) 在原地换内容时补一个短入场（换标签页、换了筛选的列表），内容不重新挂载；涉及付款的控件传 0，不让它在指针下移动。系统开启减少动态效果时跳过。从直播列表打开房间不再有跨屏的动画：被点的卡片原地给出反馈：按下时略微收缩，箭头滑出换成转圈，连上后对勾描线画出、头像外扩散一道细环（`LiveDirectory.tsx`、`styles/community.css` 的 `enter-*` 动画，只用位移、缩放和透明度）。
 5. **整窗的 View Transition**：进出聚焦（`focusMorph.ts`）、进出监控室（`wallMorph.ts`），以及只需整窗淡入淡出的切换（`crossFade.ts`），见 3.5、3.6 节。
@@ -271,7 +256,7 @@ PlayerChrome  ──命令────────────────player
 | --- | --- | --- |
 | `bun run test` | `tests/*.test.ts` | 纯逻辑：解析、时间线窗口、布局匹配、独轮车、预约、账本、播放策略等。 |
 | `bun run test:integration` | [tests/integration.cjs](../tests/integration.cjs)、`tests/integration/*.cjs`、[tests/support/app.cjs](../tests/support/app.cjs) | 隐藏窗口里的真实界面，主进程服务用本地夹具替换 B 站接口。 |
-| 同上（`player`、`round`） | [tests/player-integration.cjs](../tests/player-integration.cjs) | 真实视频解码、挖洞像素、跨窗口移动。 |
+| 同上（`player`、`round`） | [tests/player-integration.cjs](../tests/player-integration.cjs)、[tests/integration/player.cjs](../tests/integration/player.cjs) | 真实视频解码、画面在屏幕上且在动、同一个 `<video>` 跨位置和窗口移动。 |
 | `bun run test:desktop` | [tests/integration/desktop.cjs](../tests/integration/desktop.cjs) | 会显示窗口的桌面操作，需要手动运行。 |
 
 场景分工和运行方式见 [本地测试](testing.md)。
@@ -284,9 +269,8 @@ PlayerChrome  ──命令────────────────player
 2. **`App.tsx`**。持有十多个全局状态，房间摘要变化和对话框开关会让它重新渲染。`RoomColumn` 用 `memo` 挡住这些渲染，前提是传给它的每个属性在两次渲染之间保持不变：回调都以房间号为参数、用 `useCallback` 或 ref 固定（`closeRoomById`、`changeFocus`、`startReorder`、`reorderByKey`），聚焦工具栏那段元素用 `useMemo`。**给 `RoomColumn` 加新属性时，内联写一个箭头函数或对象就会让所有栏重新跟着 `App` 渲染**；`interaction` 场景里有一条断言会因此失败。
 3. **`RoomColumn.tsx`**。一栏的所有部分都在这一个组件里装配，每批消息到达都会整体重新渲染一次，再靠各子组件自己的 `memo` 挡住。
 4. **`room:events` 在主界面只过桥一次**。[roomEvents.ts](../src/renderer/src/roomEvents.ts) 把批次分发给消息存储、礼物提示、进场提示和发送回显。各订阅者按自己的显示或匹配规则处理，发送回显使用原始事件。置顶窗由主进程单独转发。
-5. **视频位置依赖全局监听**。`playerLayout` 在 `window` 上捕获滚动、动画、样式变化来判断画面是否移动。任何新的会移动布局的动画都必须是它能观察到的，或者主动调用 `schedulePlayerLayout`。
+5. **拖动和调高度靠 `playerLayout` 的同帧调度**。拖栏、拖缝每帧的绘制（`addLayoutMotion`）和播放器改高度（`queuePlayerLayoutWrite`）在同一个动画帧里写；新的逐帧拖动也要走它，否则卡片和画面会差一帧。
 6. **滚动事件的全局捕获**。提示气泡、弹出菜单、音量面板、发送历史都在 `window` 上捕获 `scroll`。消息列表自动跟随时会不断触发滚动事件，这些监听都会被叫到。所以这类监听只能用来重新定位，或者像提示气泡那样先确认滚动的容器包含自己所指的元素；不能一听到滚动就关闭自己（右键菜单曾经这样做，已改为只听用户的滚轮）。
 7. **退场时长常量**。脚本里的毫秒数与 CSS 里的时长靠注释对应，没有单一来源（`COLUMN_EXIT_MS`、`EXIT_MS`、`FOLD_CLOSE_MS`、`POPOVER_EXIT_MS`、`SC_FOLD_EXIT_MS`、`JUMP_EXIT_MS`）。
 8. **Esc 有三个处理者**。原生 popover、模态对话框、全局的 `closeTop`。新增弹出层时要么用原生 popover 或 `Modal`，要么登记到 `dismissStack`，否则 Esc 会越过它去关后面的东西。
 9. **打开房间的入口要考虑监控室**。墙打开时，从抽屉、动态、开播提醒打开的房间都加到墙上，不在墙后面开一栏；聚焦则要先给仅监控室的房间一栏。新增打开房间的入口时照这两条处理，细节见 3.6 节。
-10. **窗口快捷键有两份清单**。主窗口的按键在 `shortcuts.ts`；旧版画面里画面是独立页面，它拿到键盘时，主进程只把 [shared/player.ts](../src/shared/player.ts) 的 `PLAYER_SHORTCUT_CODES` 里的键转给主窗口（`PlayerViewService.shortcut`）。新加窗口快捷键要两处都加：`Alt+W` 曾经漏过，画面有焦点时按了没反应。

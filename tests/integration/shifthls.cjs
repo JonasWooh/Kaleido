@@ -58,19 +58,24 @@ module.exports = async ({ win, ui, host, views, port, dir, built, shift }) => {
 
     // The bar is there, as for a room saved from FLV.
     await ui.wait(`document.querySelector(${JSON.stringify(seek)})`)
+    // Paused while live, the picture keeps its place on the recording, before anything was ever sought; 播放 goes on
+    // from there, out of what was saved. (The native pictures' page needed the recording's snapshot for this.)
+    await ui.click(`${column} [aria-label="暂停直播画面"]`)
+    await until(() => state()?.phase === 'paused' && state().shift?.tape === tape.id, 'a pause on live holds its place on the recording')
+    const held = state().shift.at
+    await ui.click(`${column} [aria-label="播放直播画面"]`)
+    await until(looking, 'playing again goes on from the held place', 12_000)
+    assert.equal(shift.asked.at(-1).at, held)
+    await moving('the picture goes on from the recording')
     if (host !== ui) {
-      // In native mode the decoder runs in a second renderer. A pause on live needs the recording snapshot
-      // there, before any seek has been requested from the main page.
-      await ui.click(`${column} [aria-label="暂停直播画面"]`)
-      await until(() => state()?.phase === 'paused' && state().shift?.tape === tape.id, 'native player holds the live pause')
-      const held = state().shift.at
-      await ui.click(`${column} [aria-label="播放直播画面"]`)
-      await until(looking, 'native player resumes the held tape', 12_000)
-      assert.equal(shift.asked.at(-1).at, held)
-      await moving('native player resumes from the recording')
       stop.abort()
       await Promise.all([recording, other, ...closings])
     } else {
+      // Back to the live picture for what follows.
+      await ui.evaluate('window.api.player.command(' + JSON.stringify({ roomId: room, action: 'shift', tape: tape.id, value: null }) + ').then(()=>true)')
+      await until(() => state() && !state().shift && state().phase === 'playing', 'back to the live picture')
+      await moving('the live picture moves again')
+      const askedBefore = shift.asked.length
       const stage = await box(`${column} .variant-column .live-player-stage`), aside = { x: Math.round(stage.left + stage.width / 2), y: Math.round(stage.top + 30) }
       mouse('mouseMove', aside); await sleep(150)
       const bar = await box(track)
@@ -86,8 +91,8 @@ module.exports = async ({ win, ui, host, views, port, dir, built, shift }) => {
       // of pieces of the files.
       const before = length()
       await press(await pointAt(9000))
-      await until(() => shift.asked.length === 1 && looking(), 'what was saved plays from the place pressed', 12_000)
-      const asked = shift.asked[0]
+      await until(() => shift.asked.length === askedBefore + 1 && looking(), 'what was saved plays from the place pressed', 12_000)
+      const asked = shift.asked[askedBefore]
       assert.equal(asked.hls, true)
       assert.ok(Math.abs(asked.at - (before - 9000)) < 1500, `asked for nine seconds before the end (${before}): ${JSON.stringify(asked)}`)
       assert.ok(asked.startMs <= asked.at && asked.at - asked.startMs < 4000 && tape.parts.some(part => part.keyMs.some(ms => part.base + ms === asked.startMs)), `listed from the segment before it that starts on a keyframe: ${JSON.stringify(asked)}`)

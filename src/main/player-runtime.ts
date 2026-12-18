@@ -1,16 +1,15 @@
 import { protocol, webContents } from 'electron'
-import { join } from 'node:path'
 import { IPC } from '../shared/ipc'
-import { STREAM_SCHEME, type PlaybackMode, type PlayerShortcut, type PlayerSurfaceSpec, type PlayerCommand, type PlayerUiState, type StreamAttemptOptions } from '../shared/player'
+import { STREAM_SCHEME, type PlaybackMode, type PlayerSurfaceSpec, type PlayerCommand, type PlayerUiState, type StreamAttemptOptions } from '../shared/player'
 import type { RoomInfo } from '@shared/types'
-import { uiWindow, uiWindows, type UiWindow } from './layered-window'
+import { uiWindow, uiWindows } from './layered-window'
 import { PlayerViewService } from './player-view'
 import { PlaybackCoordinator } from './playback'
 import { StreamProxy } from './stream-proxy'
 import { getPlayInfo } from './bili/stream'
 import { USER_AGENT } from './bili/http'
 import type { SettingsStore } from './settings'
-import { handleWithEvent, markIpcPage, type IpcHandler } from './ipc-handler'
+import { handleWithEvent, type IpcHandler } from './ipc-handler'
 import { parseShiftUrl, shiftFrame, type ShiftSource } from './recorder/shift'
 import type { LiveTap } from './live-tap'
 import { ShiftPlayback } from './shift-playback'
@@ -22,7 +21,6 @@ interface Options {
   sessionReady: Promise<void>
   settings: SettingsStore
   room: (id: number) => RoomInfo | undefined
-  mainWindow: () => UiWindow | null
   /** 回看: the files saved of a room's broadcast, if any can be looked back into. */
   shift: (roomId: number, tape: string) => ShiftSource | undefined
   timelines: () => ShiftTimeline[]
@@ -32,24 +30,14 @@ interface Options {
   liveTap?: (roomId: number) => LiveTap | undefined
 }
 
-/** Native player views, stream ownership and the protocol share one lifetime. */
-export function createPlayerRuntime({ handle, sessionReady, settings, room, mainWindow, shift, timelines, broadcast, liveTap }: Options) {
-  const playerView = new PlayerViewService({ preload: join(__dirname, '../preload/index.js'), room,
-    load: view => {
-      markIpcPage(view.webContents, 'player')
-      if (process.env.ELECTRON_RENDERER_URL) void view.webContents.loadURL(`${process.env.ELECTRON_RENDERER_URL}#player`)
-      else void view.webContents.loadFile(join(__dirname, '../renderer/index.html'), { hash: 'player' })
-    },
+/** Playing sessions, stream ownership and the protocol share one lifetime. */
+export function createPlayerRuntime({ handle, sessionReady, settings, room, shift, timelines, broadcast, liveTap }: Options) {
+  const playerView = new PlayerViewService({ room,
     publish: state => { for (const win of uiWindows()) win.webContents.send(IPC.playerViewChanged, state) },
     publishPlayback: state => { for (const win of uiWindows()) win.webContents.send(IPC.playbackChanged, state) },
   })
   const switchInFlight = new Map<number, string>()
-  handleWithEvent(IPC.playerKey, (event, key: PlayerShortcut) => {
-    const shortcut = playerView.shortcut(event.sender, key)
-    if (shortcut) mainWindow()?.webContents.send(IPC.playerShortcut, shortcut)
-    return { ok: true, data: undefined }
-  })
-  handleWithEvent(IPC.playerViewState, (event, roomId?: number) => ({ ok: true, data: playerView.state(playerView.roomFor(event.sender) ?? roomId) }))
+  handleWithEvent(IPC.playerViewState, (_event, roomId?: number) => ({ ok: true, data: playerView.state(roomId) }))
   handleWithEvent(IPC.playerUiReport, (event, state: PlayerUiState) => {
     playerView.report(event.sender, state); return { ok: true, data: undefined }
   })
@@ -62,7 +50,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
       return { ok: true, data: undefined }
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
-  handleWithEvent(IPC.playerUiState, (event, roomId?: number) => ({ ok: true, data: playerView.uiState(playerView.roomFor(event.sender) ?? roomId) }))
+  handleWithEvent(IPC.playerUiState, (_event, roomId?: number) => ({ ok: true, data: playerView.uiState(roomId) }))
   handle(IPC.playbackState, () => playerView.playbackState())
   handle(IPC.playbackMuteAll, () => playerView.muteAll())
   handle(IPC.playbackMode, async (mode: PlaybackMode) => {
@@ -82,11 +70,6 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
       if (!win) throw new Error('找不到播放器所在窗口')
       return { ok: true, data: playerView.attach(win, specs) }
     } catch (err) { return { ok: false, error: err instanceof Error ? err.message : String(err) } }
-  })
-  handleWithEvent(IPC.playerStill, async (event, roomId: number) => {
-    // A missing frame only makes a transition plainer, so a failed capture is not an error to report.
-    try { return { ok: true, data: uiWindow(event.sender) ? await playerView.still(roomId) : undefined } }
-    catch { return { ok: true, data: undefined } }
   })
   handleWithEvent(IPC.playerDetach, (event, id: string) => {
     const win = uiWindow(event.sender)
@@ -132,10 +115,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     source: shift, active: (id, owner) => playerView.canStream(id) && playback.canPlay(id, owner),
     state: id => playerView.uiState(id)?.shift,
   })
-  handleWithEvent(IPC.playerTimelines, event => {
-    const roomId = playerView.roomFor(event.sender)
-    return { ok: true, data: uiWindow(event.sender) ? timelines() : timelines().filter(item => item.roomId === roomId) }
-  })
+  handleWithEvent(IPC.playerTimelines, event => ({ ok: true, data: uiWindow(event.sender) ? timelines() : [] }))
   handleWithEvent(IPC.playerShift, (event, roomId: number, owner: string, at: number, tape: string) => {
     try {
       if (!playerView.hosts(event.sender, roomId)) throw new Error('播放已停止')
@@ -149,10 +129,10 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, main
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
   // 回看: one picture of a place on the bar, for the small picture shown over the pointer. Read from the user's own
-  // recording; a window of the app, or the room's own player, may ask.
+  // recording; only a window of the app may ask.
   handleWithEvent(IPC.playerShiftFrame, async (event, roomId: number, at: number, tape: string) => {
     try {
-      const source = (uiWindow(event.sender) || playerView.roomFor(event.sender) === roomId) && Number.isFinite(at) && typeof tape === 'string' && tape ? shift(roomId, tape) : undefined
+      const source = uiWindow(event.sender) && Number.isFinite(at) && typeof tape === 'string' && tape ? shift(roomId, tape) : undefined
       return { ok: true, data: source && source.tape === tape ? await shiftFrame(source, Math.max(0, at)) : undefined }
     } catch { return { ok: true, data: undefined } }
   })

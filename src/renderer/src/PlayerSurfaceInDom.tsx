@@ -8,10 +8,10 @@ import { usePlayerTransfer } from './usePlayerTransfer'
 import { watchPlayerFullscreen } from './playerFullscreen'
 
 /**
- * A place a room's picture can be shown, in option B (pictures in the page). It registers with the registry, which
- * moves the room's one player into this surface's slot when this surface is the one to show it. In the picture window
- * and the overlay's picture the slot gets a mirror instead. The controls are the same `PlayerChrome` the native mode
- * draws over its view; the overlay's are drawn by the overlay's own page, above its picture (PlayerSurfaceRemote.tsx).
+ * A place a room's picture can be shown. It registers with the registry, which moves the room's one player into this
+ * surface's slot when this surface is the one to show it. In the picture window and the overlay's picture the slot
+ * gets a mirror instead. The controls are `PlayerChrome`; the overlay's are drawn by the overlay's own page, above its
+ * picture (PlayerSurfaceRemote.tsx).
  */
 export function PlayerSurfaceInDom({ roomId, variant = 'column', liveStatus, onFocus, barSlot, picture }: {
   roomId: number; variant?: PlayerVariant; liveStatus?: LiveStatus; onFocus?: () => void

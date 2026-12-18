@@ -1,6 +1,6 @@
 // Experiments E1–E9 of docs/plan-video-in-dom-2026-11-26.md (pictures in the page, option B).
 //
-//   bun tests/research/video-in-dom.cjs <experiment> [--file] [--mode=a|b] [--rounds=N] [--seconds=N] [--streams=N]
+//   bun tests/research/video-in-dom.cjs <experiment> [--file] [--rounds=N] [--seconds=N] [--streams=N]
 //
 // Experiments: e1 e2 e5 (local stream, automatic) · e3 e4 (real streams, need KALEIDO_PROBE_ROOMS; `--local` runs the
 // same procedure on the local stream as a rehearsal, which does not count) · e6 e7 e8 e9 (the automatic part of each).
@@ -15,7 +15,9 @@ const { pathToFileURL } = require('node:url')
 const root = resolve(__dirname, '../..')
 const args = process.argv.slice(2), experiment = args.find(arg => /^e[1-9]$/.test(arg))
 const flag = name => args.includes(`--${name}`), option = (name, fallback) => args.find(arg => arg.startsWith(`--${name}=`))?.split('=')[1] ?? fallback
-if (!experiment) throw new Error('Usage: bun tests/research/video-in-dom.cjs <e1…e9> [--file] [--mode=a|b] [--local]')
+if (!experiment) throw new Error('Usage: bun tests/research/video-in-dom.cjs <e1…e9> [--file] [--local]')
+// Mode A (a native view per room) was removed on 2026-12-18. Its results recorded before then stay in test-results.
+if (option('mode', 'b') !== 'b') { console.error('旧版画面（A）已于 2026-12-18 删除：只能运行新版画面（B），A/B 对比只能读删除前的结果。'); process.exit(2) }
 const REAL = ['e3', 'e4'].includes(experiment) && !flag('local')
 const roomIds = (process.env.KALEIDO_PROBE_ROOMS ?? '').split(',').map(value => Number(value.trim())).filter(id => Number.isSafeInteger(id) && id > 0)
 // E3 plays up to 6 rooms, E4 4. Every listed room is checked to be live before each run, so list no more than are used.
@@ -31,19 +33,17 @@ if (!process.versions.electron) {
   if (build.status !== 0) process.exit(build.status ?? 1)
   // A runtime an earlier study recorded may be gone; the repository's own Electron is the one the app ships with.
   const recorded = require('./runtime-path.cjs')(), runtime = typeof recorded === 'string' && require('node:fs').existsSync(recorded) ? recorded : require('electron')
-  // Each run is a process and a profile of its own. E9: 恢复播放器 on, then off. E3 and E4 compare the modes on the same
-  // machine and rooms in the order A-B-B-A (E3 for 4 and for 6 rooms); `--mode` runs a single one instead.
+  // Each run is a process and a profile of its own. E9: 恢复播放器 on, then off. E3 runs 4 and then 6 rooms. Until
+  // 2026-12-18 E3, E4 and E7 compared the native pictures (A) with B in the order A-B-B-A; only B is left.
   const prefix = REAL || experiment === 'e7' ? '' : 'rehearsal-'
   const variants = experiment === 'e9' && !option('restore') ? [['--restore=on', '--name=result-restore-on'], ['--restore=off', '--name=result-restore-off']]
-    // `--schedule=short` (E4): A and B once each with shorter background stretches (5 min minimized, 2 min hidden per way of
-    // hearing), then B once more at the planned length for the riskier case, a muted source. About 55 minutes, not three hours.
-    : experiment === 'e4' && !option('mode') && option('schedule') === 'short' ? [
-      ['--mode=a', '--minimize=300', '--hide=120', `--name=${prefix}run-1-a`],
-      ['--mode=b', '--minimize=300', '--hide=120', `--name=${prefix}run-2-b`],
-      ['--mode=b', '--hearing=muted', '--minimize=900', '--hide=300', `--name=${prefix}run-3-b-long`],
+    // `--schedule=short` (E4): shorter background stretches (5 min minimized, 2 min hidden per way of hearing), then once
+    // more at the planned length for the riskier case, a muted source.
+    : experiment === 'e4' && option('schedule') === 'short' ? [
+      ['--minimize=300', '--hide=120', `--name=${prefix}run-1-b`],
+      ['--hearing=muted', '--minimize=900', '--hide=300', `--name=${prefix}run-2-b-long`],
     ]
-    : ['e4', 'e7'].includes(experiment) && !option('mode') ? ['a', 'b', 'b', 'a'].map((mode, index) => [`--mode=${mode}`, `--name=${prefix}run-${index + 1}-${mode}`])
-    : experiment === 'e3' && !option('mode') ? (option('streams') ? [Number(option('streams'))] : [4, 6]).flatMap((count, group) => ['a', 'b', 'b', 'a'].map((mode, index) => [`--mode=${mode}`, `--streams=${count}`, `--name=${prefix}run-${group * 4 + index + 1}-${mode}-${count}`]))
+    : experiment === 'e3' ? (option('streams') ? [Number(option('streams'))] : [4, 6]).map((count, group) => [`--streams=${count}`, `--name=${prefix}run-${group + 1}-b-${count}`])
     : [[]]
   let status = 0
   const comparisonId = randomUUID()
@@ -52,10 +52,6 @@ if (!process.versions.electron) {
       env: { ...process.env, KALEIDO_VID_REUSE_BUILD: index || flag('reuse-build') ? '1' : '', KALEIDO_VID_COMPARISON: comparisonId } })
     if (result.error) throw result.error
     status = Math.max(status, result.status ?? 1)
-  }
-  if (['e3', 'e4', 'e7'].includes(experiment) && variants.length > 1) {
-    const summary = require('./video-in-dom/summary.cjs')(experiment, join(root, 'test-results/video-in-dom', experiment), prefix, comparisonId, variants.length)
-    console.log(`${experiment.toUpperCase()} ${prefix ? '（本地流演练，不计入验收）' : ''}${summary.verdict} → test-results/video-in-dom/${experiment}/${prefix}summary.json`)
   }
   process.exit(status)
 } else {

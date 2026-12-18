@@ -5,7 +5,6 @@ import { OVERLAY_LIMITS, OVERLAY_SHORTCUT_LABEL, overlayShowsEvent, type Overlay
 import type { AuthStatus, ChatEvent } from '@shared/types'
 import { AlignJustify, Lock, MoveRight, X } from '@icons'
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { PlayerSurface } from './PlayerSurface'
 import { PlayerSurfaceRemote } from './PlayerSurfaceRemote'
 import { superChatTierStyle } from './superChats'
 import { OverlayVideoEditor } from './OverlayVideoEditor'
@@ -237,10 +236,8 @@ export function OverlayApp() {
 
   const video = p.showVideo && state.roomId !== undefined
   return <div className={`overlay mode-${flying ? 'scroll' : 'list'}${state.locked ? ' is-locked' : ' is-editing'}${video ? ' has-video' : ''}${positionDraft ? ' is-positioning' : ''}`} style={style} data-leaving={leaving || undefined}>
-    {/* With pictures in the main page (option B) the main page draws the picture under this page; this page draws the controls. */}
-    {video && <div className="overlay-video">{state.pagePicture
-      ? <PlayerSurfaceRemote key={state.roomId} roomId={state.roomId!} liveStatus={state.liveStatus}/>
-      : <PlayerSurface key={state.roomId} variant="overlay" roomId={state.roomId!} liveStatus={state.liveStatus} title={state.roomName}/>}</div>}
+    {/* The main page draws the picture under this page; this page draws the controls. */}
+    {video && <div className="overlay-video"><PlayerSurfaceRemote key={state.roomId} roomId={state.roomId!} liveStatus={state.liveStatus}/></div>}
     {bar.mounted && <header className="overlay-bar" data-leaving={bar.closing || undefined} inert={bar.closing}>
       <span className="overlay-title" title={state.roomName}>{state.roomName ?? '置顶弹幕'}</span>
       <div className="overlay-tools">

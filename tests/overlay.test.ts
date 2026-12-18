@@ -121,20 +121,23 @@ describe('PopoutService', () => {
     const windows: FakeWindow[] = []
     const published: unknown[] = []
     const file = join(mkdtempSync(join(tmpdir(), 'popout-test-')), 'popout.json')
-    const popout = new PopoutService({ file, publish: (s) => published.push(s),
-      createWindow: (bounds) => { const w = new FakeWindow(bounds); windows.push(w); return w as never },
-      displays: () => ({ workAreas: [primary], primary }) })
-    expect(popout.open({ roomId: 1, title: '甲', liveStatus: 1 })).toEqual({ open: true, roomId: 1, title: '甲', liveStatus: 1 })
+    const popout = new PopoutService({ file, publish: (s) => published.push(s), displays: () => ({ workAreas: [primary], primary }) })
+    popout.open({ roomId: 1, title: '甲', liveStatus: 1 })
+    windows.push(new FakeWindow(popout.childBounds()!))
     expect(windows[0].bounds).toEqual({ x: 1416, y: 746, width: 480, height: 270 })
+    popout.adopt(windows[0] as never)
+    expect(popout.state()).toEqual({ open: true, roomId: 1, title: '甲', liveStatus: 1 })
     popout.open({ roomId: 2, title: '乙', liveStatus: 0 })
-    expect(windows).toHaveLength(1)
+    expect(popout.childBounds()).toBeUndefined()
     const count = published.length
     popout.observe(1, 1)
     popout.observe(2, 0)
     expect(published).toHaveLength(count)
     popout.observe(2, 1, '新标题')
     expect(popout.state()).toMatchObject({ roomId: 2, liveStatus: 1, subtitle: '新标题' })
-    expect(windows[0].sent.at(-1)![0]).toBe('popout:changed')
+    expect(published.at(-1)).toMatchObject({ roomId: 2, liveStatus: 1, subtitle: '新标题' })
+    // The main page draws the window and hears it from the main process; the window has no page of its own to tell.
+    expect(windows[0].sent).toHaveLength(0)
     windows[0].bounds = { x: 10, y: 20, width: 640, height: 360 }
     windows[0].emit('resized')
     popout.roomClosed(1)
@@ -146,23 +149,31 @@ describe('PopoutService', () => {
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ bounds: { x: 10, y: 20, width: 640, height: 360 } })
   })
 
-  // Option B (pictures in the page): the main page opens the window itself; see src/main/player-dom.ts.
-  test('hosted: a room is only noted until the page\'s own window arrives, and a window nobody asked for is closed', () => {
-    const created: FakeWindow[] = [], published: { open: boolean; roomId?: number }[] = []
+  // The main page opens the window itself; see src/main/player-dom.ts.
+  test('a room is only noted until the page\'s own window arrives, and a window nobody asked for is closed', () => {
+    const published: { open: boolean; roomId?: number }[] = []
     const popout = new PopoutService({ file: join(mkdtempSync(join(tmpdir(), 'popout-test-')), 'popout.json'), publish: (s) => published.push(s),
-      createWindow: (bounds) => { const w = new FakeWindow(bounds); created.push(w); return w as never }, displays: () => ({ workAreas: [primary], primary }) })
-    popout.setHosted(true)
+      displays: () => ({ workAreas: [primary], primary }) })
     expect(popout.childBounds()).toBeUndefined()
     const stray = new FakeWindow(primary)
     popout.adopt(stray as never)
     expect(stray.closed).toBe(true)
     // Asked for, but the window never comes: nothing was published as open, and closing forgets the request.
     expect(popout.open({ roomId: 1, title: '甲', liveStatus: 1 })).toEqual({ open: false })
-    expect(created).toHaveLength(0)
     expect(popout.childBounds()).toEqual({ x: 1416, y: 746, width: 480, height: 270 })
     expect(published.some(state => state.open)).toBe(false)
     popout.close()
     expect(popout.childBounds()).toBeUndefined()
+    // The room closes before the page's window arrives: the window is refused, and another room's request is kept.
+    popout.open({ roomId: 5, title: '戊', liveStatus: 1 })
+    popout.roomClosed(6)
+    expect(popout.childBounds()).toBeDefined()
+    popout.roomClosed(5)
+    expect(popout.childBounds()).toBeUndefined()
+    const late = new FakeWindow(primary)
+    popout.adopt(late as never)
+    expect(late.closed).toBe(true)
+    expect(published.some(state => state.open)).toBe(false)
     // Asked for and opened by the page.
     popout.open({ roomId: 1, title: '甲', liveStatus: 1 })
     const child = new FakeWindow(popout.childBounds()!)
@@ -171,7 +182,7 @@ describe('PopoutService', () => {
     expect(popout.childBounds()).toBeUndefined()
     expect(child.sent).toHaveLength(0)
     expect(popout.open({ roomId: 2, title: '乙', liveStatus: 1 })).toMatchObject({ open: true, roomId: 2 })
-    // The page goes (a reload, a crash): its window goes with it, and the next page in option B gets the room back once.
+    // The page goes (a reload, a crash): its window goes with it, and the next page gets the room back once.
     popout.releaseWindow()
     expect(child.closed).toBe(true)
     expect(popout.state()).toEqual({ open: false })
@@ -184,19 +195,17 @@ describe('PopoutService', () => {
     popout.close()
     popout.releaseWindow()
     expect(popout.takeRestore()).toBeUndefined()
-    // The next page is a native one: the window is opened here again, on the same room.
+    // A request the page never followed up goes with the page; nothing is opened here.
     popout.open({ roomId: 3, title: '丙', liveStatus: 1 })
-    const third = new FakeWindow(popout.childBounds()!)
-    popout.adopt(third as never)
     popout.releaseWindow()
-    popout.setHosted(false)
-    expect(created).toHaveLength(1)
-    expect(popout.state()).toMatchObject({ open: true, roomId: 3, title: '丙' })
+    expect(popout.childBounds()).toBeUndefined()
+    expect(popout.takeRestore()).toBeUndefined()
+    expect(popout.state()).toEqual({ open: false })
     popout.dispose()
   })
 })
 
-/** The page the main page opens for the overlay's picture (option B), as Electron hands it over. */
+/** The page the main page opens for the overlay's picture, as Electron hands it over. */
 class FakePicture {
   destroyed = false
   throttling = true
@@ -220,24 +229,21 @@ class FakeView {
   setBackgroundColor(value: string) { this.background = value }
 }
 
-describe('OverlayService in option B', () => {
-  test('the saved picture choice stays in force, and the window is told that the main page draws the picture', async () => {
+describe("OverlayService and the main page's picture", () => {
+  test('the saved picture choice stays in force', async () => {
     const { overlay, published, file } = service()
     overlay.update({ showVideo: true })
-    overlay.setHosted(true)
-    expect(overlay.state()).toMatchObject({ pagePicture: true, preferences: { showVideo: true } })
-    expect((published.at(-1) as { pagePicture?: boolean }).pagePicture).toBe(true)
+    expect(overlay.state()).toMatchObject({ preferences: { showVideo: true } })
+    expect(published.at(-1)).toMatchObject({ preferences: { showVideo: true } })
     expect(overlay.update({ showVideo: false, fontSize: 22 }).preferences).toMatchObject({ showVideo: false, fontSize: 22 })
     overlay.update({ showVideo: true })
     overlay.open(1, '甲')
     expect(overlay.previewVideoPosition({ x: 0.2, y: 0.2 }).videoPositionPreview).toEqual({ x: 0.2, y: 0.2 })
     overlay.dispose()
     expect(JSON.parse(readFileSync(file, 'utf8')).preferences).toMatchObject({ showVideo: true, fontSize: 22 })
-    overlay.setHosted(false)
-    expect(overlay.state().pagePicture).toBeUndefined()
   })
 
-  test('the picture page goes under the messages and fills the window; it goes when the picture, the window or the round does', async () => {
+  test('the picture page goes under the messages and fills the window; it goes when the picture, the window or the page that drew it does', async () => {
     const windows: FakeWindow[] = [], published: unknown[] = [], views: FakeView[] = []
     const file = join(mkdtempSync(join(tmpdir(), 'overlay-test-')), 'overlay.json')
     const overlay = new OverlayService({ file, publish: (s) => published.push(s),
@@ -245,7 +251,6 @@ describe('OverlayService in option B', () => {
       displays: () => ({ workAreas: [primary], primary }), shortcuts: { register: () => true, unregister: () => {} },
       pictureView: (contents) => { const view = new FakeView(contents as never); views.push(view); return view as never } })
     const adopt = (picture: FakePicture): FakePicture => overlay.adoptPicture(picture as never) as never
-    overlay.setHosted(true)
     expect(overlay.wantsPicture()).toBe(false)
     overlay.open(1, '甲')
     // Not asked for (the picture is off): handed back as Electron requires, then closed.
@@ -271,7 +276,7 @@ describe('OverlayService in option B', () => {
     win.bounds = { ...win.bounds, width: 500, height: 300 }
     win.emit('resize')
     expect(views[0].bounds).toEqual({ x: 0, y: 0, width: 500, height: 300 })
-    // The overlay's state is for its own page; the picture page reads it in the main page.
+    // The overlay's state is for its own page only; the picture page reads it in the main page.
     overlay.update({ fontSize: 20 })
     expect(first.sent).toEqual([])
     expect(win.sent.some(([channel]) => channel === IPC.overlayChanged)).toBe(true)
@@ -285,7 +290,7 @@ describe('OverlayService in option B', () => {
     expect(win.contentView.children.some(child => child instanceof FakeView)).toBe(false)
     expect(overlay.wantsPicture()).toBe(true)
 
-    // Turned off, the window closed, the round over: the page is closed each time.
+    // Turned off, the window closed, the page that drew it gone: the page is closed each time.
     const third = new FakePicture()
     adopt(third)
     overlay.update({ showVideo: false })
@@ -299,9 +304,11 @@ describe('OverlayService in option B', () => {
     overlay.open(2, '乙')
     const fifth = new FakePicture()
     adopt(fifth)
-    overlay.setHosted(false)
+    overlay.releasePicture()
     expect(fifth.destroyed).toBe(true)
-    expect(overlay.wantsPicture()).toBe(false)
+    // The window still wants one, from the next page.
+    expect(overlay.wantsPicture()).toBe(true)
+    expect(windows[1].contentView.children.some(child => child instanceof FakeView)).toBe(false)
     overlay.dispose()
   })
 })
@@ -364,13 +371,13 @@ describe('OverlayService', () => {
     await new Promise((r) => setTimeout(r, 50))
     expect(JSON.parse(readFileSync(file, 'utf8')).bounds).toEqual({ x: 5, y: 6, width: 520, height: 380 })
   })
-  test('preview reaches the attached decoder without changing saved preferences; save, cancel and locking end it', () => {
-    const { overlay, windows } = service()
+  test('preview reaches the overlay and the main page that draws its picture without changing saved preferences; save, cancel and locking end it', () => {
+    const { overlay, windows, published } = service()
     overlay.open(1, '甲'); overlay.update({ showVideo: true })
-    const decoded: unknown[] = []
-    windows[0].contentView.children.push({ webContents: { isDestroyed: () => false, send: (_channel, state) => { decoded.push(state) } } })
     overlay.previewVideoPosition({ x: 0.23, y: 0.87 })
-    expect(decoded.at(-1)).toMatchObject({ videoPositionPreview: { x: 0.23, y: 0.87 }, preferences: { videoPosition: { x: 0.5, y: 0.5 } } })
+    const previewed = { videoPositionPreview: { x: 0.23, y: 0.87 }, preferences: { videoPosition: { x: 0.5, y: 0.5 } } }
+    expect(published.at(-1)).toMatchObject(previewed)
+    expect(windows[0].sent.filter(([channel]) => channel === IPC.overlayChanged).at(-1)?.[1]).toMatchObject(previewed)
     overlay.previewVideoPosition(null)
     expect(overlay.state().videoPositionPreview).toBeUndefined()
     overlay.previewVideoPosition({ x: 0.23, y: 0.87 })
@@ -463,16 +470,9 @@ describe('overlay and picture window, lifecycle', () => {
     expect(overlay.state().open).toBe(false)
     overlay.dispose()
 
-    const created: FakeWindow[] = []
     const popout = new PopoutService({ file: join(mkdtempSync(join(tmpdir(), 'popout-test-')), 'popout.json'), publish: () => {},
-      createWindow: (bounds) => { const w = new FakeWindow(bounds); created.push(w); return w as never }, displays: () => ({ workAreas: [primary], primary }) })
-    popout.open({ roomId: 1, title: '甲' })
-    created[0].pageGone('crashed')
-    expect(created[0].reloads).toBe(1)
-    created[0].pageGone('crashed')
-    expect(popout.state()).toEqual({ open: false })
-    // Option B's window is the main page's own: nothing is attached to it.
-    popout.setHosted(true)
+      displays: () => ({ workAreas: [primary], primary }) })
+    // The picture window is the main page's own, which recovers by itself: nothing is attached to it.
     popout.open({ roomId: 2, title: '乙' })
     const child = new FakeWindow(popout.childBounds()!)
     popout.adopt(child as never)
@@ -483,9 +483,10 @@ describe('overlay and picture window, lifecycle', () => {
   test('the picture window\'s position is written whole before dispose returns, and only once on the way out', () => {
     const dir = mkdtempSync(join(tmpdir(), 'popout-test-')), file = join(dir, 'popout.json')
     const created: FakeWindow[] = []
-    const popout = new PopoutService({ file, publish: () => {},
-      createWindow: (bounds) => { const w = new FakeWindow(bounds); created.push(w); return w as never }, displays: () => ({ workAreas: [primary], primary }) })
+    const popout = new PopoutService({ file, publish: () => {}, displays: () => ({ workAreas: [primary], primary }) })
     popout.open({ roomId: 1, title: '甲' })
+    created.push(new FakeWindow(popout.childBounds()!))
+    popout.adopt(created[0] as never)
     created[0].bounds = { x: 10, y: 20, width: 640, height: 360 }
     created[0].emit('moved')
     popout.dispose()

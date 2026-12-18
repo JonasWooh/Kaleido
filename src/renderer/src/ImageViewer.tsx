@@ -1,7 +1,6 @@
 import { ChevronLeft, ChevronRight, ExternalLink, LoaderCircle, X } from '@icons'
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { isTabKey, trapTab } from './focusTrap'
-import { usePlayerPresentation } from './playerPresentation'
 import { usePresence } from './usePresence'
 
 /** Matches `image-viewer-out` in viewer.css; the picture shrinks back into its thumbnail meanwhile. */
@@ -47,7 +46,6 @@ export function ImageViewer() {
   const last = useRef<Viewing | undefined>(undefined)
   if (state) last.current = state
   const presence = usePresence(state !== undefined, EXIT_MS)
-  usePlayerPresentation('blur', state !== undefined)
   const shown = state ?? last.current
   if (!presence.mounted || !shown) return null
   return <Viewer key={shown.key} viewing={shown} leaving={presence.closing}/>

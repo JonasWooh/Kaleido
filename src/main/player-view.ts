@@ -1,32 +1,23 @@
-import { WebContentsView, type Rectangle, type WebContents } from 'electron'
-import { reloadWindow, uiWindows, type UiWindow } from './layered-window'
+import type { WebContents } from 'electron'
+import { uiWindows, type UiWindow } from './layered-window'
 import { IPC } from '../shared/ipc'
-import type { PlaybackMode, PlaybackState, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PlayerUiState, PlayerCommand } from '../shared/player'
+import type { PlaybackMode, PlaybackState, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PlayerUiState, PlayerCommand } from '../shared/player'
 import type { RoomInfo } from '../shared/types'
 import type { ShiftTimeline } from '../shared/recorder'
 import { PlaybackPolicy } from './playback'
-import { canEnhancePlayer, PLAYER_SHORTCUT_CODES } from '../shared/player'
+import { canEnhancePlayer } from '../shared/player'
 
-const STILL_MAX_WIDTH = 1280
-/** Run in the player host: where the video's own pixels sit inside the page, in CSS pixels. */
-const PICTURE_RECT = `(() => {
-  const video = document.querySelector('video')
-  if (!video || !video.videoWidth || !video.videoHeight) return null
-  const box = video.getBoundingClientRect(), style = getComputedStyle(video)
-  if (style.objectFit !== 'contain') return { x: box.left, y: box.top, width: box.width, height: box.height }
-  const scale = Math.min(box.width / video.videoWidth, box.height / video.videoHeight)
-  const width = video.videoWidth * scale, height = video.videoHeight * scale
-  const [px, py] = style.objectPosition.split(' ').map(value => value.endsWith('%') ? parseFloat(value) / 100 : 0.5)
-  return { x: box.left + (box.width - width) * px, y: box.top + (box.height - height) * py, width, height }
-})()`
 interface Surface extends PlayerSurfaceSpec { window: UiWindow }
 interface Session {
-  roomId: number; value: PlayerViewState; ui?: PlayerUiState; view?: WebContentsView; parent?: UiWindow
+  roomId: number; value: PlayerViewState; ui?: PlayerUiState
   requested: boolean; resumeSound?: boolean; detachTimer?: ReturnType<typeof setTimeout>
-  bounds?: { x: number; y: number; width: number; height: number }; visible?: boolean; raised?: boolean
 }
 
-/** One persistent decoder per room, moved between column, focus and picture-window surfaces. */
+/**
+ * Every room's playing session: whether it may stream (the playback limit), whether it is heard, and where it is shown.
+ * The main window's page decodes and draws every picture itself (player-dom.ts); this keeps each room's intent, sound
+ * and state, checks what may be asked of a player, and tells every window.
+ */
 export class PlayerViewService {
   private disposed = false
   private sessions = new Map<number, Session>()
@@ -35,26 +26,22 @@ export class PlayerViewService {
   private policy = new PlaybackPolicy()
   private revision = 0
   private recentRoom?: number
-  /**
-   * Option B (plan-video-in-dom): this page decodes and draws every room itself. Sessions then carry the room's
-   * intent, sound and state as before, but no native view; the page places the picture among its own surfaces.
-   */
+  /** The page that plays every room, once it has said so (player-dom.ts); nothing plays without one. */
   private dom?: WebContents
-  get domHost(): WebContents | undefined { return this.dom }
-  /** A page decides its mode once, when it starts. Sessions of a round that had or gets a hosting page end first. */
+  /** A page says so once, when it starts. Sessions of a round that had or gets a hosting page end first. */
   setDomHost(contents: WebContents | undefined): void {
     if (!this.dom && !contents) return
     this.surfaces.clear()
     this.reset()
     this.dom = contents
   }
-  /** Whether `sender` is where the room's player runs: the room's own view, or the hosting page in option B. */
+  /** Whether `sender` is where the room's player runs: the hosting page, while the room has a session. */
   hosts(sender: WebContents, roomId: number): boolean {
-    return this.dom ? sender === this.dom && this.sessions.has(roomId) : this.roomFor(sender) === roomId
+    return this.dom !== undefined && sender === this.dom && this.sessions.has(roomId)
   }
   constructor(private readonly deps: {
-    preload: string; load: (view: WebContentsView) => void; room: (id: number) => RoomInfo | undefined
-    publish: (state: PlayerViewState) => void; publishPlayback?: (state: PlaybackState) => void; offscreen?: boolean
+    room: (id: number) => RoomInfo | undefined
+    publish: (state: PlayerViewState) => void; publishPlayback?: (state: PlaybackState) => void
   }) {}
   /**
    * Rooms a surface asked to start that the policy refused (the playback limit), and why, for as long as a surface of
@@ -68,26 +55,14 @@ export class PlayerViewService {
     return { roomId, variant: 'column', revision: this.revision, listening: false, ...(error ? { error } : {}) }
   }
   uiState(roomId = this.recentRoom): PlayerUiState | undefined { return roomId === undefined ? undefined : this.sessions.get(roomId)?.ui }
-  /** Main UI gets the full recorder snapshot. A standalone decoder needs just its room's timeline. */
+  /** The main window gets the full recorder snapshot; every other window (the overlay's controls) gets the timelines. */
   publishTimelines(timelines: ShiftTimeline[], mainWindow: UiWindow | null): void {
     for (const win of uiWindows()) if (win !== mainWindow && !win.isDestroyed())
       win.webContents.send(IPC.playerTimelinesChanged, timelines)
-    if (this.dom) return
-    for (const { roomId, view } of this.sessions.values()) if (view && !view.webContents.isDestroyed())
-      view.webContents.send(IPC.playerTimelinesChanged, timelines.filter(item => item.roomId === roomId))
   }
-  roomFor(sender: WebContents): number | undefined { return [...this.sessions.values()].find(s => s.view?.webContents === sender)?.roomId }
-  /** A key a picture's page passed on, as the main window should get it; nothing for a key that is no window shortcut. */
-  shortcut(sender: WebContents, key: PlayerShortcut): PlayerShortcut | undefined {
-    const roomId = this.roomFor(sender)
-    return roomId && key && typeof key.code === 'string' && PLAYER_SHORTCUT_CODES.includes(key.code) ? { ...key, roomId } : undefined
-  }
-  contentsFor(roomId: number) { return this.sessions.get(roomId)?.view?.webContents }
-  contentsView(roomId: number) { return this.sessions.get(roomId)?.view }
-  get contents() { return this.recentRoom === undefined ? undefined : this.contentsFor(this.recentRoom) }
   playbackState(): PlaybackState {
     const policy = this.policy.snapshot()
-    return { mode: policy.mode, limit: this.policy.limit, revision: this.revision, rooms: [...this.sessions.values()].filter(s => s.view || this.dom).map(s => ({
+    return { mode: policy.mode, limit: this.policy.limit, revision: this.revision, rooms: [...this.sessions.values()].map(s => ({
       roomId: s.roomId, title: this.deps.room(s.roomId)?.anchorName || `直播间 ${s.roomId}`,
       playing: policy.playing.includes(s.roomId), listening: policy.listening.includes(s.roomId),
       ...(s.ui?.shift ? { replaying: true } : {}),
@@ -108,26 +83,26 @@ export class PlayerViewService {
   }
   report(sender: WebContents, state: PlayerUiState): void {
     const session = this.sessions.get(state?.roomId)
-    if (this.disposed || !session || sender !== (this.dom ?? session.view?.webContents)) return
+    if (this.disposed || !session || sender !== this.dom) return
     const changedSource = Boolean(session.ui?.shift) !== Boolean(state.shift)
     session.ui = state
     if (changedSource) this.publishPlayback()
-    // Option B: the page that plays it has told its own controls already (playerRegistry.ts `acceptPlayerUi`).
+    // The page that plays it has told its own controls already (playerRegistry.ts `acceptPlayerUi`).
     for (const win of uiWindows()) if (!win.isDestroyed() && win.webContents !== this.dom) win.webContents.send(IPC.playerUiChanged, state)
   }
   command(sender: WebContents, command: PlayerCommand): void {
     if (this.disposed || !command || typeof command !== 'object') return
     const session = this.sessions.get(command.roomId)
-    const player = this.dom ?? session?.view?.webContents
+    const player = this.dom
     if (!player || player.isDestroyed()) return
-    // Trusted UI windows share sound controls, including rooms currently playing in another window. The room's own
-    // player may pass on the system's 播放 and 暂停 keys (mediaKeys.ts), and nothing else.
+    // Trusted UI windows share sound controls, including rooms currently playing in another window. The page that plays
+    // the room may pass on the system's 播放 and 暂停 keys (mediaKeys.ts), and nothing else.
     const trusted = uiWindows().some(win => win.webContents === sender)
     if (!trusted && !((command.action === 'play' || command.action === 'pause') && this.hosts(sender, command.roomId))) return
     if (!session) {
-      // Refused at the limit and shown by a window that does not place it (the overlay's controls in option B): its 播放
-      // asks the page that places it to try again, as that page's own 播放 does.
-      if (this.dom && trusted && command.action === 'play' && this.refused.has(command.roomId)) this.dom.send(IPC.playerCommand, { roomId: command.roomId, action: 'play' } satisfies PlayerCommand)
+      // Refused at the limit and shown by a window that does not place it (the overlay's controls): its 播放 asks the
+      // page that places it to try again, as that page's own 播放 does.
+      if (trusted && command.action === 'play' && this.refused.has(command.roomId)) player.send(IPC.playerCommand, { roomId: command.roomId, action: 'play' } satisfies PlayerCommand)
       return
     }
     // The 播放 key brings back only a room it stopped; one already playing is not started again.
@@ -170,14 +145,15 @@ export class PlayerViewService {
   }
   attach(window: UiWindow, specs: PlayerSurfaceSpec[]): PlayerSurfaceResult[] {
     if (this.disposed) throw new Error('播放器已关闭')
+    // Only the page that plays the rooms places them. A page that has not said so yet, or a late call from the page
+    // before a reload, would otherwise open a session nobody plays and hold a place under the limit.
+    if (!this.dom || window.webContents !== this.dom) throw new Error('播放器已关闭')
     if (!Array.isArray(specs)) throw new Error('无效的播放器位置')
     const clientId = window.id
     if (!this.clients.has(clientId)) {
       this.clients.add(clientId)
       // A close request can be vetoed by the quit confirmation. Keep every surface until it actually closes.
       window.once('closed', () => { this.clients.delete(clientId); this.removeWindow(window) })
-      const reconcile = () => { setImmediate(() => { if (!window.isDestroyed()) this.reconcile() }) }
-      window.on('minimize', reconcile); window.on('restore', reconcile); window.on('hide', reconcile); window.on('show', reconcile)
       window.webContents.on('did-start-loading', () => this.removeWindow(window))
     }
     const affected = new Set<number>(), errors = new Map<string, string>(), refusals = new Map<number, { variant: PlayerSurfaceSpec['variant']; error: string }>()
@@ -185,7 +161,7 @@ export class PlayerViewService {
     for (const spec of specs) {
       try {
         if (!spec || typeof spec.id !== 'string' || !/^[\w-]{1,100}$/.test(spec.id) || !['column', 'focus', 'wall', 'popout', 'overlay'].includes(spec.variant) || !this.deps.room(spec.roomId)) throw new Error('无效的播放器位置')
-        if (spec.effect && !['clear', 'blur', 'conceal'].includes(spec.effect)) throw new Error('无效的播放器显示策略')
+        if (spec.effect && !['clear', 'conceal'].includes(spec.effect)) throw new Error('无效的播放器显示策略')
         if (spec.fullscreen !== undefined && typeof spec.fullscreen !== 'boolean') throw new Error('无效的播放器全屏状态')
         if (!spec.bounds || Object.values(spec.bounds).some(n => typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 100000)) throw new Error('无效的播放器范围')
         this.surfaces.set(`${window.webContents.id}:${spec.id}`, { ...spec, window })
@@ -203,7 +179,7 @@ export class PlayerViewService {
         affected.add(spec.roomId)
       } catch (error) { errors.set(spec?.id, error instanceof Error ? error.message : String(error)) }
     }
-    // Every window that shows a refused room hears why, not only the one that asked (the overlay's controls in option B).
+    // Every window that shows a refused room hears why, not only the one that asked (the overlay's controls).
     for (const [roomId, { variant, error }] of refusals) {
       this.refused.set(roomId, error)
       this.deps.publish({ roomId, variant, revision: ++this.revision, listening: false, error })
@@ -215,10 +191,6 @@ export class PlayerViewService {
   detach(window: UiWindow, id: string): void { this.surfaces.delete(`${window.webContents.id}:${id}`); this.dropRefusals(); this.reconcile() }
   private removeWindow(window: UiWindow): void {
     for (const [key, surface] of this.surfaces) if (surface.window === window) this.surfaces.delete(key)
-    for (const session of this.sessions.values()) if (session.parent === window && session.view) {
-      if (!window.isDestroyed()) window.contentView.removeChildView(session.view)
-      session.parent = undefined
-    }
     this.dropRefusals()
     this.reconcile()
   }
@@ -237,45 +209,19 @@ export class PlayerViewService {
     this.dropRefusals()
     this.destroySession(roomId)
   }
-  /**
-   * One frame of what the room's player shows now, as a JPEG data URL. The page animates this frame where the native
-   * view cannot follow (see focusMorph.ts). Nothing when the picture is not showing.
-   */
-  async still(roomId: number): Promise<string | undefined> {
-    const s = this.sessions.get(roomId)
-    // In option B the picture is in the page itself, which needs no copy of it from here.
-    if (this.disposed || this.dom || !s?.view || s.visible !== true || s.view.webContents.isDestroyed()) return undefined
-    const contents = s.view.webContents
-    // Only the picture, not the view. The view is whatever shape its place in the layout is (a focus stage is much
-    // taller than 16:9), and a frame that carried the letterbox would show a smaller picture wherever it is fitted next.
-    let area: Rectangle | undefined
-    try {
-      const found = await contents.executeJavaScript(PICTURE_RECT) as Rectangle | null
-      if (found && found.width >= 2 && found.height >= 2) area = { x: Math.round(found.x), y: Math.round(found.y), width: Math.round(found.width), height: Math.round(found.height) }
-    } catch { /* The whole view is still better than nothing. */ }
-    if (contents.isDestroyed()) return undefined
-    const image = await (area ? contents.capturePage(area) : contents.capturePage())
-    if (image.isEmpty()) return undefined
-    // It is on screen for a third of a second, moving. A wide frame costs more to encode and send than it shows.
-    const frame = image.getSize().width > STILL_MAX_WIDTH ? image.resize({ width: STILL_MAX_WIDTH, quality: 'good' }) : image
-    return `data:image/jpeg;base64,${frame.toJPEG(80).toString('base64')}`
-  }
-  /** Reconnect only an already requested player, preserving its view, quality, sound and paused state. */
+  /** Reconnect only an already requested player, preserving its picture, quality, sound and paused state. */
   refresh(roomId: number): void {
-    const session = this.sessions.get(roomId), player = this.dom ?? session?.view?.webContents
+    const session = this.sessions.get(roomId), player = this.dom
     if (session?.requested && player && !player.isDestroyed()) player.send(IPC.playerCommand, { roomId, action: 'refresh' } satisfies PlayerCommand)
   }
   private applyPolicy(): void {
     const { playing, listening } = this.policy.snapshot()
-    // Mute previous sources in the main process before enabling the new source, without waiting for React/IPC.
-    for (const s of this.sessions.values()) if (!listening.includes(s.roomId)) s.view?.webContents.setAudioMuted(true)
-    // Option B has one page for every room and mutes by these messages, in this order: every room that falls silent is
-    // told before the room that is now heard, so two sources never sound at once.
+    // One page plays every room and mutes by these messages, in this order: every room that falls silent is told before
+    // the room that is now heard, so two sources never sound at once.
     const ordered = [...this.sessions.values()].sort((a, b) => Number(listening.includes(a.roomId)) - Number(listening.includes(b.roomId)))
     for (const s of ordered) {
       const requested = playing.includes(s.roomId), audible = listening.includes(s.roomId)
       s.requested = requested
-      if (audible) s.view?.webContents.setAudioMuted(false)
       if (s.value.listening !== audible || s.value.requested !== requested) { s.value = { ...s.value, listening: audible, requested }; this.publish(s) }
     }
     this.publishPlayback()
@@ -287,7 +233,6 @@ export class PlayerViewService {
   private place(s: Session): void {
     const candidates = [...this.surfaces.values()].filter(p => p.roomId === s.roomId && !p.window.isDestroyed())
     if (!candidates.length) {
-      if (s.view && s.visible !== false) { s.view.setVisible(false); s.visible = false }
       if (s.value.visible !== false) { s.value = { ...s.value, visible: false }; this.publish(s) }
       // Allow the replacement surface to mount before releasing this room's decoder.
       s.detachTimer ??= setTimeout(() => this.destroySession(s.roomId), 250)
@@ -296,56 +241,8 @@ export class PlayerViewService {
     clearTimeout(s.detachTimer); s.detachTimer = undefined
     const rank = { overlay: 5, popout: 4, focus: 3, wall: 2, column: 1 }
     const surface = candidates.filter(p => p.visible && p.bounds.width > 1 && p.bounds.height > 1).sort((a, b) => rank[b.variant] - rank[a.variant])[0]
-    if (!surface && s.view) { if (s.visible !== false) s.view.setVisible(false); s.visible = false; this.updateTarget(s, candidates[0], false); return }
-    const target = surface ?? candidates[0]
-    if (this.dom) {
-      // The page has already put the picture there. A minimized window hides nothing from its picture window either.
-      s.visible = Boolean(surface)
-      this.updateTarget(s, target, s.visible)
-      return
-    }
-    if (target.window.isMinimized() || (!this.deps.offscreen && !target.window.isVisible())) {
-      if (s.view && s.visible !== false) { s.view.setVisible(false); s.visible = false }
-      this.updateTarget(s, target, false); return
-    }
-    if (!s.view) {
-      s.view = new WebContentsView({ webPreferences: { preload: this.deps.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, ...(this.deps.offscreen ? { offscreen: true } : {}) } })
-      s.view.setBackgroundColor(target.variant === 'overlay' ? '#00000000' : '#000000')
-      s.view.webContents.setAudioMuted(!s.value.listening)
-      s.view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-      // Its page identity (markIpcPage) belongs to the webContents: no other document may take it over, a dropped file included.
-      s.view.webContents.on('will-navigate', event => event.preventDefault())
-      // The picture never needs the keyboard: every control is in the page above it. A view that takes focus (a new one
-      // starting, for instance) hands it straight back, or Alt+W and the other shortcuts would go to the picture.
-      s.view.webContents.on('focus', () => {
-        const parent = s.parent
-        if (parent && !parent.isDestroyed() && parent.isFocused() && !parent.webContents.isDestroyed()) parent.webContents.focus()
-      })
-      s.view.webContents.on('before-input-event', (event, input) => {
-        if (input.type === 'keyDown' && (input.control || input.meta) && input.code === 'KeyR') {
-          event.preventDefault()
-          if (s.parent) void reloadWindow(s.parent, input.shift)
-        }
-      })
-      this.deps.load(s.view)
-      this.publishPlayback()
-    }
-    if (s.parent !== target.window) {
-      s.parent?.contentView.removeChildView(s.view)
-      target.window.contentView.addChildView(s.view, 0)
-      s.parent = target.window
-      s.bounds = undefined; s.visible = undefined; s.raised = undefined
-    }
-    if (s.value.variant !== target.variant) s.view.setBackgroundColor(target.variant === 'overlay' ? '#00000000' : '#000000')
-    const [width, height] = target.window.getContentSize(), b = target.bounds
-    const x = Math.round(b.x), y = Math.round(b.y)
-    const bounds = { x, y, width: Math.max(1, Math.min(width - x, Math.round(b.width))), height: Math.max(1, Math.min(height - y, Math.round(b.height))) }
-    if (!s.bounds || Object.entries(bounds).some(([key, value]) => s.bounds![key as keyof typeof bounds] !== value)) { s.view.setBounds(bounds); s.bounds = bounds }
-    const visible = Boolean(surface) && target.effect !== 'conceal'
-    if (visible !== s.visible) { s.view.setVisible(visible); s.visible = visible }
-    if (target.raised && !s.raised) target.window.contentView.addChildView(s.view, Math.max(0, target.window.contentView.children.length - 2))
-    s.raised = target.raised
-    this.updateTarget(s, target, visible)
+    // The page has already put the picture there. A minimized window hides nothing from its picture window either.
+    this.updateTarget(s, surface ?? candidates[0], Boolean(surface))
   }
   private updateTarget(s: Session, target: Surface, visible: boolean): void {
     const room = this.deps.room(s.roomId)!
@@ -355,16 +252,14 @@ export class PlayerViewService {
   private publish(s: Session): void {
     s.value.revision = ++this.revision
     this.deps.publish({ ...s.value })
-    if (s.view && !s.view.webContents.isDestroyed()) s.view.webContents.send(IPC.playerViewChanged, s.value)
   }
   private publishPlayback(): void { this.revision++; this.deps.publishPlayback?.(this.playbackState()) }
   private destroySession(roomId: number): void {
     const s = this.sessions.get(roomId)
     if (!s) return
     clearTimeout(s.detachTimer)
-    if (s.view) { s.parent?.contentView.removeChildView(s.view); s.view.webContents.close() }
     this.sessions.delete(roomId); this.policy.pause(roomId)
-    s.view = undefined; s.value = { roomId, variant: 'column', revision: this.revision, listening: false }
+    s.value = { roomId, variant: 'column', revision: this.revision, listening: false }
     this.publish(s); this.publishPlayback()
   }
   reset(): void { this.refused.clear(); for (const id of [...this.sessions.keys()]) this.destroySession(id); this.policy.reset(); this.publishPlayback() }

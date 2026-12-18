@@ -1,18 +1,18 @@
 const assert = require('node:assert/strict')
-const { ipcMain } = require('electron')
-const { page, until } = require('./support/ui.cjs')
+const { until } = require('./support/ui.cjs')
 
 /**
  * Going from the room columns to the wall and back as one movement (wallMorph.ts), with view transitions on and the
- * real native players. Runs inside the player scenario in the columns: rooms 201–206 open, 201's column playing, the
- * window narrower than all six columns. Leaves it as it found it, transitions off again.
+ * real players in the page (`picture`, tests/integration/player.cjs). Runs inside the player scenario in the columns:
+ * rooms 201–206 open, 201's column playing, the window narrower than all six columns. Leaves it as it found it,
+ * transitions off again.
  *
- * Checked: which parts travel (each on-screen column into its tile, the playing picture as its own frame, the names,
- * the bars), that the frame lands where the live picture is, that nothing is left behind, that the native pictures end
- * up visible in their places, that pressing again turns the movement around without the other view flashing up, and
- * that reduced motion only cross-fades.
+ * Checked: which parts travel (each on-screen column into its tile, the playing picture as its own frame, drawn from the
+ * room's video in the page, the names, the bars), that the frame lands where the live picture is, that nothing is left
+ * behind, that each picture ends up in its tile and visible, that pressing again turns the movement around without the
+ * other view flashing up, that reduced motion only cross-fades, and that Alt+W typed on a picture reaches the window.
  */
-module.exports = async ({ win, views, ui }) => {
+module.exports = async ({ win, views, ui, picture }) => {
   const morphing = 'document.documentElement.classList.contains("wall-morphing")'
   const altW = 'window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true}))'
   const escape = () => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' }) }
@@ -39,10 +39,8 @@ module.exports = async ({ win, views, ui }) => {
     const [x, y, w, h] = still, [bx, by, bw, bh] = box
     return Math.abs(x + w / 2 - (bx + bw / 2)) <= 1 && Math.abs(y + h / 2 - (by + bh / 2)) <= 1 && (Math.abs(w - bw) <= 1 || Math.abs(h - bh) <= 1)
   }
-  const tilePixel = roomId => ui.evaluate(`(()=>{const tile=document.querySelector('.wall-tile[data-room-id="${roomId}"]'),r=(tile.querySelector('.live-player-stage')??tile).getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),width:1,height:1}})()`)
+  const stopped = roomId => !views.showsRoom(roomId)
 
-  ipcMain.removeHandler('player:still')
-  ipcMain.handle('player:still', async (_event, roomId) => ({ ok: true, data: await views.still(roomId).catch(() => undefined) }))
   try {
     await ui.evaluate('delete document.startViewTransition;void 0')
     assert.equal(await ui.evaluate('typeof document.startViewTransition'), 'function')
@@ -73,13 +71,8 @@ module.exports = async ({ win, views, ui }) => {
     await ui.wait('[201,202,203].every(id=>document.querySelector(`.wall-tile[data-room-id="${id}"] .live-player.phase-playing`))')
     await ui.settled('.wall-tile')
     for (const roomId of [201, 202, 203]) {
-      const rect = await ui.evaluate(`(()=>{const r=document.querySelector('.wall-tile[data-room-id="${roomId}"]').getBoundingClientRect();return {x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)}})()`)
-      // The hidden window resized earlier in this scenario; its page can report a larger viewport than the window's
-      // content, and the native view is kept inside the content.
-      const [contentWidth, contentHeight] = win.getContentSize()
-      const inside = { ...rect, width: Math.min(rect.width, contentWidth - rect.x), height: Math.min(rect.height, contentHeight - rect.y) }
-      assert.deepEqual(views.contentsView(roomId).getBounds(), inside, `room ${roomId}: the native picture is in its tile after the transition`)
-      assert.equal((await ui.capture(await tilePixel(roomId))).toBitmap()[3], 0, `room ${roomId}: the cut-outs are back and the picture shows`)
+      await picture.inPlace(roomId, `tile ${roomId}`, `room ${roomId}: the picture is in its tile after the transition`)
+      await picture.live(roomId, `room ${roomId}: the frame is gone and the live picture shows`)
     }
 
     // And back: the playing tiles' frames travel; only 201 has a column picture to land in. The columns stay asleep
@@ -127,7 +120,7 @@ module.exports = async ({ win, views, ui }) => {
     assert.ok(fitted(left.landing[0]), `the frame covers the column's picture: ${JSON.stringify(left.landing[0])}`)
     await ui.wait('!document.querySelector(".focus-still")')
     assert.deepEqual(await leftovers(), [0, 0, false, ''], 'leaving leaves nothing behind')
-    await until(() => views.state(201).variant === 'column' && !views.contentsFor(202) && !views.contentsFor(203), 'leaving keeps the column picture and stops the wall-only ones')
+    await until(() => views.state(201).variant === 'column' && stopped(202) && stopped(203), 'leaving keeps the column picture and stops the wall-only ones')
 
     // Pressed again on the way in: the movement runs back from where it is, and the wall never shows on its own.
     await record()
@@ -145,7 +138,7 @@ module.exports = async ({ win, views, ui }) => {
     assert.deepEqual(frames.slice(turned).filter(([count, , wall]) => count === 0 && wall), [], 'after turning around the wall is never shown without the transition over it')
     await ui.wait('!document.querySelector(".focus-still")')
     assert.deepEqual(await leftovers(), [0, 0, false, ''], 'turning around leaves nothing behind')
-    await until(() => views.state(201).variant === 'column' && !views.contentsFor(202) && !views.contentsFor(203), 'turning around returns the picture to its column')
+    await until(() => views.state(201).variant === 'column' && stopped(202) && stopped(203), 'turning around returns the picture to its column')
 
     // Reduced motion: the window only cross-fades; nothing is named and no frame travels.
     await ui.evaluate(`window.savedMatchMedia=window.matchMedia;window.matchMedia=query=>query.includes('reduce')?{matches:true,media:query,addEventListener(){},removeEventListener(){}}:window.savedMatchMedia.call(window,query);void 0`)
@@ -157,20 +150,19 @@ module.exports = async ({ win, views, ui }) => {
     const plain = await taken()
     assert.deepEqual([plain.names, plain.classes], [[], ['wall-leaving', 'wall-morphing', 'wall-reduced']], 'reduced motion cross-fades the window only')
     assert.deepEqual(await leftovers(), [0, 0, false, ''])
-    await until(() => views.state(201).variant === 'column' && !views.contentsFor(202) && !views.contentsFor(203), 'the reduced switch returns the picture to its column')
+    await until(() => views.state(201).variant === 'column' && stopped(202) && stopped(203), 'the reduced switch returns the picture to its column')
     await ui.evaluate('window.matchMedia=window.savedMatchMedia;delete window.savedMatchMedia;void 0')
 
-    // Alt+W typed while a picture has the keyboard reaches the window too, both ways.
-    const pictureKey = roomId => page(views.contentsFor(roomId)).evaluate(`${altW};void 0`)
+    // Alt+W typed on a picture reaches the window too, both ways.
+    const pictureKey = roomId => ui.evaluate(`document.querySelector('${picture.source(roomId)} video').dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true}));void 0`)
     await pictureKey(201)
     await ui.wait(`document.querySelector(".app.is-wall") && !${morphing}`)
-    await until(() => views.contentsFor(202) && views.state(202).variant === 'wall', 'the wall started 202')
+    await until(() => views.showsRoom(202) && views.state(202).variant === 'wall', 'the wall started 202')
     await pictureKey(202)
     await ui.wait(`!document.querySelector(".app.is-wall") && !${morphing}`)
     await ui.wait('!document.querySelector(".focus-still")')
-    await until(() => views.state(201).variant === 'column' && !views.contentsFor(202) && !views.contentsFor(203), 'Alt+W from a picture leaves the wall')
+    await until(() => views.state(201).variant === 'column' && stopped(202) && stopped(203), 'Alt+W from a picture leaves the wall')
   } finally {
     await ui.evaluate('window.wallMorph?.observer.disconnect();delete window.wallMorph;delete window.wallFrames;delete window.exitFrames;delete window.wakeFrames;if(window.savedMatchMedia){window.matchMedia=window.savedMatchMedia;delete window.savedMatchMedia};document.startViewTransition=undefined;void 0')
-    ipcMain.removeHandler('player:still')
   }
 }

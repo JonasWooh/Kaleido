@@ -59,33 +59,35 @@ function setup() {
     window: () => win as never,
     playerView: { setDomHost: (value) => log.push(`host ${value ? (value as unknown as Contents).id : 'none'}`) },
     playback: { releaseClient: (id) => log.push(`release ${id}`) },
-    popout: { setHosted: (on) => log.push(`popout hosted ${on}`), releaseWindow: () => log.push('popout window released'),
+    popout: { releaseWindow: () => log.push('popout window released'),
       takeRestore: () => { const roomId = popout.restore; popout.restore = undefined; return roomId },
       childBounds: () => requested, adopt: (child) => { adopted.push(child); requested = undefined } },
-    overlay: { setHosted: (on) => log.push(`overlay hosted ${on}`), releasePicture: () => log.push('overlay picture released'),
+    overlay: { releasePicture: () => log.push('overlay picture released'),
       wantsPicture: () => overlay.wants, adoptPicture: (picture) => { pictures.push(picture); return picture } },
   })
   return { host, contents, win, log, adopted, pictures, overlay, popout, request: (bounds = { x: 10, y: 20, width: 480, height: 270 }) => { requested = bounds } }
 }
 
 describe('pictures in the page: the main process side (player-dom.ts)', () => {
-  test('only the main window may declare a mode, and declaring B sets up the round', () => {
+  test('only the main window may declare itself the host, and declaring sets up the round', () => {
     const { host, contents, log } = setup()
-    expect(() => host.declare(new Contents(8) as never, true)).toThrow('仅主窗口')
-    expect(host.declare(contents as never, true)).toEqual({ inDom: true, hidden: false })
+    expect(() => host.declare(new Contents(8) as never)).toThrow('仅主窗口')
+    expect(host.host).toBeUndefined()
+    expect(log).toEqual([])
+    expect(host.declare(contents as never)).toEqual({ hidden: false })
     expect(host.host as unknown).toBe(contents)
     expect(contents.throttling).toBe(false)
-    expect(log).toEqual(['overlay hosted true', 'popout hosted true', 'host 7'])
+    expect(log).toEqual(['host 7'])
   })
 
-  test('the next page in option B hears which picture window the page before had open, once', () => {
-    const { host, contents, popout } = setup()
+  test('the next page hears which picture window the page before had open, once', () => {
+    const { host, contents, popout, log } = setup()
     popout.restore = 201
-    expect(host.declare(contents as never, true)).toEqual({ inDom: true, hidden: false, popout: 201 })
-    expect(host.declare(contents as never, true)).toEqual({ inDom: true, hidden: false })
-    // A native page is not told: the picture window service opens its own window then.
-    popout.restore = 202
-    expect(host.declare(contents as never, false)).toEqual({ inDom: false, hidden: false })
+    expect(host.declare(contents as never)).toEqual({ hidden: false, popout: 201 })
+    log.length = 0
+    // Declaring again (a new load of the page) ends the round before it starts the next one.
+    expect(host.declare(contents as never)).toEqual({ hidden: false })
+    expect(log).toEqual(['popout window released', 'overlay picture released', 'host none', 'release 7', 'host 7'])
   })
 
   test('the open handler lets through exactly the picture window the main process expects', () => {
@@ -93,7 +95,7 @@ describe('pictures in the page: the main process side (player-dom.ts)', () => {
     // Other requests (links) are not this handler's: app-window.ts goes on to open https links in the browser.
     expect(host.windowOpen({ url: 'https://example.com/', frameName: '' })).toBeUndefined()
     expect(host.windowOpen({ url: 'about:blank', frameName: POPOUT_WINDOW_NAME })).toEqual({ action: 'deny' })
-    host.declare(contents as never, true)
+    host.declare(contents as never)
     expect(host.windowOpen({ url: 'about:blank', frameName: POPOUT_WINDOW_NAME })).toEqual({ action: 'deny' })
     request()
     expect(host.windowOpen({ url: 'https://example.com/', frameName: POPOUT_WINDOW_NAME })).toEqual({ action: 'deny' })
@@ -107,7 +109,7 @@ describe('pictures in the page: the main process side (player-dom.ts)', () => {
     const ask = (url = 'about:blank') => host.windowOpen({ url, frameName: OVERLAY_PICTURE_WINDOW_NAME }) as { action: string; createWindow?: (options: unknown) => unknown }
     overlay.wants = true
     expect(ask()).toEqual({ action: 'deny' })
-    host.declare(contents as never, true)
+    host.declare(contents as never)
     overlay.wants = false
     expect(ask()).toEqual({ action: 'deny' })
     overlay.wants = true
@@ -121,7 +123,7 @@ describe('pictures in the page: the main process side (player-dom.ts)', () => {
 
   test('the window made for an allowed request is set up and handed to the picture window service; any other is closed', () => {
     const { host, contents, request, adopted } = setup()
-    host.declare(contents as never, true)
+    host.declare(contents as never)
     const stray = new Child()
     host.adopt(stray as never, { frameName: 'elsewhere' })
     expect(stray.destroyed).toBe(true)
@@ -141,7 +143,7 @@ describe('pictures in the page: the main process side (player-dom.ts)', () => {
     expect(reloadBlocked).toBe(true)
   })
 
-  // The overlay keeps the round's mode (messages only) until the next page declares one: no native picture meanwhile.
+  // The overlay keeps its messages only until the next page declares itself and gives it a picture again.
   test('a reload, a crash or the end of the page takes the round back; a same-document navigation does not', () => {
     for (const end of [
       (c: Contents) => c.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false }),
@@ -149,7 +151,7 @@ describe('pictures in the page: the main process side (player-dom.ts)', () => {
       (c: Contents) => c.emit('destroyed'),
     ]) {
       const { host, contents, log } = setup()
-      host.declare(contents as never, true)
+      host.declare(contents as never)
       contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true })
       contents.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false })
       expect(host.host as unknown).toBe(contents)
@@ -166,7 +168,7 @@ describe('pictures in the page: the main process side (player-dom.ts)', () => {
 
   test('the page hears when its window is minimized, hidden or back, after the window has changed', async () => {
     const { host, contents, win } = setup()
-    host.declare(contents as never, true)
+    host.declare(contents as never)
     win.minimized = true; win.visible = false
     win.emit('minimize')
     expect(contents.sent).toEqual([])
@@ -175,21 +177,20 @@ describe('pictures in the page: the main process side (player-dom.ts)', () => {
     win.emit('restore')
     await new Promise(resolve => setImmediate(resolve))
     expect(contents.sent).toEqual([[IPC.windowVisibility, true], [IPC.windowVisibility, false]])
-    // Declaring the native mode (a new load of the page) ends the round.
-    expect(host.declare(contents as never, false)).toEqual({ inDom: false, hidden: false })
-    expect(host.host).toBeUndefined()
+    // A hidden window is said at once to the next page that declares itself.
+    win.minimized = true; win.visible = false
+    expect(host.declare(contents as never)).toEqual({ hidden: true })
   })
 
-  test('after a crash the overlay keeps the round\'s mode until the next page declares one', () => {
+  test('after a crash nothing plays until the next page declares itself', () => {
     const { host, contents, log } = setup()
-    host.declare(contents as never, true)
+    host.declare(contents as never)
     log.length = 0
     contents.emit('render-process-gone', {}, { reason: 'crashed' })
-    expect(log).toContain('overlay picture released')
-    expect(log).not.toContain('overlay hosted false')
-    // The reloaded page chose the native mode: only now do the overlay and the picture window go native again.
+    expect(log).toEqual(['popout window released', 'overlay picture released', 'host none', 'release 7'])
+    expect(host.host).toBeUndefined()
     log.length = 0
-    host.declare(contents as never, false)
-    expect(log).toEqual(['overlay hosted false', 'popout hosted false'])
+    host.declare(contents as never)
+    expect(log).toEqual(['host 7'])
   })
 })

@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react'
-import { focusRoomComposer } from './composerFocus'
 
 /** Shown in Settings. Ctrl+R / Ctrl+Shift+R reload the window in the main process, which asks first when work would be lost. */
 export const SHORTCUTS: [keys: string, action: string][] = [
@@ -44,7 +43,7 @@ export function useShortcuts(actions: {
       if (event.defaultPrevented || event.isComposing) return
       // The dialog owns the keyboard. Reopening settings here would replace its unsaved draft.
       if (document.querySelector('dialog:modal')) return
-      // Shortcuts forwarded from the video view arrive here without passing the guide's own key handling.
+      // The guide owns the keyboard while it is shown.
       if (document.querySelector('.tour')) return
       // Native popovers handle Escape first; it must not also exit focus mode behind them. A wall tile's input card
       // and its emoticon panel are popovers only to escape the tile's clipping: they close through the dismiss stack.
@@ -119,14 +118,7 @@ export function useShortcuts(actions: {
       // Panels close themselves when focus is inside them; this covers Esc pressed elsewhere.
       if (event.key === 'Escape' && !event.ctrlKey && !event.altKey && latest.current.closeTop()) event.preventDefault()
     }
-    const offPlayer = window.api.player.onShortcut(key => {
-      if (document.querySelector('dialog:modal')) return
-      const slot = key.roomId ? document.querySelector<HTMLElement>(`.room-slot[data-room-id="${key.roomId}"]`) : null
-      // The wall and the dynamics drawer belong to the window, not to the room whose picture had the keyboard.
-      if (key.code !== 'KeyW' && key.code !== 'KeyD') focusRoomComposer(slot)
-      onKey(new KeyboardEvent('keydown', key))
-    })
     window.addEventListener('keydown', onKey)
-    return () => { offPlayer(); window.removeEventListener('keydown', onKey) }
+    return () => window.removeEventListener('keydown', onKey)
   }, [])
 }

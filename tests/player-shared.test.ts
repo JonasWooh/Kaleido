@@ -86,8 +86,6 @@ describe('player settings every picture shares (height, 延迟模式)', () => {
 test('pictures in the page: only a strong modal over a picture in this window stops 超分 and 补帧', () => {
   expect(embeddedEffect('focus', false, 'conceal')).toBe('conceal')
   expect(embeddedEffect('column', false, 'conceal')).toBe('conceal')
-  // The list drawer and the like leave the picture in view, and the page draws no blur of its own.
-  expect(embeddedEffect('focus', false, 'blur')).toBe('clear')
   expect(embeddedEffect('focus', false, 'clear')).toBe('clear')
   // Shown in a window of its own, or in fullscreen above the modal.
   expect(embeddedEffect('popout', false, 'conceal')).toBe('clear')

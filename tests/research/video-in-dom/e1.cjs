@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict')
 module.exports = async ({ harness, report, save, option }) => {
   const rounds = Number(option('rounds', 20)), withOverlay = option('overlay', 'on') !== 'off'
-  await harness({ inDom: true, fixture: { width: 1280, height: 720, bitrate: 2500000 }, research: async context => {
+  await harness({ fixture: { width: 1280, height: 720, bitrate: 2500000 }, research: async context => {
     const lib = require('./lib.cjs')(context), { ui, views, upstreamActive, popoutChild } = context
     report.viewTransitions = await lib.realTransitions()
     report.mode = { declared: 'b', hostIsMainPage: context.domHost.host === context.win.webContents }

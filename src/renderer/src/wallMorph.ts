@@ -1,4 +1,4 @@
-import { inDomPlayers, pageHidden } from './playerMode'
+import { pageHidden } from './playerMode'
 import { flushSync } from 'react-dom'
 import { place, requestStill, type Still } from './focusMorph'
 import { loadMonitorWall } from './wallLoader'
@@ -12,10 +12,9 @@ export type WallView = 'columns' | 'wall'
  * out of the way. See `html.wall-morphing` in styles/wall.css.
  *
  * Like focusMorph.ts, the parts are view-transition groups named for the length of one transition, so the browser
- * moves snapshots on the compositor. The native pictures cannot be part of a snapshot and are not moved frame by
- * frame either (several of them resizing every frame would stutter): they jump to their new places at once, hidden
- * while the transition runs, and the captured frames fade away over them when it ends. With pictures in the page
- * (option B) the frames are drawn from the rooms' own videos and the live pictures are covered instead of hidden.
+ * moves snapshots on the compositor. The live pictures are not moved frame by frame (several of them resizing every
+ * frame would stutter): they jump to their new places at once, covered while the transition runs, and frames drawn
+ * from the rooms' own videos travel instead and fade away over them when it ends.
  *
  * Asking for the other view while it runs turns it around from wherever it is: the animations run back, and the page
  * returns to where it started just before they reach their beginning.
@@ -83,12 +82,12 @@ const domView = (): WallView => document.querySelector('.app.is-wall') ? 'wall' 
 /** Where the window is heading while a switch runs; nothing when none does. */
 export function wallHeading(): WallView | undefined { return heading }
 
-/** Call when a press on the 监控室 button or the wall's 退出 begins: the code and the frames are then usually ready for the click. */
+/**
+ * Call when a press on the 监控室 button or the wall's 退出 begins: the code is then usually ready for the click. The
+ * frames are drawn when the switch begins; there is nothing to fetch ahead.
+ */
 export function warmWallMorph(): void {
   void loadMonitorWall().catch(() => {})
-  // Option B draws its frames when the switch begins; there is nothing to fetch ahead.
-  if (!canMorph() || reducedMotion() || current || inDomPlayers()) return
-  for (const roomId of playingRooms(domView())) void requestStill(roomId)
 }
 
 /** Columns at least partly in view, in their order on screen. Columns scrolled away have no tile to fly to or from. */

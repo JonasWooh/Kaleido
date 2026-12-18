@@ -140,8 +140,9 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'history:sessions': roomId => data.historySessions?.(roomId) ?? [],
     'player:attach': () => [], 'player:detach': () => {}, 'player:view-state': () => undefined,
     'player:ui-state': () => undefined, 'popout:state': () => ({ open: false }),
-    // These suites stub the players; the page runs the native mode they were written for (player-dom.ts is not here).
-    'player:host': () => ({ inDom: false, hidden: false }),
+    // These suites stub the players (nothing is ever attached, so nothing plays); the page declares itself the pictures'
+    // host as the app's does. player-dom.ts is not here: the picture windows it would allow are refused below.
+    'player:host': () => ({ hidden: false }),
     'player:playback-state': () => data.playback ?? ({ mode: 'multi-single', limit: 3, rooms: [], revision: 0 }),
     'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
     'display:update': value => overlay.setDisplay(value),
@@ -217,6 +218,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     win = load('layered-window').createLayeredWindow({ show: false, width: 1050, height: 820,
       webPreferences: { preload: join(built, 'preload/index.js'), additionalArguments: ['--kaleido-main-ui'], contextIsolation: true, sandbox: true, offscreen: true, backgroundThrottling: false } })
     const ui = page(win.webContents)
+    // As app-window.ts refuses every window but the pictures' own, which nothing here plays.
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     checks.push(trapErrors(win.webContents, message => {
       if (expectedEntryFailures && message.includes('[startup] 界面加载失败') && message.includes('Failed to fetch dynamically imported module')) { expectedEntryFailures--; return true }
       return false

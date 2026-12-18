@@ -1,43 +1,6 @@
 import { createLayeredWindow, type UiWindow } from './layered-window'
 import type { Rectangle } from 'electron'
 import { OVERLAY_MIN_SIZE } from '../shared/overlay'
-import { POPOUT_MIN_SIZE } from '../shared/player'
-
-/** The picture window: frameless, always on top, 16:9, out of the taskbar, shown without taking focus. */
-export function createPopoutWindow(bounds: Rectangle, options: { preload: string; load: (win: UiWindow) => void; offscreen?: boolean }): UiWindow {
-  const win = createLayeredWindow({
-    ...bounds,
-    minWidth: POPOUT_MIN_SIZE.width,
-    minHeight: POPOUT_MIN_SIZE.height,
-    show: false,
-    frame: false,
-    // Opaque, so the system frame resizes it reliably (unlike the transparent overlay).
-    backgroundColor: '#000000',
-    resizable: true,
-    maximizable: false,
-    minimizable: false,
-    fullscreenable: true,
-    skipTaskbar: true,
-    alwaysOnTop: true,
-    title: '小窗播放',
-    webPreferences: {
-      preload: options.preload,
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      backgroundThrottling: false,
-      ...(options.offscreen ? { offscreen: true } : {}),
-    },
-  })
-  win.setBounds(bounds)
-  win.setAspectRatio(16 / 9)
-  win.setAlwaysOnTop(true, 'screen-saver')
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  win.webContents.on('will-navigate', (event) => event.preventDefault())
-  if (!options.offscreen) win.webContents.once('did-finish-load', () => win.showInactive())
-  options.load(win)
-  return win
-}
 
 /**
  * Transparent, frameless, always on top and kept out of the taskbar; it never steals focus when it appears.
