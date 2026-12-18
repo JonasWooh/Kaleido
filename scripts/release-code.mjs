@@ -15,12 +15,12 @@
 //
 // The bundle is taken from dist/win-unpacked, so it is byte for byte the code of the whole package of this version.
 import { spawnSync } from 'node:child_process'
-import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto'
+import { createHash, sign } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { runtimeId } from './runtime-id.mts'
-import { privateKeyPath } from './update-key.mjs'
+import { signingKey, trustedPublicKey } from './signing-key.mts'
 
 const root = resolve(import.meta.dirname, '..')
 const fail = message => { console.error(`release-code: ${message}`); process.exit(1) }
@@ -45,12 +45,10 @@ const mapsIn = (files, path) => Object.entries(files).flatMap(([name, entry]) =>
 const mapped = mapsIn(header.files.out.files, 'out')
 if (mapped.length) fail(`the archive contains source maps: ${mapped.join(', ')}`)
 
-const keyFile = privateKeyPath()
-if (!existsSync(keyFile)) fail(`no signing key at ${keyFile}. It is made once with \`bun run update:key\`; set KALEIDO_UPDATE_KEY if it lives elsewhere.`)
-const privateKey = createPrivateKey(readFileSync(keyFile))
-// The key on this machine must be the one the app trusts, or every copy would refuse the bundle.
-const trusted = readFileSync(join(root, 'src/main/update-key.ts'), 'utf8').match(/UPDATE_PUBLIC_KEY = '([^']+)'/)?.[1]
-if (createPublicKey(privateKey).export({ type: 'spki', format: 'der' }).toString('base64') !== trusted) fail(`the key at ${keyFile} is not the one in src/main/update-key.ts`)
+// The protected key (DPAPI) if there is one, else the plain PEM; it must be the one the app trusts, or every copy would
+// refuse the bundle (scripts/signing-key.mts).
+let privateKey
+try { ({ privateKey } = signingKey(trustedPublicKey(root))) } catch (error) { fail(error.message) }
 
 // Level 9 and no timestamp in the header: the same code gives the same file.
 const packed = gzipSync(asar, { level: 9 })

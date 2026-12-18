@@ -46,7 +46,7 @@ test('the start-up entry is what the package starts, and the release script sign
   const key = readFileSync(join(root, 'src/main/update-key.ts'), 'utf8').match(/UPDATE_PUBLIC_KEY = '([^']+)'/)?.[1]
   // An Ed25519 public key in SPKI DER is 44 bytes; nothing private is in the repository.
   expect(Buffer.from(key ?? '', 'base64')).toHaveLength(44)
-  for (const file of ['src/main/update-key.ts', 'scripts/update-key.mjs', 'scripts/release-code.mjs']) expect(readFileSync(join(root, file), 'utf8')).not.toContain('PRIVATE KEY-----')
+  for (const file of ['src/main/update-key.ts', 'scripts/update-key.mjs', 'scripts/release-code.mjs', 'scripts/signing-key.mts']) expect(readFileSync(join(root, file), 'utf8')).not.toContain('PRIVATE KEY-----')
 })
 
 test('the id names the Electron binary that gets packaged, not only the version the package manager installed', () => {

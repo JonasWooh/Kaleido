@@ -43,6 +43,22 @@ React 界面通过 `src/preload/` 暴露的 `window.api` 调用主进程。`src/
 
 用 `bun run release unreleased` 查看尚未发布的提交。发布前运行 `bun run release check` 核对底层指纹。指纹不变时已有用户可在应用内更新。指纹变化时所有用户都要重新安装，先说明影响并等用户同意。签名私钥保存在仓库外。步骤见[发布流程](../AGENTS.md#提交与发布)。
 
+### 签名私钥
+
+私钥默认在 `%USERPROFILE%\.kaleido\`，`KALEIDO_UPDATE_KEY` 可指向别处（指向 `.pem` 或 `.pem.dpapi` 都行，按文件内容判断格式）。Windows 上用 DPAPI 按当前 Windows 用户加密，存为 `update-signing-key.pem.dpapi`：这个用户运行的发布脚本照常签名，文件拷到别的电脑或别的账户上打不开。读写都经 `scripts/signing-key.mts`，私钥只在内存里，不打印、不写解密后的文件，也不出现在报错里；和 PowerShell 之间按原始字节走管道，这一侧的副本都是用完清零的 Buffer（Node 内部和 PowerShell 进程里的副本清不到，随进程结束回收）。
+
+| 命令 | 作用 |
+| --- | --- |
+| `bun run update:key` | 只在第一次：生成新的一对，Windows 上直接写加密文件并读回核对，公钥写进 `src/main/update-key.ts`（会改变底层指纹）。已有私钥（任一格式）时拒绝 |
+| `bun run update:key protect` | 把明文 `update-signing-key.pem` 转成加密文件：核对明文与 `update-key.ts` 的公钥是一对，写入，用同一入口读回、核对、试签一次。任一步失败都删掉新文件。明文保留 |
+| `bun run update:key protect --remove-plain` | 同上，全部通过后删除明文。加密文件已经在时，按同样方式核对它（不改它），再删明文 |
+
+默认保留明文，是因为 Mac 发布线（`macos-port`）也在这台电脑上签名，它那份旧版 `release-code.mjs` 只读明文；它那份旧版 `update-key.mjs` 找不到明文时会生成一对新密钥，改写 Mac 线的 `update-key.ts`（Mac 的底层指纹随之改变）。所以加 `--remove-plain` 之前，先把 `scripts/signing-key.mts` 和新版 `release-code.mjs`、`update-key.mjs` 带到 `macos-port`，或者确定以后不在本机签 Mac 版。两种结果命令都会提示一行。
+
+`bun run package` / `package:code` 先读加密文件，没有再读明文（读明文时提示一行，建议执行 protect；加密文件旁边还有明文时也提示一行）。加密文件已存在但打不开时直接报错，不退回明文。配对核对不变：不是 `update-key.ts` 里那一对就停下。非 Windows 没有 DPAPI：明文照旧可用，protect 和读加密文件会报错说明。
+
+离线备份：加密文件绑定本机的这个 Windows 用户，重装系统、换电脑、管理员重置密码后都打不开，所以它不能当备份。建议另存一份离线备份（例如加密的 U 盘或口令保护的压缩包），平时不接在电脑上，也不放在同步盘、网盘或会被自动备份的目录。执行 `--remove-plain` 前确认这份备份还在。备份用明文还是另行加密，由发布者自己决定。删除明文只是普通删除（不进回收站，也不覆写）：之前被同步盘或备份工具拷走的副本、磁盘上的残留不会因此消失，需要时自行处理。
+
 版本提交更新 `package.json`，新增 `docs/release-<版本>.md`，同步 README 的版本徽章、当前版本、发布页和两处下载源的安装版与免安装版直链。用 `bun run release version` 检查。
 
 **每个正式版都运行 `bun run package`**，同时生成当前版本的 Windows x64 安装版、免安装 ZIP、应用内更新包和签名清单。四个文件齐全后，`bun run release sums <版本>` 才生成校验文件和发布命令。`bun run package` 同时写下 `dist/Kaleido-<版本>-build.json`（打包时的提交、工作区是否干净、四个文件的 SHA-256）；sums 核对四个文件来自同一次打包、打包时工作区干净且就是当前 HEAD，并从 ZIP 里取出 `resources/app.asar` 和清单比对。之后运行 `bun run release smoke`：用同版本的 Electron 启动 `dist/win-unpacked` 里的 `app.asar`，临时数据目录，不显示窗口，拦下主进程的 `fetch` 和页面的网络请求，核对页面从 `file://` 加载、没有 CSP 报错、两个 Worker 可用、退出时保存设置。同步镜像后更新 CNB 仓库首页的下载链接，让首次使用者能直接下载最新版。

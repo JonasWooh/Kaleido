@@ -1677,7 +1677,7 @@
   - **下载**（`main/update-install.ts`）：只在用户点「下载并更新」时开始，有进度和「取消下载」。先重新读清单验签，再下载，核对压缩包和解开后的档案，全部吻合才写进数据目录并记为「下次启动生效」。关于页随后显示「已下载，重启后生效」和「立即重启」（复用原有的重启，有预约、付款或录像在进行时照旧先问）。2026-12-17 起离开关于页或关掉设置不影响下载：回来时进度还在；关于页不在时下完弹一条提示（带「立即重启」），失败也弹提示，原因留在关于页到下一次尝试。
   - **回退**：新代码包第一次启动时记为「试用」，主界面就绪（页面报告 `ready`）后才转正。没转正就结束的，下次启动自动回到上一个代码包或安装包自带的代码，关于页写明「X 没能启动，已自动回到 Y」，可以重新下载再试。连加载都失败的，当场用安装包自带的代码重启一次。
   - **底层指纹**（`scripts/runtime-id.mts`）：由 Electron 版本、启动入口的四个源文件、`package.json` 里的打包设置、exe 图标算出，构建时写进启动入口。不靠人维护：这些东西一变，指纹就变，那次发布自动成为「需要重新下载安装」。
-  - **签名**：Ed25519。公钥在 `main/update-key.ts`，私钥由 `bun run update:key` 生成在仓库之外（默认 `%USERPROFILE%\.kaleido\update-signing-key.pem`），发布脚本用它签清单，并先核对它和代码里的公钥是一对。
+  - **签名**：Ed25519。公钥在 `main/update-key.ts`，私钥由 `bun run update:key` 生成在仓库之外（默认 `%USERPROFILE%\.kaleido\update-signing-key.pem`；2026-12-18 起 Windows 上用 DPAPI 加密存为 `.pem.dpapi`，见文末「签名私钥用 DPAPI 加密保存」），发布脚本用它签清单，并先核对它和代码里的公钥是一对。
   - **发布流程**：`bun run package` 照旧生成 ZIP 和 Setup，并从同一次构建生成代码包和清单；只改了应用代码的版本可以只跑 `bun run package:code`（2026-12-17 起不再这样：每个版本都跑 `bun run package`，`package:code` 只写到 `dist/local-test/` 供本地测试，见文末「工具链」）。把这两个文件和（如果有）完整包一起传到 GitHub 的 `v<版本>` 发布里。完整步骤写在 `AGENTS.md` 的「发布」里。
   - **发布时机（2026-12-09 使用者决定）**：推送到 `main` 不等于发布。推送一个完成的功能之后，要写明「已推送，尚未发布」并问使用者要不要发版，同意后才发布。起因：`4825f1a`（开播前开始的录像等待开播）推送后没有发布也没人问，使用者以为已经更新出去了。没有选「推送后自动发布」，公开发布由使用者把关。
 - **取舍**：
@@ -2644,3 +2644,24 @@
 - **验证**：`bun run test:all` 通过（类型检查、1153 项逻辑测试、26 组后台场景，共 496 秒；`player` 67.7 秒，含旧版开关升级检查；`startup` 走真实入口和 preload）；`--suite=tour` 通过；`bun test tests/runtime-id.test.ts` 通过，指纹仍是 `1fbf3672e33a8194`；`bun scripts/ui-text-sheet.mjs --notes` 没有过期注释。残留检查：`inDom`、`IN_DOM_KEY`、`PlayerHostApp`、`#player`、`playerHoles`、`PLAYER_SHORTCUT`、`forwardKey`、`player:still`、`contentsFor`、`createPopoutWindow`、`setHosted`、`pagePicture`、`player-cutout`、`player-page`、`使用旧版画面`、`shiftnative` 在 `src` 里只剩启动时清理用的键名；`tests/research` 里只剩标为不能再跑的脚本和报错文字。
 - **未验证**：`bun run test:desktop`（desktop 场景加 E6，会显示窗口、最小化和全屏）没有跑，E6 删掉「切回旧版」后没有运行过；真实直播下的小窗和置顶窗人工检查；多显示器和缩放；打包后从 `file://` 加载的样子（底色选择器的特异性变化只在后台场景的开发加载里核对过）；一台真的存着旧版开关的安装升级后的样子（场景里模拟过）。
 - **主要代码**：`src/main/player-view.ts`、`player-runtime.ts`、`player-dom.ts`、`popout.ts`、`overlay.ts`、`overlay-window.ts`、`index.ts`；`src/preload/index.ts`；`src/shared/ipc.ts`、`ipcAccess.ts`、`player.ts`、`types.ts`、`overlay.ts`；`src/renderer/src/playerMode.ts`、`mount.tsx`、`main.tsx`、`PlayerSurface.tsx`、`playerLayout.ts`、`playerPresentation.ts`、`focusMorph.ts`、`wallMorph.ts`、`LivePlayer.tsx`、`OverlayApp.tsx`、`SettingsDialog.tsx`、`shortcuts.ts`、`RoomStrip.tsx`、`styles/integrations.css`、`player.css`、`wall.css`（删除 `PlayerHostApp.tsx`、`player-host.css`、`playerHoles.ts`）；`tests/player-integration.cjs`、`tests/integration.cjs`、`tests/support/suites.cjs`、`tests/player-view-commands.test.ts`、`player-dom.test.ts`、`overlay.test.ts`、`ipc-handler.test.ts`（删除 `player-geometry.test.ts`）；`tests/research/video-in-dom*`；`scripts/ui-text-notes.json`。
+
+## 签名私钥用 DPAPI 加密保存：新命令 `update:key protect`、发布脚本先读加密文件、明文默认保留 ✅（2026-12-18）
+
+- **目的**：审查 #121（[audit-2026-12-17-modules.md](audit-2026-12-17-modules.md)）。签名私钥是明文 PKCS#8 PEM（`%USERPROFILE%\.kaleido\update-signing-key.pem`），`mode: 0o600` 在 Windows 上不起作用。同一用户下的任何程序（同步、备份工具，被入侵的依赖，能读家目录的自动化）读到它就能签出所有同指纹安装都会运行的代码包；文件被拷走后在哪里都能用。
+- **做法**：
+  - 新增 `scripts/signing-key.mts`，私钥的读、写、配对核对都经它。Windows 上用 DPAPI（`CurrentUser` 范围，带固定的 entropy）加密，存为同目录的 `update-signing-key.pem.dpapi`：首行是固定的文本标记，其余是 DPAPI 输出的 base64。加密内容是 PKCS#8 DER。DPAPI 由 Windows PowerShell 5.1（`%SystemRoot%` 下的绝对路径，`-NoProfile -NonInteractive -EncodedCommand`，`windowsHide`）调用 `ProtectedData.Protect/Unprotect`：脚本是固定的，数据按原始字节走 stdin 和 stdout 管道，只读进内存，这一侧没有 base64 文本；DER、输入和输出的 Buffer 用完清零（超时或启动失败时也清 stdout）。Node 内部和 PowerShell 进程里的副本清不到，随进程结束回收。PowerShell 出错时只回传异常类型、HRESULT 和系统给的说明。
+  - 读取（`loadSigningKey`）：Windows 上先读 `.dpapi`，没有再读明文，读明文时打印一行提示（只含路径）建议 protect，读加密文件而旁边还有明文时也提示一行（只含路径）；加密文件存在但打不开时直接报错，不退回明文，免得掩盖损坏。`KALEIDO_UPDATE_KEY` 指向 `.pem` 或 `.pem.dpapi` 都行，格式按文件开头判断。报错只写路径和错误类别，不含文件内容。只接受 Ed25519。
+  - `release-code.mjs` 改用 `signingKey(trustedPublicKey(root))`：读取后和 `src/main/update-key.ts` 的公钥比对，不是一对就停下，和原来一样。
+  - `bun run update:key protect [--remove-plain]`：明文先核对是 `update-key.ts` 那一对，再写新文件（`wx`，已存在不覆盖，写一半失败删掉），用同一入口读回、比对公钥、试签并用公钥验一次。任何一步失败都删掉新文件、保留明文并说明。**明文默认保留**，加 `--remove-plain` 才在全部通过后删除；加密文件已经在时，`--remove-plain` 按同样方式核对它（不改它），通过才删明文，所以可以先转换、等 Mac 线处理好再删。两种结果都打印一行 Mac 发布线的提醒。
+  - `bun run update:key`（生成）在 Windows 上直接写加密文件并读回核对，通过后才改 `update-key.ts`；明文或加密文件任一已存在就拒绝，原有的「不覆盖已有私钥」保留。非 Windows 照旧写明文。
+  - `package.json` 没改：`bun run update:key protect` 由 Bun 把参数传给原有的 `update:key`。
+- **取舍**：
+  - **选 DPAPI，不选口令加密**：口令要每次发布输入或放进环境变量，环境变量对同一用户的程序同样可读；DPAPI 不用管理口令，自动化发布照常，文件单独拷走无用。它挡不住以本用户身份运行、主动调用 DPAPI 的程序（这种程序通常也能直接改已安装的应用），挡的是文件被拷走、被同步、被备份后在别处使用。
+  - **加密文件不能当备份**：重装系统、换电脑、管理员重置密码后都打不开。离线备份怎么存（明文还是另行加密）由发布者决定，文档只给建议，代码不替用户决定。
+  - **删除明文只是普通删除**：不覆写。SSD 上覆写不可靠；`KALEIDO_UPDATE_KEY` 指向链接时覆写会改到链接目标（可能正是备份）。
+  - **明文默认保留，不碰 Mac 发布线**：`macos-port` 也在本机签名，它的 `release-code.mjs` 只读明文；它的 `update-key.mjs` 只查明文路径，看不到 `.dpapi`，明文没了时照报错提示去跑 `bun run update:key` 会生成一对新密钥、改写 Mac 线的 `update-key.ts`（Mac 指纹改变，已装的 Mac 用户都要重装），「不覆盖已有私钥」在那条线上失效。复核时发现，因此删除改为显式开关：默认的 protect 只多一份加密文件、什么都不删，明文还在就和改动前一样暴露。删明文前要把 `signing-key.mts` 和新版两个脚本带到 `macos-port`，或确定不再在本机签 Mac 版；这个决定留给用户。
+  - **底层指纹不变**：没有改 `BOOT_SOURCES` 里的文件、`package.json` 的 `build` 段和公钥；`tests/runtime-id.test.ts` 仍是 `1fbf3672e33a8194`。现有私钥加密后公钥不变，不需要重装。
+- **性能**：应用运行时没有变化。打包时读加密私钥多一次 PowerShell 调用，约 0.25 秒；新测试里 Windows 上真调 DPAPI 的三项共 11 次调用，整个文件约 3 秒，其余各项用替身。
+- **验证**：`tests/signing-key.test.ts`（密钥都在测试里现场生成，放临时目录，测完删除；涉及密钥内容的断言只比较布尔值，失败时也不打印密钥）：Windows 上真实 DPAPI 往返一致（原始字节管道）、加密文件里没有私钥内容、加密文件优先于旁边的明文且提示明文还在、改掉加密文件一个字符后打不开且报错不含内容、别的数据加密出来的文件不会被当成私钥；protect 在配对失败、读回失败、读回成另一把私钥、加密文件已存在时都保留明文且不留新文件；默认两份都在、读加密文件并提示明文；再加 `--remove-plain` 时，已有加密文件打不开或打开是另一把都不删明文、不动加密文件，核对通过才删，之后再执行报没有明文；`update-key.mjs` 按 `--remove-plain` 传参、两种结果都提醒 Mac 线；明文仍可读并提示一行；`KALEIDO_UPDATE_KEY` 指向任意文件名时按内容判断；损坏、头部不对、PEM 被改、非 Ed25519、找不到时各自报错；非 Windows 上明文可用、加密文件和 protect 报错清楚、生成写明文；生成在已有任一格式时拒绝，读回失败时不留文件；`release-code.mjs` 和 `update-key.mjs` 只经新入口。`tests/runtime-id.test.ts` 把 `signing-key.mts` 加进「仓库里没有私钥」的检查。命令行用临时路径实测：参数透传、未知命令和选项（含已去掉的 `--keep-plain`）、没有私钥、私钥不是那一对、已有私钥时都按预期退出，`update-key.ts` 没被改；造一个最小 `app.asar` 让 `release-code.mjs` 分别读临时明文和临时加密私钥，都在配对核对处停下。`bun run typecheck` 通过。
+- **未验证**：没有转换真实私钥（要用户同意后单独执行 `bun run update:key protect`，删明文再加 `--remove-plain`，先决定 Mac 线怎么处理）；没有用加密私钥实际跑 `bun run package`；命令行成功转换的路径只在单元测试里走过（要真实私钥才能在命令行跑通）；PowerShell 超时时清零 stdout 的分支没有专门测试。
+- **主要代码**：`scripts/signing-key.mts`（新）、`scripts/update-key.mjs`、`scripts/release-code.mjs`、`tests/signing-key.test.ts`（新）、`tests/runtime-id.test.ts`、`docs/development.md`。
