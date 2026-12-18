@@ -58,4 +58,4 @@
 - 技术研究：[网页候选调研](live-web-candidates.md)、[线路优化分阶段方案](local-stream-optimization-plan.md)、[接入验证与取舍](local-adoption-validation.md)、[界面/SC 对照](ui-review-2026-11-05.md)、[增强/导航/轮播验证](video-enhancement-validation-2026-11-06.md)。
 - 昵称缺失仍是未确认调查：[样本与假设](nickname-anomaly.md)、[按需诊断开关](identity-diagnostics.md)。没有新的根因证据，不因其他修复将其标记为解决。
 
-macOS 的开发、测试构建、播放器实验及剩余实机检查见 [macOS 移植记录](dev-macos-port-2026-11-27.md)；合入 `main` 1.2.4 的范围和 Mac 上的不同做法（录像时保持唤醒、图标、菜单）见 [macOS 同步记录](dev-macos-sync-2026-12-12.md)。Mac 不并回 `main`，单独发布和更新：做法、合入 1.2.7 的情况和第一次发布的步骤见 [Mac 发布线](dev-macos-release-line-2026-12-13.md)，它取代了同步记录里关于更新清单和「并回 `main` 前在 Windows 复测」的部分。Mac 的安装和现状见 [README 的「Mac 版」](../README.md#mac-版)。
+macOS 的开发、测试构建、播放器实验及剩余实机检查见 [macOS 移植记录](dev-macos-port-2026-11-27.md)；合入 `main` 1.2.4 的范围和 Mac 上的不同做法（录像时保持唤醒、图标、菜单）见 [macOS 同步记录](dev-macos-sync-2026-12-12.md)。Mac 不并回 `main`，单独发布和更新：做法、合入 1.2.7 的情况和第一次发布的步骤见 [Mac 发布线](dev-macos-release-line-2026-12-13.md)，它取代了同步记录里关于更新清单和「并回 `main` 前在 Windows 复测」的部分。合入 1.3.3 时的处理、Mac 专项性能优化（视频走系统图层、主窗口被盖住时进入不可见状态）及其测量见 [Mac 专项性能优化](dev-macos-performance-2026-12-18.md)。Mac 的安装和现状见 [README 的「Mac 版」](../README.md#mac-版)。

@@ -1,0 +1,16 @@
+/* ============================================================
+   macOS (this branch builds the Mac app; see AGENTS.md)
+   ============================================================ */
+/* On a Mac Chromium hands each frame to CoreAnimation as layers, every picture a layer of its own that the system puts
+   on screen as it was decoded. One thing in the frame that cannot be a layer, and Chromium draws the whole window itself
+   instead, every picture's every frame over again. A backdrop filter is such a thing (ca_layer_overlay.cc,
+   kCALayerFailedRenderPassBackdropFilters). Measured on 2026-12-18 with four pictures in columns
+   (docs/dev-macos-performance-2026-12-18.md): with the top bar's filter one surface per frame and about 47 quads drawn
+   into it; without, 42 to 50 layers and nothing drawn.
+
+   The top bar lies over the page's own background and nothing else, so its filter blurred one flat colour: it looks
+   the same without. The entry hint is 94% opaque, and is up most of the time in a busy room.
+   The backdrops of dialogs, the community drawer and the image viewer keep theirs: they are up for a moment, and what
+   they blur is there to be seen. */
+.topbar { backdrop-filter: none; }
+.entry-hint { backdrop-filter: none; }

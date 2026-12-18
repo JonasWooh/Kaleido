@@ -13,7 +13,7 @@ const { generate, generateMp4, liveFlv, liveHls } = require('./flv-fixture.cjs')
 // `connectionClock`: each FLV connection numbers its tags from its own first picture, as Bilibili's do (see liveFlv).
 // `upstreamHook(req, response, roomId, answer)`: true takes the request; `answer()` serves it the usual way later (a
 // slow host), from the keyframe current at that moment.
-module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, away = false, round = false, roundFixture = false, hlsFixture = false, soundOnlyFlv, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook, connectionClock = false }) => {
+module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roomIds = [201, 202, 203, 204, 205, 206], showWindow = false, behind = false, away = false, unseen = false, round = false, roundFixture = false, hlsFixture = false, soundOnlyFlv, fixture = { width: 320, height: 180, bitrate: 400000 }, inDom = false, liveStatuses = {}, autoplay = true, upstreamHook, connectionClock = false }) => {
   const load = name => require(join(built, `main/${name}.js`))
   const { createLayeredWindow, uiWindow } = load('layered-window'), { PlayerViewService } = load('player-view')
   const { PlaybackCoordinator } = load('playback'), { StreamProxy, EmptyLiveStreamError, StreamUnplayableError } = load('stream-proxy')
@@ -264,7 +264,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       publish: state => { if (win && !win.isDestroyed()) win.webContents.send('overlay:changed', state) },
       // As index.ts: in option B the main page's page for the overlay's picture becomes a view under the messages.
       pictureView: contents => { watch(contents); return new WebContentsView({ webContents: contents }) } })
-    win = createLayeredWindow({ show: showWindow && !behind, width: 1100, height: 820, webPreferences: {
+    win = createLayeredWindow({ show: showWindow && !behind && !unseen, width: 1100, height: 820, ...(unseen ? { opacity: 0, focusable: false, hasShadow: false } : {}), webPreferences: {
       preload, additionalArguments: ['--kaleido-main-ui'], contextIsolation: true, sandbox: true, offscreen, backgroundThrottling: false,
       disableHtmlFullscreenWindowResize: !desktop,
     } })
@@ -278,7 +278,15 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     // Shown without activation a window still opens above the others, and E3's is nearly the size of the screen
     // (2026-12-01: it covered what the user was working in). `away` places it beyond the right edge of every display
     // before it is shown, and keeps it there when a scenario resizes or centres it: drawn, never seen.
-    if (showWindow && behind && !away) win.showInactive()
+    // `unseen` (macOS, where a window cannot be put off the desktop): on a display and drawn, with nothing of it to see
+    // or to click, and never given the focus.
+    if (showWindow && unseen) {
+      if (win.getOpacity() !== 0) throw new Error('The unseen window is not transparent; not shown')
+      win.setIgnoreMouseEvents(true)
+      win.setAlwaysOnTop(true, 'floating')
+      win.showInactive()
+    }
+    else if (showWindow && behind && !away) win.showInactive()
     else if (showWindow && behind) {
       const { screen } = require('electron')
       const beyond = () => { const edge = Math.max(...screen.getAllDisplays().map(display => display.bounds.x + display.bounds.width)); win.setPosition(edge + 200, 0) }
@@ -288,7 +296,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       beyond()
     }
     // On macOS, native-view tests focus the window after load instead; DOM tests keep it above ordinary windows.
-    else if (desktop && showWindow && (process.platform !== 'darwin' || inDom)) win.setAlwaysOnTop(true, 'floating')
+    else if (desktop && showWindow && !unseen && (process.platform !== 'darwin' || inDom)) win.setAlwaysOnTop(true, 'floating')
     const { createDomPlayerHost } = load('player-dom')
     domHost = createDomPlayerHost({ window: () => win, playerView: views, playback, popout, overlay })
     // As app-window.ts: the one window the page may open is its own picture window.
@@ -301,7 +309,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     // The suite owns its storage; use one renderer load instead of clearing and bootstrapping it twice.
     if (!url.startsWith('file:')) await win.webContents.session.clearStorageData({ origin: new URL(url).origin, storages: ['localstorage'] })
     await win.loadURL(url)
-    if (desktop && showWindow && !inDom && process.platform === 'darwin') {
+    if (desktop && showWindow && !unseen && !inDom && process.platform === 'darwin') {
       win.show()
       app.focus({ steal: true })
       win.focus()

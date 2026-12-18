@@ -81,8 +81,10 @@ Mac 版要和 Windows 一样在应用内更新，又不把 `macos-port` 并回 `
    - README「平台与发行状态」里写成 `` Mac 当前版本 `<版本>` ``。`release sums --mac` 按这几个字检查。
    - README「下载使用」加上 Mac 从哪个发布下载。
 4. 在 Mac 上拉到这个提交，再 `bun run package:mac`（文件名带版本号，所以要在版本提交之后打）。把 `Kaleido-<版本>-mac-arm64.dmg`、`.zip` 和 `-mac-x64` 的两个拷到发布用电脑的 `dist/mac/`。两台电脑算出的 Mac 指纹要相同，见上文「取舍」。
-5. 在发布用的电脑上 `bun run package:code:mac`，再 `bun run release sums <版本> --mac`。它会列出没放进 `dist/mac/` 的完整包；缺了不报错，要自己看四个文件都在。运行它给出的 `gh release create`，再 `bun run release verify <版本> --mac`。
+5. 在发布用的电脑上 `bun run package:code:mac`，然后 `bun run release smoke --mac`（按打包后的方式启动这份代码一次，不显示窗口；2026-12-18 起），再 `bun run release sums <版本> --mac`。它会列出没放进 `dist/mac/` 的完整包；缺了不报错，要自己看四个文件都在。运行它给出的 `gh release create`，再 `bun run release verify <版本> --mac`。
 6. 从 DMG 安装。之后发一个只改代码的版本，在这台 Mac 上「检查更新 → 下载并更新 → 重启」，确认切换和回退。
 7. 把 Mac 指纹钉进 `tests/runtime-id.test.ts`，放在 Windows 的 `RELEASED_RUNTIME` 旁边。现在只钉了 Windows 的：改到 Mac 指纹的提交要到 `release check --mac` 才会被发现。
+
+2026-12-18 合入 `main` 1.3.3 后，Mac 的发布命令在 `scripts/release-mac.mts`（`scripts/release.mts` 带 `--mac` 时转过去）；`main` 新增的 CNB 镜像只有 Windows 的发布，Mac 的检查和下载都只走 GitHub。见 [合入 1.3.3 与 Mac 专项性能优化](dev-macos-performance-2026-12-18.md)。
 
 以后只改代码的 Mac 版本没有 DMG：发行记录和 README 要写明新用户去哪个 `mac-v` 发布下载安装包，和 Windows 的做法一样。

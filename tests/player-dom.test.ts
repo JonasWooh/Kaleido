@@ -195,6 +195,33 @@ describe('pictures in the page: the main process side (player-dom.ts)', () => {
     expect(host.host).toBeUndefined()
   })
 
+  test('on a Mac a window with nothing of it on screen is out of sight, and the page hears both ways', async () => {
+    const { watchCover } = await import('../src/main/window-cover')
+    const tick = () => new Promise(resolve => setImmediate(resolve))
+    const mac = setup()
+    watchCover(mac.win as never, 'darwin')
+    mac.host.declare(mac.contents as never, true)
+    // Covered whole by another window, or on another Space: macOS says so, and the window is still open.
+    mac.win.emit('hide'); await tick()
+    expect(mac.contents.sent).toEqual([[IPC.windowVisibility, true]])
+    // A page loaded meanwhile starts out knowing.
+    expect(mac.host.declare(mac.contents as never, true)).toEqual({ inDom: true, hidden: true })
+    mac.win.emit('show'); await tick()
+    expect(mac.contents.sent).toEqual([[IPC.windowVisibility, true], [IPC.windowVisibility, false]])
+    // Minimized and restored: both reports arrive, and the state follows each.
+    mac.win.minimized = true; mac.win.emit('minimize'); mac.win.emit('hide'); await tick()
+    mac.win.minimized = false; mac.win.emit('restore'); mac.win.emit('show'); await tick()
+    expect(mac.contents.sent.slice(2).map(([, hidden]) => hidden)).toEqual([true, true, false, false])
+
+    // Elsewhere the same two events say only what `isVisible()` says.
+    const other = setup()
+    watchCover(other.win as never, 'win32')
+    other.host.declare(other.contents as never, true)
+    other.win.emit('hide'); await tick()
+    expect(other.contents.sent).toEqual([[IPC.windowVisibility, false]])
+    expect(other.host.declare(other.contents as never, true)).toEqual({ inDom: true, hidden: false })
+  })
+
   test('after a crash the overlay keeps the round\'s mode until the next page declares one', () => {
     const { host, contents, log } = setup()
     host.declare(contents as never, true)

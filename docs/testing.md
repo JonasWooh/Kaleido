@@ -117,6 +117,11 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
   - `--rate=` 和 `--burst=`：持续段和突发段每栏每秒的消息数（默认 80 和 500）。
   - `--throttle=N`：用 DevTools 的 CPU 降速把界面主线程放慢 N 倍，近似较慢的电脑。只降主线程，GPU、合成线程和主进程照常，所以只是近似。
   - `--variant=no-anim,no-cv`：用注入样式关掉入场动画，或让消息行不用 `content-visibility`。
+- macOS 上 E3 另有几个选项（2026-12-18，结果见 [Mac 专项性能优化](dev-macos-performance-2026-12-18.md)）：
+  - `--unseen`：测试窗口全透明、不接收鼠标和焦点、保持在其他窗口之上，屏幕上什么也看不到，可以在用户使用电脑时运行。macOS 会把窗口移回显示器范围内，所以没有 Windows 那样的「桌面之外」。页面处于未聚焦状态；系统把窗口合成到屏幕的开销测不到。
+  - `--layers=1`：采样结束后录 3 秒合成器跟踪，报告每帧交给 CoreAnimation 的图层数，以及 Chromium 自己画的图块数。每次采样另外记录应用各进程的显卡用时（`report.gpuWork`，读自显卡驱动，不需要管理员权限）。
+  - `--view=wall` 或 `--view=focus`：同样的流量下改测监控室或聚焦视图。`--covered=1`：把 macOS「窗口完全不在屏幕上」的通知发给主窗口，测页面进入不可见状态后的开销。`--ancestry=1`：列出最大的画面到根节点一路上影响合成的样式。
+  - `--variant=backdrop-blur`：加回 Mac 版去掉的两处背景模糊，作为对照。
   - `--trace=S`：在持续段和突发段各录 S 秒 Chromium trace，构建保留函数名，不再采样。用 `bun tests/research/video-in-dom/trace-summary.cjs test-results/video-in-dom/e3/<名字>.json` 汇总界面主线程的忙碌比例、按类别的自身耗时和最耗时的函数。
   - `--capture=1`：稳定后截一张测试窗口自己的页面（不截桌面），存为 `test-results/video-in-dom/e3/<名字>-capture.png`，用来看各栏的样子。
   - 每个采样另外记录每栏渲染的行数（`lists.rows`）、分成了几块（`lists.chunks`）、行是否按发出的顺序排列（`lists.ordered`）、最新一行落后最新发出消息的条数（`lists.behind`），以及距上次键鼠输入的秒数（`userIdle`）。

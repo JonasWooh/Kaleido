@@ -152,6 +152,31 @@ module.exports = async ({ harness, report, save, output, flag }) => {
     next = await lib.after(201, 'main window back', previous); lib.continuous(previous, next); previous = next
     pass('主窗口最小化 10 秒：置顶窗画面持续出帧', { frames: minimizedFrames, limitMs: report.thresholds.E4.maxNoNewFrameMs })
 
+    // macOS reports a window with nothing of it on screen (window-cover.ts): covered whole by another window, the page
+    // is told as when minimized, and told again once the cover is gone. Each change of what the page is told is counted
+    // from here on, for the check at the end of the run.
+    const outOfSight = 'document.documentElement.classList.contains("window-hidden")'
+    if (process.platform === 'darwin') {
+      await ui.wait(`!${outOfSight}`)
+      await ui.evaluate(`(()=>{const root=document.documentElement,seen=window.__outOfSight={changes:0,last:root.classList.contains('window-hidden')};new MutationObserver(()=>{const now=root.classList.contains('window-hidden');if(now!==seen.last){seen.last=now;seen.changes++}}).observe(root,{attributes:true,attributeFilter:['class']});void 0})()`)
+      const { BrowserWindow } = require('electron')
+      const area = win.getBounds()
+      const cover = new BrowserWindow({ x: area.x - 10, y: area.y - 10, width: area.width + 20, height: area.height + 20, show: false, frame: false, focusable: false, hasShadow: false, backgroundColor: '#202020' })
+      try {
+        // Above the main window, which this fixture keeps above ordinary windows.
+        cover.setAlwaysOnTop(true, 'screen-saver')
+        cover.showInactive()
+        const over = cover.getBounds()
+        assert.ok(over.x <= area.x && over.y <= area.y && over.x + over.width >= area.x + area.width && over.y + over.height >= area.y + area.height, `the cover lies over the whole main window: ${JSON.stringify({ over, area })}`)
+        await ui.wait(outOfSight)
+        assert.equal(win.isVisible(), true, 'the covered window is still open: only the report from macOS says it is out of sight')
+      } finally { cover.destroy() }
+      await ui.wait(`!${outOfSight}`)
+      assert.equal(await ui.evaluate('window.__outOfSight.changes'), 2)
+      next = await lib.after(201, 'main window uncovered', previous); lib.continuous(previous, next); previous = next
+      pass('macOS：主窗口被另一个窗口整个盖住时页面进入不可见状态，移开后恢复，播放不中断')
+    }
+
     // Off and on again, 收回到这里 in the column, and the picture window taking the picture: one player throughout.
     await overlayPage.click('.overlay-video-toggle')
     await lib.owner(201, 'column')
@@ -350,6 +375,22 @@ module.exports = async ({ harness, report, save, output, flag }) => {
     await ui.wait(`document.querySelector('${lib.slot(201)} .player-toggle') && window.__playerProbe`)
     if (!await ui.evaluate(`Boolean(document.querySelector('${lib.slot(201)} .player-surface'))`)) await ui.click(`${lib.slot(201)} .player-toggle`)
     await lib.playing(201); await lib.popout(201); child = popoutChild()
+    if (process.platform === 'darwin') {
+      // Entering and leaving full screen moves the window to a Space of its own and back. It is in sight throughout,
+      // and the page must not be told otherwise: that would stop 超分 and 补帧 at every change.
+      await ui.wait(`!${outOfSight}`)
+      await ui.evaluate(`(()=>{const root=document.documentElement,seen=window.__outOfSight={changes:0,last:root.classList.contains('window-hidden')};new MutationObserver(()=>{const now=root.classList.contains('window-hidden');if(now!==seen.last){seen.last=now;seen.changes++}}).observe(root,{attributes:true,attributeFilter:['class']});void 0})()`)
+      win.setAlwaysOnTop(false)
+      const enteredFull = once(win, 'enter-full-screen', { signal: AbortSignal.timeout(10000) })
+      win.setFullScreen(true); await enteredFull
+      await lib.delay(1000)
+      const leftFull = once(win, 'leave-full-screen', { signal: AbortSignal.timeout(10000) })
+      win.setFullScreen(false); await leftFull
+      await lib.delay(1000)
+      const told = await ui.evaluate('({changes:window.__outOfSight.changes,now:document.documentElement.classList.contains("window-hidden")})')
+      assert.deepEqual(told, { changes: 0, now: false }, 'full screen and back never reads as out of sight')
+      pass('macOS：主窗口进出全屏期间页面始终是可见状态')
+    }
     win.destroy()
     await lib.until(() => child.isDestroyed() && leases.length === 0 && domHost.host === undefined, 'closing the main window takes the picture window and leases with it', 5000)
     pass('主窗口关闭后子窗和 lease 清理')

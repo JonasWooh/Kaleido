@@ -25,6 +25,65 @@ const TRACE_CATEGORIES = ['toplevel', 'devtools.timeline', 'disabled-by-default-
 /** The main process's event-loop delay over a window's samples: the worst of their p99s and the longest single delay, ms. */
 const loopDelay = samples => { const seen = samples.map(sample => sample.mainLoop).filter(Boolean); return seen.length ? { p99: Math.max(...seen.map(item => item.p99)), max: Math.max(...seen.map(item => item.max)) } : null }
 
+/**
+ * macOS: how busy the graphics card is, for the whole machine (the app's share is not told apart), as the driver
+ * reports it without administrator rights.
+ */
+const gpuUse = () => new Promise(resolve => require('node:child_process').execFile('/usr/sbin/ioreg', ['-r', '-d', '1', '-w', '0', '-c', 'IOAccelerator'], { timeout: 1500 }, (error, text) => {
+  const read = name => { const found = new RegExp(`"${name}"=(\\d+)`).exec(text ?? ''); return found ? Number(found[1]) : null }
+  resolve(error ? null : { device: read('Device Utilization %'), renderer: read('Renderer Utilization %') })
+}))
+
+/**
+ * macOS: the time the graphics card has worked for each process since it started (ns), as the driver keeps it for every
+ * client and Activity Monitor shows it; read without administrator rights. `WindowServer` puts every app's windows on
+ * screen, so its share is the whole machine's.
+ */
+const gpuTimes = () => new Promise(resolve => require('node:child_process').execFile('/usr/sbin/ioreg', ['-r', '-w', '0', '-c', 'IOAccelerator', '-l'], { timeout: 5000, maxBuffer: 64 << 20 }, (error, text) => {
+  if (error) { resolve(null); return }
+  const byPid = {}
+  // One block of properties per client; a client's creator and its usage are lines of the same block.
+  for (const block of text.split(/\n(?=[ |]*\+-o )/)) {
+    const creator = /"IOUserClientCreator" = "pid (\d+), ([^"]*)"/.exec(block)
+    if (!creator) continue
+    const ns = [...block.matchAll(/"accumulatedGPUTime"=(\d+)/g)].reduce((sum, found) => sum + Number(found[1]), 0)
+    const entry = byPid[creator[1]] ??= { name: creator[2], ns: 0 }
+    entry.ns += ns
+  }
+  resolve(byPid)
+}))
+/** The graphics card's work between two readings, in ms per second: the app's own processes, and WindowServer. */
+const gpuWork = (before, after, seconds, pids) => {
+  if (!before || !after) return null
+  const spent = test => Object.entries(after).filter(([pid, entry]) => test(pid, entry)).reduce((sum, [pid, entry]) => sum + entry.ns - (before[pid]?.ns ?? 0), 0) / 1e6 / seconds
+  return { appMsPerSecond: +spent(pid => pids.includes(Number(pid))).toFixed(2), windowServerMsPerSecond: +spent((_pid, entry) => entry.name === 'WindowServer').toFixed(2) }
+}
+
+/**
+ * `--layers`: what the display compositor did with each frame for three seconds. On macOS a frame is either handed to
+ * CoreAnimation as layers (many candidates, no render pass drawn by Chromium) or drawn whole by Chromium into one
+ * surface (one candidate, the root pass drawn with all its quads).
+ */
+async function layers(session, ab) {
+  if (!session.isAttached()) session.attach('1.3')
+  const events = []
+  const done = new Promise(resolve => {
+    const listen = (_event, method, params) => { if (method === 'Tracing.dataCollected') events.push(...params.value); else if (method === 'Tracing.tracingComplete') { session.off('message', listen); resolve() } }
+    session.on('message', listen)
+  })
+  await session.sendCommand('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['viz', 'benchmark'] } })
+  await ab.delay(3000)
+  await session.sendCommand('Tracing.end'); await done
+  const candidates = {}, drawn = {}
+  let frames = 0
+  for (const event of events) {
+    if (event.name === 'DirectRenderer::DrawFrame' && event.ph !== 'E') frames++
+    if (event.name === 'DirectRenderer::DrawFrame ProcessForOverlays' && event.args && 'num candidates' in event.args) candidates[event.args['num candidates']] = (candidates[event.args['num candidates']] ?? 0) + 1
+    if (event.name === 'DirectRenderer::DrawRenderPass' && event.args?.NumberOfQuads !== undefined) drawn[event.args.NumberOfQuads] = (drawn[event.args.NumberOfQuads] ?? 0) + 1
+  }
+  return { seconds: 3, frames, overlayCandidatesPerFrame: candidates, quadsPerDrawnRenderPass: drawn }
+}
+
 module.exports = async ({ harness, report, save, option, roomIds, real, realSource, output }) => {
   // Resolution 2 ms; the histogram reports the delay beyond it.
   const loop = require('node:perf_hooks').monitorEventLoopDelay({ resolution: 2 })
@@ -34,6 +93,9 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
   const VARIANT_CSS = { 'no-cv': '.event-list > [data-event-id],.event-chunk{content-visibility:visible!important}', 'no-anim': '.ev-new{animation:none!important}',
     // The copy and +1 buttons at the end of every row, as if they were not there (no style, no boxes).
     'no-actions': '.message-actions{display:none!important}',
+    // The two backdrop filters the Mac build leaves out (styles/mac.css): with either on the page Chromium cannot hand
+    // the pictures to CoreAnimation as layers of their own. The comparison of 2026-12-18 is this variant against none.
+    'backdrop-blur': '.topbar{backdrop-filter:blur(16px) saturate(140%)!important}.entry-hint{backdrop-filter:blur(8px)!important}',
     // The gift hints above the chat without their floating and sliding.
     'no-float': '.gift-ticker,.gift-ticker-line,.gift-ticker-count{animation:none!important;transition:none!important}' }
   // Variants that take style rules away instead of adding some: every rule whose selector matches is deleted from the
@@ -59,7 +121,7 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
     for (const roomId of ids) await ab.join(roomId)
     // Every column in view, each with its picture above its chat. The same rule in both modes.
     await ui.evaluate(`(()=>{const rooms=document.querySelector('.rooms'),s=getComputedStyle(rooms),inner=rooms.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight),gap=parseFloat(s.columnGap)||0
-      const width=Math.floor((inner-gap*(${streams}-1))/${streams})-2,style=document.createElement('style')
+      const width=Math.floor((inner-gap*(${streams}-1))/${streams})-2,style=document.createElement('style');style.id='e3-columns'
       style.textContent='.rooms{overflow:hidden!important}.room-slot{flex:0 0 '+width+'px!important;width:'+width+'px!important;min-width:0!important}.room-slot .room-column{width:100%!important;min-width:0!important}.room-slot .col-resizer{display:none!important}';document.head.append(style)})()`)
     if (variants.length) {
       await ui.evaluate(`(()=>{const style=document.createElement('style');style.textContent=${JSON.stringify(variants.map(name => VARIANT_CSS[name] ?? '').join('\n'))};document.head.append(style)})()`)
@@ -114,6 +176,16 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
       if (batches.length) broadcast('room:events', batches)
     }, 100)
     try {
+      // `--view=wall` or `--view=focus`: the same traffic with the pictures in 监控室, or with the first room in focus.
+      const view = option('view')
+      if (view === 'wall') { await ui.click('.wall-trigger'); await ui.wait('document.querySelector(".app.is-wall")') }
+      // The focused room takes the page: the columns' fixed widths above would keep its picture from being laid out.
+      else if (view === 'focus') { await ui.evaluate('document.getElementById("e3-columns")?.remove();void 0'); await ui.click(`.room-slot[data-room-id="${ids[0]}"] .focus-toggle`); await ui.wait('document.querySelector(".app.is-focus")') }
+      else if (view) throw new Error(`Unknown --view ${view}; known: wall, focus`)
+      if (view) report.setup.view = view
+      // `--covered=1` (macOS): the window as the page knows it once macOS reports nothing of it on screen (covered whole,
+      // on another Space; window-cover.ts). The report is given here as Electron gives it; the window itself stays as it is.
+      if (option('covered')) { win.emit('hide'); await ui.wait('document.documentElement.classList.contains("window-hidden")'); report.setup.covered = true }
       console.log(`E3 ${mode.toUpperCase()} ${streams} streams: settling ${settleSeconds} s`)
       await ab.delay(settleSeconds * 1000)
       // `--capture`: a picture of the page itself (not the screen) once settled, to look at the columns.
@@ -160,9 +232,20 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
         report.messagesSent = sent
         return
       }
+      // `--ancestry=1`: for the largest picture, every element from it up to the root with what makes the compositor
+      // treat it apart (its own surface, a clip, a stacking context), and whatever lies over the picture.
+      if (option('ancestry')) report.ancestry = await ui.evaluate(`(()=>{const plain=new Set(['none','normal','auto','visible','1','0px','static','flat','0s','all'])
+        const told=el=>{const s=getComputedStyle(el),o={};for(const k of ['opacity','filter','backdropFilter','maskImage','clipPath','mixBlendMode','isolation','borderRadius','overflow','transform','willChange','contain','position','zIndex','viewTransitionName','perspective','transformStyle','contentVisibility','visibility','animationName']){const v=s[k];if(v&&!plain.has(v))o[k]=v}
+          const r=el.getBoundingClientRect();return [el.tagName.toLowerCase()+(typeof el.className==='string'&&el.className.trim()?'.'+el.className.trim().split(/\\s+/).join('.'):''),Math.round(r.width)+'x'+Math.round(r.height),o]}
+        const video=[...document.querySelectorAll('video')].sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0],up=[]
+        for(let el=video;el;el=el.parentElement)up.push(told(el))
+        const r=video.getBoundingClientRect(),over=document.elementsFromPoint(r.x+r.width/2,r.y+r.height/2).map(told)
+        const stage=video.parentElement,inside=[...stage.querySelectorAll('*')].concat([...(stage.parentElement?.querySelectorAll('*')??[])]).filter((el,i,all)=>all.indexOf(el)===i).map(told).filter(item=>Object.keys(item[2]).some(k=>['opacity','filter','maskImage','clipPath','mixBlendMode','backdropFilter','willChange','transform','animationName'].includes(k)))
+        return {up,over,inside}})()`)
       for (const roomId of ids) await ab.countWaiting(roomId)
       report.samples = []
       loop.enable(); loop.reset()
+      const gpuBefore = process.platform === 'darwin' ? await gpuTimes() : null
       const started = performance.now(), burstFrom = (sampleSeconds - 2 * burstSeconds) * 1000, burstTo = (sampleSeconds - burstSeconds) * 1000
       console.log(`E3 ${mode.toUpperCase()} ${streams} streams: sampling ${sampleSeconds} s`)
       while (performance.now() - started < sampleSeconds * 1000) {
@@ -183,12 +266,14 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
         // How late the main process's event loop ran since the last sample (it batches the chat and carries the streams).
         const mainLoop = { p50: +(loop.percentile(50) / 1e6).toFixed(1), p99: +(loop.percentile(99) / 1e6).toFixed(1), max: +(loop.max / 1e6).toFixed(1) }
         loop.reset()
-        report.samples.push({ t: Math.round(t), window, sent, rooms, ui: uiSample, lists, userIdle, mainLoop, totals: ab.totals(processes) })
+        report.samples.push({ t: Math.round(t), window, sent, rooms, ui: uiSample, lists, userIdle, mainLoop, totals: ab.totals(processes), ...(process.platform === 'darwin' ? { gpu: await gpuUse() } : {}) })
         // Kept as it goes: an overloaded page (a throttled CPU, say) can stall a sample for minutes, and `--timeout` then
         // ends the run without the summary below.
         save()
         await ab.delay(Math.max(0, 2000 - (performance.now() - at)))
       }
+      if (gpuBefore) report.gpuWork = gpuWork(gpuBefore, await gpuTimes(), (performance.now() - started) / 1000, ab.processes().map(item => item.pid))
+      if (option('layers')) { report.layers = await layers(win.webContents.debugger, ab); save() }
     } finally { clearInterval(pump) }
     report.messagesSent = sent
 
@@ -212,6 +297,7 @@ module.exports = async ({ harness, report, save, option, roomIds, real, realSour
         mainLoop: loopDelay(samples),
         ui: { frameP95Median: ab.percentile(p95s, 0.5), frameP95Worst: Math.max(...p95s), frameMax: Math.max(...samples.map(sample => sample.ui.frameMax ?? 0)), longTaskMax: Math.max(...samples.map(sample => sample.ui.longTaskMax)),
           answerMsMedian: ab.percentile(samples.map(sample => sample.ui.answerMs), 0.5), answerMsMax: Math.max(...samples.map(sample => sample.ui.answerMs)) },
+        ...(samples.some(sample => sample.gpu) ? { gpuDeviceMean: +ab.mean(samples.map(sample => sample.gpu?.device ?? 0)).toFixed(1), gpuRendererMean: +ab.mean(samples.map(sample => sample.gpu?.renderer ?? 0)).toFixed(1) } : {}),
         cpuMean: +ab.mean(samples.map(sample => sample.totals.cpu)).toFixed(2), workingSetMeanMB: Math.round(ab.mean(samples.map(sample => sample.totals.workingSetKB)) / 1024), workingSetMaxMB: Math.round(Math.max(...samples.map(sample => sample.totals.workingSetKB)) / 1024),
         byType: Object.fromEntries(types.map(type => [type, { cpuMean: +ab.mean(samples.map(sample => sample.totals.byType[type]?.cpu ?? 0)).toFixed(2), workingSetMeanMB: Math.round(ab.mean(samples.map(sample => sample.totals.byType[type]?.workingSetKB ?? 0)) / 1024), processes: first.totals.byType[type].count }])),
       }

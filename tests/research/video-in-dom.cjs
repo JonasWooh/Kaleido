@@ -2,6 +2,7 @@
 //
 //   bun tests/research/video-in-dom.cjs <experiment> [--file] [--mode=a|b] [--rounds=N] [--seconds=N] [--streams=N]
 //
+// macOS: `--unseen` (e3) runs in a window nobody can see or touch, for runs while the machine is in use.
 // Experiments: e1 e2 e5 (local stream, automatic) · e3 e4 (real streams, need KALEIDO_PROBE_ROOMS; `--local` runs the
 // same procedure on the local stream as a rehearsal, which does not count) · e6 e7 e8 e9 (the automatic part of each).
 // A visible, GPU-enabled window in an isolated profile. Real rooms are only ever read (GET); nothing is sent.
@@ -71,6 +72,10 @@ if (!process.versions.electron) {
   // E3's window is nearly the size of the screen and needs nobody to look at it: it is kept off the desktop, where it
   // covers nothing (`--on-desktop` shows it behind the other windows instead, as before 2026-12-01).
   const away = behind && experiment === 'e3' && !flag('on-desktop')
+  // macOS moves a window back onto a display, so there is no place off the desktop there. `--unseen` draws the window
+  // on the desktop where nobody can see or touch it: fully transparent, taking no click and no focus, above the other
+  // windows so that macOS never counts it as covered. Its page reads as unfocused (`document.hasFocus()` is false).
+  const unseen = process.platform === 'darwin' && flag('unseen')
   protocol.registerSchemesAsPrivileged([{ scheme: 'kaleido-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
   // The load comparisons (E3, E4) run the optimized build from file://, as the packaged app does; development React is
   // several times slower under chat traffic and would measure itself. `--dev` uses the dev server for them, `--file` the build for any experiment.
@@ -130,7 +135,7 @@ if (!process.versions.electron) {
     const { powerMonitor } = require('electron')
     const system = () => ({ at: new Date().toISOString(), idle: powerMonitor.getSystemIdleState(60), idleSeconds: powerMonitor.getSystemIdleTime() })
     const report = { experiment, comparisonId: process.env.KALEIDO_VID_COMPARISON, startedAt: new Date().toISOString(), args, electron: process.versions.electron, chrome: process.versions.chrome,
-      loading: production ? 'file:// production build' : 'dev-server', placement: behind ? `${away ? 'off the desktop' : 'behind, drawn when covered'}${qos ? `, full-speed QoS${qos.app ? ' (the app\'s own)' : ''}` : ''}` : process.platform === 'darwin' ? 'foreground or on top' : 'on top',
+      loading: production ? 'file:// production build' : 'dev-server', placement: behind ? `${away ? 'off the desktop' : 'behind, drawn when covered'}${qos ? `, full-speed QoS${qos.app ? ' (the app\'s own)' : ''}` : ''}` : unseen ? 'on the desktop, transparent, no input or focus' : process.platform === 'darwin' ? 'foreground or on top' : 'on top',
       thresholds: require('./video-in-dom/thresholds.json'), system: { start: system() } }
     const save = () => writeFileSync(join(output, option('name', flag('file') ? 'result-file' : 'result') + '.json'), JSON.stringify(report, null, 2))
     try {
@@ -160,7 +165,7 @@ if (!process.versions.electron) {
         realSource = (roomId, qn) => stream.getPlayInfo(roomId, qn, request)
       }
       await scenario({ root, output, profile, url, report, save, flag, option, roomIds, real: REAL, realSource, built: join(root, 'test-results/integration'),
-        harness: options => require('../player-integration.cjs')({ built: join(root, 'test-results/integration'), dir: profile, url, desktop: true, showWindow: true, behind, away, ...options }) })
+        harness: options => require('../player-integration.cjs')({ built: join(root, 'test-results/integration'), dir: profile, url, desktop: true, showWindow: true, behind, away, unseen, ...options }) })
       report.completedAt = new Date().toISOString()
     } catch (error) {
       report.error = error.stack ?? String(error); code = 1

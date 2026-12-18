@@ -4,6 +4,7 @@ import { OVERLAY_PICTURE_WINDOW_NAME } from '../shared/overlay'
 import { POPOUT_MIN_SIZE, POPOUT_WINDOW_NAME, type PlayerHostState } from '../shared/player'
 import { isReloadInput, markAuxiliaryWindow, type UiWindow } from './layered-window'
 import { configureFloatingWindow, pictureWindowOptions } from './floating-window'
+import { isCovered } from './window-cover'
 import type { PlayerViewService } from './player-view'
 import type { PlaybackCoordinator } from './playback'
 import type { PopoutService } from './popout'
@@ -28,7 +29,8 @@ export function createDomPlayerHost(deps: Deps) {
   let host: WebContents | undefined
   const hidden = (): boolean => {
     const win = deps.window()
-    return !win || win.isDestroyed() || win.isMinimized() || !win.isVisible()
+    // On a Mac a window that is open with nothing of it on screen (covered whole, on another Space) is out of sight too.
+    return !win || win.isDestroyed() || win.isMinimized() || !win.isVisible() || isCovered(win)
   }
   /**
    * The page is gone (or starting over): its picture window, its sessions and its leases go with it. The overlay loses

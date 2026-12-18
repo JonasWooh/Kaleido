@@ -1,4 +1,5 @@
 import { app, BaseWindow, BrowserWindow, Menu, WebContentsView, type Input, type WebContents, type BaseWindowConstructorOptions, type WebPreferences } from 'electron'
+import { watchCover } from './window-cover'
 
 /** A native container with the video below a transparent, independently interactive UI. */
 export type UiWindow = BaseWindow & Pick<BrowserWindow, 'webContents' | 'loadURL' | 'loadFile'>
@@ -21,6 +22,7 @@ export async function reloadWindow(win: UiWindow, ignoreCache: boolean): Promise
 export function createLayeredWindow(options: BaseWindowConstructorOptions & { webPreferences: WebPreferences }, trace?: (stage: string) => void): UiWindow {
   const { webPreferences, ...native } = options
   const win = new BaseWindow(native) as UiWindow
+  watchCover(win)
   trace?.('窗口创建')
   const ui = new WebContentsView({ webPreferences })
   trace?.('界面视图创建')

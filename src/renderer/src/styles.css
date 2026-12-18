@@ -1,5 +1,5 @@
 /* Ordered style entry point. Keep this order: later files include intentional overrides.
- * Shared tokens live in styles/tokens.css; native video integration overrides stay last.
+ * Shared tokens live in styles/tokens.css; native video integration overrides stay last, before the Mac build's own.
  */
 @import './styles/tokens.css';
 @import './styles/base.css';
@@ -23,3 +23,5 @@
 @import './styles/onboarding.css';
 @import './styles/accessibility.css';
 @import './styles/integrations.css';
+/* The Mac build's own rules: after everything they change. */
+@import './styles/mac.css';
