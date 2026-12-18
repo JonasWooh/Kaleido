@@ -92,9 +92,12 @@ module.exports = async ({ win, ui, host, views, port, dir, built, shift }) => {
       const before = length()
       await press(await pointAt(9000))
       await until(() => shift.asked.length === askedBefore + 1 && looking(), 'what was saved plays from the place pressed', 12_000)
-      const asked = shift.asked[askedBefore]
+      const asked = shift.asked[askedBefore], after = length()
       assert.equal(asked.hls, true)
-      assert.ok(Math.abs(asked.at - (before - 9000)) < 1500, `asked for nine seconds before the end (${before}): ${JSON.stringify(asked)}`)
+      // The bar carries a growing recording's end on by the wall clock, up to 2.5 s past the last word of it
+      // (AHEAD_MS in shift-scale.ts), and the recording grows while the press travels: nine seconds back lies between
+      // the end as it was before the press and that end carried on from the newest word; 1.5 s either side for pixels.
+      assert.ok(asked.at > before - 9000 - 1500 && asked.at < after + 2500 - 9000 + 1500, `asked for nine seconds before the end (${before}–${after}): ${JSON.stringify(asked)}`)
       assert.ok(asked.startMs <= asked.at && asked.at - asked.startMs < 4000 && tape.parts.some(part => part.keyMs.some(ms => part.base + ms === asked.startMs)), `listed from the segment before it that starts on a keyframe: ${JSON.stringify(asked)}`)
       await moving('the picture moves')
       // It is at the place asked for, not at the keyframe the list began with, and not at the newest picture.
