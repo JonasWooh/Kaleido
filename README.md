@@ -149,16 +149,16 @@ Windows「已安装的应用」和 `Kaleido.exe` 的文件属性里显示的是�
 
 ## Mac 版
 
-Mac 版在这个分支单独开发和发布，不并回 `main`。Mac 当前版本 `1.3.4`，需 macOS 13 及以上。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/mac-v1.3.4)
+Mac 版在这个分支单独开发和发布，不并回 `main`。Mac 当前版本 `1.3.5`，需 macOS 13 及以上。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/mac-v1.3.5)
 
 | 芯片 | DMG | ZIP |
 | --- | --- | --- |
-| Apple 芯片 | [下载 DMG](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.4/Kaleido-1.3.4-mac-arm64.dmg) | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.4/Kaleido-1.3.4-mac-arm64.zip) |
-| Intel | [下载 DMG](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.4/Kaleido-1.3.4-mac-x64.dmg) | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.4/Kaleido-1.3.4-mac-x64.zip) |
+| Apple 芯片 | [下载 DMG](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.5/Kaleido-1.3.5-mac-arm64.dmg) | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.5/Kaleido-1.3.5-mac-arm64.zip) |
+| Intel | [下载 DMG](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.5/Kaleido-1.3.5-mac-x64.dmg) | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.5/Kaleido-1.3.5-mac-x64.zip) |
 
 安装包是 ad-hoc 签名、未公证，首次打开要到「系统设置 → 隐私与安全性」选「仍要打开」。也可以从源码运行（见下一节）。
 
-- **代码基于 `main` 的 `1.3.4`**。功能和 Windows 版相同，除了「不在前台时保持全速」（只针对 Windows 的电源节流）和国内镜像（镜像只存 Windows 的发布，Mac 只向 GitHub 检查更新）。
+- **代码基于 `main` 的 `1.3.5`**。功能和 Windows 版相同，除了「不在前台时保持全速」（只针对 Windows 的电源节流）和国内镜像（镜像只存 Windows 的发布，Mac 只向 GitHub 检查更新）。
 - **Mac 上的不同做法**：菜单栏和系统快捷键、录像时不让 Mac 睡眠、按 macOS 图标网格画的图标，以及针对 Apple 芯片和 macOS 做的性能调整，见 [Mac 性能记录](docs/dev-macos-performance-2026-12-18.md) 和 [macOS 同步记录](docs/dev-macos-sync-2026-12-12.md)。
 - **更新**：Mac 的发布用 `mac-v<版本>` 标签，不占 GitHub 的「最新发布」；装过一次 DMG 之后在「设置 → 关于」里更新。做法见 [Mac 发布线](docs/dev-macos-release-line-2026-12-13.md)。
 - **登录**：登录信息用当前用户的钥匙串加密。从更名前的版本（LapChat Nexus）升级后要重新扫码登录一次，其余数据会自动搬过来。
