@@ -4,9 +4,11 @@ const { until } = require('./support/ui.cjs')
 /**
  * Free monitor-wall layout, run inside the player scenario with rooms 201–203 playing, 204 offline, 205 round play and
  * 206 above the playback limit. Uses real pointer input so capture, click suppression and the shared layout frame are
- * exercised the way a user would.
+ * exercised the way a user would. The pictures are in the page (`picture`, tests/integration/player.cjs): after every
+ * change each room's player is in its own tile, the same element as before. Until 2026-12-18 this compared native views'
+ * bounds with the tiles and counted how often a window resize set them; neither exists without native views.
  */
-module.exports = async ({ win, views, ui }) => {
+module.exports = async ({ win, views, ui, picture }) => {
   const mouse = (type, point) => win.webContents.sendInputEvent({ type, ...point, ...(type === 'mouseMove' ? {} : { button: 'left', clickCount: 1 }) })
   const key = (keyCode, modifiers = []) => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode, modifiers }) }
   const frame = () => ui.evaluate('new Promise(resolve=>requestAnimationFrame(resolve))')
@@ -24,24 +26,13 @@ module.exports = async ({ win, views, ui }) => {
       await frame()
     }
   }
-  // The hidden test window lays its page out at the outer window size, so tiles touching the right or bottom edge run
-  // past the client area. The player service clamps native views to the client area; compare with the same clamp.
-  const clamp = rect => {
-    const [width, height] = win.getContentSize()
-    return { ...rect, width: Math.max(1, Math.min(width - rect.x, rect.width)), height: Math.max(1, Math.min(height - rect.y, rect.height)) }
-  }
-  const nativeMatches = async label => {
+  const inTiles = async label => {
     for (const roomId of [201, 202, 203]) {
-      let rect
-      try {
-        await until(async () => { rect = clamp(await tileRect(roomId)); return JSON.stringify(views.contentsView(roomId).getBounds()) === JSON.stringify(rect) }, 'native picture')
-      } catch {
-        throw new Error(`${label}: room ${roomId} native picture ${JSON.stringify(views.contentsView(roomId).getBounds())} does not match its tile ${JSON.stringify(rect)}`)
-      }
+      await picture.inPlace(roomId, `tile ${roomId}`, `${label}: room ${roomId} is shown by its tile`)
+      assert.equal(await picture.kept(roomId), true, `${label}: room ${roomId} keeps its player`)
     }
   }
-  const renderers = new Map([201, 202, 203].map(roomId => [roomId, views.contentsFor(roomId).id]))
-
+  for (const roomId of [201, 202, 203]) await picture.remember(roomId)
   await ui.evaluate(`window.wallTileSaves=0;window.wallSetItem=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key==='wall.tiles.v1')window.wallTileSaves++;return window.wallSetItem.call(this,key,value)};void 0`)
   try {
     await ui.fill('.wall-layout-choice select', 'free', 'HTMLSelectElement')
@@ -53,9 +44,9 @@ module.exports = async ({ win, views, ui }) => {
       const gaps=[...grid.querySelectorAll('.wall-gutter')].reduce((sum,el)=>sum+px(el.style.width)*px(el.style.height),0)
       return {covered:tiles+gaps,area:grid.clientWidth*grid.clientHeight}})()`)
     assert.equal(coverage.covered, coverage.area, 'free tiles and their gaps cover the whole wall')
-    await nativeMatches('free layout')
+    await inTiles('free layout')
 
-    // Gutter: tiles and native pictures follow the pointer, one save on release.
+    // Gutter: tiles and their pictures follow the pointer, one save on release.
     const gutter = await centre('.wall-gutter[data-axis="row"]')
     const widths = () => ui.evaluate('JSON.stringify([...document.querySelectorAll(".wall-tile")].map(el=>Math.round(el.getBoundingClientRect().width)))')
     const beforeWidths = await widths(), beforeSaves = await saves()
@@ -63,27 +54,19 @@ module.exports = async ({ win, views, ui }) => {
     await ui.wait('document.querySelector(".monitor-wall[data-gesture=\\"resize-row\\"]") && document.querySelector(".wall-gutter[data-active]")')
     await until(async () => await widths() !== beforeWidths, 'gutter drag resizes tiles while moving')
     assert.equal(await saves(), beforeSaves, 'no save while a gutter moves')
-    await nativeMatches('gutter drag')
+    await inTiles('gutter drag')
     mouse('mouseUp', { x: gutter.x + 54, y: gutter.y })
     await ui.wait('!document.querySelector(".monitor-wall[data-gesture]") && !document.querySelector(".wall-gutter[data-active]")')
     await until(async () => await saves() === beforeSaves + 1, 'gutter release saves once')
     assert.equal(await widths() !== beforeWidths, true, 'released gutter keeps the new sizes')
-    await nativeMatches('after gutter drag')
+    await inTiles('after gutter drag')
 
-    // Free-layout window resizing is immediate: one native reposition per picture.
-    const writes = new Map(), originals = new Map()
-    for (const roomId of [201, 202, 203]) {
-      const view = views.contentsView(roomId), original = view.setBounds.bind(view)
-      writes.set(roomId, 0); originals.set(roomId, original)
-      view.setBounds = bounds => { writes.set(roomId, writes.get(roomId) + 1); original(bounds) }
-    }
+    // The window changes size: the free tiles follow and the pictures stay in them.
     const oldWidth = await ui.evaluate('document.querySelector(".wall-grid").clientWidth')
     const [windowWidth, windowHeight] = win.getSize()
     win.setSize(windowWidth + 60, windowHeight)
     await ui.wait('document.querySelector(".wall-grid").clientWidth!==' + oldWidth)
-    await ui.frames(); await new Promise(resolve => setTimeout(resolve, 80))
-    assert.ok([...writes.values()].every(count => count <= 1), `free layout resize repositions each picture once: ${JSON.stringify([...writes])}`)
-    for (const roomId of [201, 202, 203]) views.contentsView(roomId).setBounds = originals.get(roomId)
+    await inTiles('a wider window')
     const enlarged = await ui.evaluate('document.querySelector(".wall-grid").clientWidth')
     win.setSize(windowWidth, windowHeight)
     await ui.wait('document.querySelector(".wall-grid").clientWidth<' + enlarged)
@@ -103,7 +86,7 @@ module.exports = async ({ win, views, ui }) => {
     assert.deepEqual(await tileRect(source), target, 'the dragged tile takes the target place')
     await new Promise(resolve => setTimeout(resolve, 80))
     assert.equal(listening(), sound, 'releasing a dragged tile does not select its sound')
-    await nativeMatches('after swap')
+    await inTiles('after swap')
 
     // Edge band of the wall: the room spans the full height on that side.
     const wall = await rectOf('.wall-grid')
@@ -119,7 +102,7 @@ module.exports = async ({ win, views, ui }) => {
     assert.equal(docked.x, wall.x, 'docked room starts at the wall edge')
     assert.equal(docked.height, wall.height, 'docked room spans the wall')
     assert.ok(Math.abs(preview.x - docked.x - 4) <= 1 && Math.abs(preview.width - docked.width + 8) <= 1, `preview showed the landing place: ${JSON.stringify({ preview, docked })}`)
-    await nativeMatches('after dock')
+    await inTiles('after dock')
 
     // Esc cancels a move inside the wall; the held button's release is still not a click.
     const savedTiles = await ui.evaluate('localStorage.getItem("wall.tiles.v1")'), savesBeforeCancel = await saves()
@@ -157,8 +140,7 @@ module.exports = async ({ win, views, ui }) => {
     const sizes = await ui.evaluate('[...document.querySelectorAll(".wall-tile")].map(el=>{const r=el.getBoundingClientRect();return [Math.round(r.width),Math.round(r.height)]})')
     const spread = index => Math.max(...sizes.map(size => size[index])) - Math.min(...sizes.map(size => size[index]))
     assert.ok(spread(0) <= 1 && spread(1) <= 1, `re-arranged tiles are equal: ${JSON.stringify(sizes)}`)
-    await nativeMatches('after re-arranging')
-    for (const [roomId, id] of renderers) assert.equal(views.contentsFor(roomId).id, id, `room ${roomId} keeps its decoder through free-layout changes`)
+    await inTiles('after re-arranging')
     console.log('PASS: free wall layout fills the wall; gutter and tile drags follow the pointer, save once, cancel cleanly and keep decoders.')
   } finally {
     await ui.evaluate('if(window.wallSetItem)Storage.prototype.setItem=window.wallSetItem;delete window.wallSetItem;delete window.wallTileSaves;void 0')

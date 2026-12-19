@@ -7,7 +7,7 @@ import { PlaybackMenu } from './PlaybackMenu'
 import { ListenButton } from './ListenButton'
 import { TitleTooltip } from './TitleTooltip'
 
-/** The always-on-top picture window (`#popout`): the player filling the window, with a title bar shown on hover. */
+/** The always-on-top picture window the main page opens and draws: the player filling the window, with a title bar shown on hover. */
 export function PopoutApp() {
   const state = usePopoutState()
   const transfer = usePlayerTransfer()

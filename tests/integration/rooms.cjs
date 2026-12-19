@@ -614,8 +614,11 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal((await view.capture({ x: 4, y: 150, width: 1, height: 1 })).toBitmap()[3], 0, 'zero background leaves real transparent pixels')
   await view.fill('[aria-label=背景不透明度]', '0.9')
   await view.wait('document.querySelector(".overlay-background output").textContent==="90%"')
-  // 0.9 × 255 is 229.5: the compositor rounds it either way from one run to the next.
-  assert.ok([229, 230].includes((await view.capture({ x: 4, y: 150, width: 1, height: 1 })).toBitmap()[3]), 'slider changes the rendered alpha')
+  // 0.9 × 255 is 229.5: the compositor rounds it either way from one run to the next. The number is shown in the same
+  // render as the new background; the frame with it can come a little later, so the pixel is read until it does.
+  let alpha
+  await until(async () => [229, 230].includes(alpha = (await view.capture({ x: 4, y: 150, width: 1, height: 1 })).toBitmap()[3]), 'slider alpha', 3000).catch(() => {})
+  assert.ok([229, 230].includes(alpha), `slider changes the rendered alpha (read ${alpha})`)
   const slider = await view.evaluate('(()=>{const r=document.querySelector("[aria-label=背景不透明度]").getBoundingClientRect();return {x:Math.round(r.left+4),y:Math.round(r.top+r.height/2)}})()')
   for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) picture().webContents.sendInputEvent({ type, ...slider, button: 'left', clickCount: 1 })
   await view.wait('document.querySelector(".overlay-background output").textContent==="0%"')

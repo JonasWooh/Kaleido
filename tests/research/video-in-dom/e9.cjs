@@ -12,7 +12,7 @@ module.exports = async ({ harness, report, save, option }) => {
   report.runs = []
   // One setting per process (the runner starts both): each needs a profile that has never seen the app.
   for (const restore of [option('restore', 'on') === 'on']) {
-    await harness({ inDom: true, fixture: { width: 1280, height: 720, bitrate: 2500000 }, research: async context => {
+    await harness({ fixture: { width: 1280, height: 720, bitrate: 2500000 }, research: async context => {
       const lib = require('./lib.cjs')(context), { ui, win, views, playback, proxy, popout, popoutChild, leases, upstreamActive, roomConnections, domHost } = context
       const run = { restorePlayers: restore }
       report.runs.push(run)

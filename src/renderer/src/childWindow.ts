@@ -61,10 +61,8 @@ export function mirrorStyles(target: Document, source: Document = document, Obse
 export function prepareChildWindow(win: Window, { title, className }: { title: string; className: string }): ChildDocument {
   const doc = win.document, root = doc.documentElement
   doc.title = title
-  // Relative addresses in copied style sheets resolve as they do here.
-  const base = doc.createElement('base')
-  base.href = document.baseURI
-  doc.head.append(base)
+  // Relative addresses in copied style sheets resolve as they do here: an `about:blank` takes its opener's base URL.
+  // No `<base>` of its own: it also takes this page's CSP, whose `base-uri 'none'` refuses one (and logs the refusal).
   root.lang = document.documentElement.lang
   root.className = `${className} players-in-dom`
   const follow = (): void => {

@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useEffect, useRef, useState } from 'react'
 import { animateShift, stopShift, useFlip } from './useFlip'
-import { addLayoutMotion, schedulePlayerLayout } from './playerLayout'
+import { addLayoutMotion } from './playerLayout'
 
 const EDGE = 64
 /** Live transforms during dragging; one actual order update and one save on drop. */
@@ -75,7 +75,6 @@ export function useColumnReorder(containerRef: RefObject<HTMLElement | null>, or
       setDraggingId(undefined)
       if (commit && to !== from) latest.current.move(roomId, to)
       else for (const item of current) animateShift(item.element, item.visual - item.left)
-      schedulePlayerLayout()
     }
     const onMove = (e: PointerEvent) => { if (e.pointerId === pointerId) x = e.clientX }
     const onUp = (e: PointerEvent) => { if (e.pointerId === pointerId) { x = e.clientX; draw(); finish(true) } }

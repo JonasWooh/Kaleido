@@ -46,12 +46,10 @@ export interface PlaybackState {
   rooms: { roomId: number; title: string; playing: boolean; listening: boolean; replaying?: boolean }[]
   revision: number
 }
-export interface PlayerShortcut { key: string; code: string; altKey: boolean; ctrlKey: boolean; shiftKey: boolean; metaKey: boolean; roomId?: number }
 /**
- * Keys a picture's own page passes on to the main window when it has the keyboard. Every window shortcut has to be
- * here: one missing (Alt+W was) simply does nothing while a picture has focus.
+ * The surface that shows a room, as the main page tells the main process (playerRegistry.ts). `bounds` is a token
+ * size: wider and taller than one pixel means laid out.
  */
-export const PLAYER_SHORTCUT_CODES: readonly string[] = ['Escape', 'KeyF', 'KeyR', 'KeyL', 'KeyW', 'KeyD', 'Tab', 'Comma', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9']
 export interface PlayerSurfaceSpec {
   id: string
   roomId: number
@@ -60,13 +58,12 @@ export interface PlayerSurfaceSpec {
   visible: boolean
   fullscreen?: boolean
   activate?: boolean
-  effect?: 'clear' | 'blur' | 'conceal'
-  raised?: boolean
+  effect?: 'clear' | 'conceal'
 }
 export interface PlayerSurfaceResult { id: string; state?: PlayerViewState; error?: string }
 export interface PlayerViewState {
   surfaceId?: string
-  effect?: 'clear' | 'blur' | 'conceal'
+  effect?: 'clear' | 'conceal'
   roomId?: number
   title?: string
   subtitle?: string
@@ -141,17 +138,11 @@ export interface PopoutState {
   liveStatus?: LiveStatus
 }
 /**
- * Pictures in the page (plan-video-in-dom, option B) are the default since 2026-11-27. `localStorage[IN_DOM_KEY] = 'off'`
- * (设置 → 播放 → 使用旧版画面) brings back the native views for one release cycle. The main page reads it once when it
- * starts and tells the main process; changing it takes a reload.
+ * What the main page hears back when it declares itself the pictures' host: whether the window is out of sight, and
+ * the room whose picture window the page before it had open (the new page opens it again).
  */
-export const IN_DOM_KEY = 'player.inDom.v1'
-/**
- * What the main page hears back when it declares its mode: the mode in force, whether the window is out of sight, and
- * in option B the room whose picture window the page before it had open (the new page opens it again).
- */
-export interface PlayerHostState { inDom: boolean; hidden: boolean; popout?: number }
-/** `window.open` target of the picture window the main page opens for itself in option B. */
+export interface PlayerHostState { hidden: boolean; popout?: number }
+/** `window.open` target of the picture window the main page opens for itself. */
 export const POPOUT_WINDOW_NAME = 'kaleido-popout'
 export const POPOUT_MIN_SIZE = { width: 256, height: 144 }
 export const POPOUT_DEFAULT_SIZE = { width: 480, height: 270 }

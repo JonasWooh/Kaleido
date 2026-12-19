@@ -1,6 +1,6 @@
 # macOS：合入 1.3.3 与 Mac 专项性能优化（2026-12-18）
 
-`macos-port` 合入了 Windows `main` 的 1.2.8 到 1.3.3（74 个提交），并做了两项只在 Mac 上有意义的性能优化。这份记录写明合并时 Mac 上的不同处理、每项优化的原理和实测、查过但没有改的地方，以及还没验证的部分。
+`macos-port` 合入了 Windows `main` 的 1.2.8 到 1.3.3（74 个提交），并做了两项只在 Mac 上有意义的性能优化。同日晚些时候又合入了 1.3.4，见文末「后续：合入 1.3.4」。这份记录写明合并时 Mac 上的不同处理、每项优化的原理和实测、查过但没有改的地方，以及还没验证的部分。
 
 ## 合入的更新
 
@@ -94,13 +94,15 @@ macOS 会在一个窗口完全不在屏幕上时通知它（被别的窗口整�
 
 ```sh
 # 发布样式对比加回两处背景模糊（各跑一次，交替进行）
-bun tests/research/video-in-dom.cjs e3 --local --unseen --mode=b --streams=4 --settle=10 --seconds=40 --rate=5 --burst=5 --layers=1 --name=mac-ship
-bun tests/research/video-in-dom.cjs e3 --local --unseen --reuse-build --mode=b --streams=4 --settle=10 --seconds=40 --rate=5 --burst=5 --layers=1 --variant=backdrop-blur --name=mac-blur
+bun tests/research/video-in-dom.cjs e3 --local --unseen --streams=4 --settle=10 --seconds=40 --rate=5 --burst=5 --layers=1
+bun tests/research/video-in-dom.cjs e3 --local --unseen --reuse-build --streams=4 --settle=10 --seconds=40 --rate=5 --burst=5 --layers=1 --variant=backdrop-blur
 # 可见与被盖住
-bun tests/research/video-in-dom.cjs e3 --local --unseen --reuse-build --mode=b --streams=4 --settle=10 --seconds=30 --rate=40 --burst=40 --layers=1 --covered=1 --name=mac-covered
+bun tests/research/video-in-dom.cjs e3 --local --unseen --reuse-build --streams=4 --settle=10 --seconds=30 --rate=40 --burst=40 --layers=1 --covered=1
 # 监控室、聚焦视图的图层情况
-bun tests/research/video-in-dom.cjs e3 --local --unseen --reuse-build --mode=b --streams=4 --settle=10 --seconds=20 --rate=5 --burst=5 --layers=1 --view=wall --name=mac-wall
+bun tests/research/video-in-dom.cjs e3 --local --unseen --reuse-build --streams=4 --settle=10 --seconds=20 --rate=5 --burst=5 --layers=1 --view=wall
 ```
+
+合入 1.3.4 之后，E3 的结果文件名由脚本自己定（`rehearsal-run-1-b-<路数>.json`），`--name` 不再起作用，`--mode` 只接受 `b`；连着跑几次时，每次跑完先把结果文件改名留下。
 
 ## 验证
 
@@ -116,11 +118,53 @@ bun tests/research/video-in-dom.cjs e3 --local --unseen --reuse-build --mode=b -
 
 做探针时出过一次差错：为了测遮挡通知，我按以前的办法把一个无边框、不可聚焦的窗口放到屏幕右侧之外，macOS 把它移回了屏幕上（x=1120），保护代码随即销毁了它，前后两次，各一瞬间。之后的实验全部改用上面的全透明窗口，这条经验写进了 `AGENTS.md`。
 
+## 后续：合入 1.3.4（2026-12-18 晚）
+
+`main` 同日又发了 1.3.4（9 个提交），已合入。内容：删除旧版画面（每个房间一个原生视图叠在界面下面），直播画面只剩「画在主界面里」这一种；常规测试的 `player`、`round`、`desktop` 场景改测这一种；审查收尾（视频经主进程转发实测后不改、签名私钥加密做了又撤回）。
+
+合并有 16 个文件冲突，全部按「取 `main` 的删除，Mac 的差异挪到还存在的位置」处理：
+
+| 内容 | Mac 上的做法 |
+| --- | --- |
+| 旧版画面的代码（`PlayerHostApp.tsx`、`player-view.ts` 里建视图的部分、`overlay-window.ts` 里旧的小窗） | 跟着 `main` 删掉。Mac 在这些代码里加的按键识别、`⌘R` 转发和窗口选项随之不再需要；小窗现在只由 `player-dom.ts` 打开，那里的 Mac 窗口选项（`pictureWindowOptions`、`configureFloatingWindow`）保留 |
+| 设置里「使用旧版画面」的提示 | 删掉。已知文案清单里 Mac 少的三条有一条就是它，`LEGACY_LEFT` 仍是 41（`main` 43，Mac 少两条按键名） |
+| `main` 新文件 `tests/integration/player.cjs` 和 `wall-morph` 里的 7 处按键事件 | 房间快捷键按 `⌥⌘`、设置和加入按 `⌘` 发：`main` 写死的是 `Alt` 和 `Ctrl` |
+| 测试夹具的 `inDom` 参数 | `main` 删了它。Mac 桌面场景原来靠它区分「取得焦点」和「保持在其他窗口上方」，改成显式的 `focus` 参数，两种做法各自和合并前一样 |
+| `desktop.cjs`、E6 | `main` 的新检查（最小化时页面和主进程都知道画面看不见、继续解码）和 Mac 的窗口事件等待、遮挡与全屏检查都保留 |
+| `tests/research/stream-path-ab.cjs`（新） | 加了一行平台检查，在 Mac 上直接报错退出：它用 `kernel32` 读线程时间，并把窗口放到屏幕外，macOS 会把那个窗口移回屏幕上 |
+
+应用代码里没有新增 Mac 专用的改动：`main` 这次没有新加写死的按键名或平台判断，样式改动只是删掉旧版画面的规则，没有新增 `backdrop-filter`、滤镜或透明度分组。
+
+### 合并后复测图层优化
+
+旧版画面删除后，所有画面都走页面里的 `<video>`，第一项优化覆盖全部播放。合并后用同样的办法复测（不可见窗口，4 路 1280×720、30 帧，每秒 5 条弹幕，40 秒，发布样式／加回模糊／加回模糊／发布样式）。这次外接的是另一块显示器：4096×2304、按 2048×1152 显示（2 倍缩放）、360 Hz，所以数字不能和上面 1080p、60 Hz 的表直接比。
+
+| 4 路画面，多栏视图，2 倍缩放 | 加回模糊 | 发布样式 |
+| --- | --- | --- |
+| 应用的显卡用时（毫秒／秒） | 50.06、49.62 | 12.26、14.79（−73%） |
+| 每帧交给系统的图层数 | 1 | 43–49 |
+| Chromium 每帧自己画的图块 | 约 48，另有一个 5 块的模糊通道 | 0 |
+| 各进程 CPU 合计（核） | 2.55、2.44 | 2.39、2.44 |
+| 页面帧间隔 p95、丢帧 | 22.3–22.4 ms、0 | 22.3 ms、0 |
+
+和 1080p 那次比，自己重画整个窗口的显卡用时高了（约 36 → 50），走系统图层的没有高（约 15 → 13.5），差距更大。两次之间变了的不止一样：窗口的像素是 4 倍，页面每秒出 45 帧（上次 30 帧），所以不能说涨的部分全来自像素。CPU 没有可分辨的差别。同一时间系统窗口服务的显卡用时约 145–154 毫秒／秒，是整机的（当时电脑在使用中），两种样式之间没有差别。原始结果在 `test-results/video-in-dom/e3/mac134-hidpi4-*`。
+
+### 验证
+
+| 检查 | 结果 |
+| --- | --- |
+| 类型检查、1158 项逻辑测试、构建 | 通过 |
+| `bun run test:all` 的后台场景 | 26 个里 24 个通过，`shifthls` 失败一次，之后的 `seek` 没有跑到。失败的是「回看播放时进度条滑块不动」：20 次取样里有 2 次偏了 0.5 和 3.7 像素，随后回到原位 |
+| `shifthls`、`seek` 单独重复 5 次 | 10 次全部通过 |
+| `bun run test:desktop`（前台） | **没有运行**，等用户确认。`main` 把桌面场景改成了测页面里的画面，Mac 上这个新版本还没有跑过 |
+
+`shifthls` 那一次失败没有查到确定的原因。滑块位置是「播放位置 ÷ 录像末尾」，末尾按时钟往前推，最多推到最后一次上报之后 2.5 秒；滑块往右偏再回来，和录像进度上报晚到一次的表现一致，当时全量测试在并行跑别的场景。这项检查和它测的代码这次合并都没有改，上一次全量测试和推送前检查里它是通过的。
+
 ## 待办
 
-- 前台桌面测试（含真实遮挡和全屏检查），等用户确认后运行。
+- 前台桌面测试（含真实遮挡和全屏检查，以及 1.3.4 改测页面内画面后的桌面场景），等用户确认后运行。
 - 切换桌面空间、锁屏后回来时的表现，需要手动看一次。
-- Retina、ProMotion 屏和用电池时的数字。
+- 笔记本自带的 Retina／ProMotion 屏和用电池时的数字（外接 2 倍缩放、360 Hz 的屏已测，见「合并后复测图层优化」）。
 - 打包后的 Mac 应用没有重新打包和启动检查（项目规则：用户要求时才打包）。
 - Mac 还没有发布过；签名私钥不在这台 Mac 上，发布步骤见 [Mac 发布线](dev-macos-release-line-2026-12-13.md)。
 - CNB 镜像没有 Mac 的发布；需要时要先让同步脚本带上 `mac-v` 标签，再放开 Mac 的更新源选择。

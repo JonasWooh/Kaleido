@@ -1,17 +1,15 @@
-import { inDomPlayers, pageHidden } from './playerMode'
+import { pageHidden } from './playerMode'
 import { flushSync } from 'react-dom'
 import { loadRoomPlayer } from './roomPlayerLoader'
 
 /** How long a click waits for the picture's frame before going ahead without one. */
 const STILL_WAIT_MS = 90
-/** A frame asked for when the pointer went down is still good for the click that follows. */
-const STILL_FRESH_MS = 400
 /** How long a first-ever entry waits for the stage's lazily loaded code. */
 const STAGE_LOAD_MS = 300
 /** Once loaded, the stage still mounts a tick after the state change. */
 const STAGE_WAIT_MS = 200
 const STILL_FADE_MS = 160
-/** The widest frame worth drawing for a picture that is on screen for a third of a second, moving (as the main process caps it). */
+/** The widest frame worth drawing for a picture that is on screen for a third of a second, moving. */
 const STILL_MAX_WIDTH = 1280
 
 /**
@@ -20,21 +18,17 @@ const STILL_MAX_WIDTH = 1280
  * the app's top bar on the way back) comes in from its own edge. See `html.focus-morphing` in styles/player.css.
  *
  * The parts are named view-transition groups, so the browser moves snapshots on the compositor and nothing reflows
- * per frame. The picture itself is a native view under the page and cannot be part of a snapshot, so one captured
- * frame stands in for it while it travels; the live picture is underneath at its new place when the frame fades.
- *
- * With pictures in the page (option B) the frame is drawn from the room's `<video>` here, and the live picture at both
- * ends is covered while the frame travels, as the native view is hidden behind the page then. Moving the live picture's
+ * per frame. One frame drawn from the room's `<video>` stands in for the picture while it travels, and the live picture
+ * at both ends is covered meanwhile; it is underneath at its new place when the frame fades. Moving the live picture's
  * box itself instead showed the old and the new picture at different sizes, one over the other (E7, 2026-11-27): the
  * focus stage is not 16:9, so the picture sits inside the two boxes differently.
  */
 type Part = 'chat' | 'video' | 'avatar' | 'name' | 'bar' | 'actions' | 'topbar'
-/** A frame standing in for a picture: decoded from the main process's capture, or drawn from the page's own video (option B). */
-export type Still = HTMLImageElement | HTMLCanvasElement
-const stillSize = (frame: Still) => frame instanceof HTMLCanvasElement ? { width: frame.width, height: frame.height } : { width: frame.naturalWidth, height: frame.naturalHeight }
+/** A frame standing in for a picture, drawn from the room's own video. */
+export type Still = HTMLCanvasElement
+const stillSize = (frame: Still) => ({ width: frame.width, height: frame.height })
 
 let preparing = false, generation = 0
-const requested = new Map<number, { at: number; frame: Promise<Still | undefined> }>()
 const wait = (ms: number) => new Promise<undefined>(resolve => setTimeout(resolve, ms))
 const slotOf = (roomId: number) => document.querySelector<HTMLElement>(`.room-slot[data-room-id="${roomId}"]`)
 const playingSurface = (slot: Element | null) => slot?.querySelector<HTMLElement>('.player-surface.is-active:has(.live-player.phase-playing)') ?? null
@@ -44,8 +38,8 @@ export function canMorphFocus(): boolean {
 }
 
 /**
- * Option B: the room's current frame, drawn from its `<video>` in this page. It costs a millisecond or so and needs no
- * round trip, so it is drawn when asked for and never kept. Nothing while the picture has no frame to show.
+ * The room's current frame, drawn from its `<video>` in this page. It costs a millisecond or so and needs no round
+ * trip, so it is drawn when asked for and never kept. Nothing while the picture has no frame to show.
  */
 function pageStill(roomId: number): HTMLCanvasElement | undefined {
   const video = document.querySelector<HTMLVideoElement>(`.player-source[data-room-id="${roomId}"] video`)
@@ -60,34 +54,20 @@ function pageStill(roomId: number): HTMLCanvasElement | undefined {
   return canvas
 }
 
-/** One decoded frame of the room's picture, or nothing. Shared with the wall transition (wallMorph.ts). */
+/** One frame of the room's picture, or nothing. Shared with the wall transition (wallMorph.ts). */
 export function requestStill(roomId: number): Promise<Still | undefined> {
-  if (inDomPlayers()) return Promise.resolve(pageStill(roomId))
-  const recent = requested.get(roomId)
-  if (recent && performance.now() - recent.at < STILL_FRESH_MS) return recent.frame
-  const frame = Promise.resolve().then(() => window.api.player.still(roomId)).then(async url => {
-    if (!url) return undefined
-    // Decoded before it is used, so the very first snapshot already shows it. The same element serves both sides.
-    const image = new Image()
-    image.className = 'focus-still'
-    image.alt = ''
-    image.draggable = false
-    image.src = url
-    await image.decode()
-    return image.naturalWidth && image.naturalHeight ? image : undefined
-  }).catch(() => undefined)
-  requested.set(roomId, { at: performance.now(), frame })
-  return frame
+  return Promise.resolve(pageStill(roomId))
 }
 
 const loadStage = (): Promise<undefined> => loadRoomPlayer().then(() => undefined, () => undefined)
 
-/** Call when a press on a focus control begins: the frame and the stage's code are then usually ready when the click arrives. */
-export function warmFocusMorph(roomId: number): void {
+/**
+ * Call when a press on a focus control begins: the stage's code is then usually ready when the click arrives. The frame
+ * is drawn at the click itself; there is nothing to fetch ahead.
+ */
+export function warmFocusMorph(): void {
   if (!canMorphFocus()) return
   void loadStage()
-  // Option B draws its frame at the click itself; there is nothing to fetch ahead.
-  if (!inDomPlayers() && playingSurface(slotOf(roomId))) void requestStill(roomId)
 }
 
 function clearParts(): void {
@@ -108,7 +88,7 @@ function tag(element: Element | null | undefined, part: Part): void {
  */
 function cover(surface: HTMLElement, frame: Still | undefined): void {
   surface.style.animation = 'none'
-  // Option B: the live picture in this surface is covered until the transition ends (styles/integrations.css).
+  // The live picture in this surface is covered until the transition ends (styles/integrations.css).
   surface.dataset.focusCover = ''
   const box = surface.querySelector<HTMLElement>('.live-player-stage') ?? surface
   if (!frame) { tag(box, 'video'); return }
@@ -173,7 +153,6 @@ export async function morphFocus(roomId: number, entering: boolean, update: () =
     frame = still
   } catch { /* No frame: the picture's box travels black. The switch itself must still happen. */ }
   finally { preparing = false }
-  requested.delete(roomId)
   if (!slot.isConnected || !canMorphFocus()) { update(); return }
 
   const root = document.documentElement, turn = ++generation
@@ -270,8 +249,8 @@ export async function morphFocus(roomId: number, entering: boolean, update: () =
  * while the column cross-fades to its new arrangement (its newest lines and its input do not move, so they simply
  * stay). On the way out one captured frame shrinks in place of the picture.
  *
- * Only this column takes part (`html.focus-local`). The rest of the window is not turned into a fading snapshot and
- * keeps its cut-outs, so the other rooms go on playing and scrolling untouched while this runs.
+ * Only this column takes part (`html.focus-local`). The rest of the window is not turned into a fading snapshot, so
+ * the other rooms go on playing and scrolling untouched while this runs.
  */
 export async function morphPlayer(roomId: number, opening: boolean, update: () => void): Promise<void> {
   const slot = slotOf(roomId), root = document.documentElement
@@ -288,7 +267,6 @@ export async function morphPlayer(roomId: number, opening: boolean, update: () =
     frame = still
   } catch { /* No frame: the picture area shrinks black. */ }
   finally { preparing = false }
-  requested.delete(roomId)
   if (plain()) { update(); return }
 
   const turn = ++generation

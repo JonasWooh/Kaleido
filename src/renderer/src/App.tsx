@@ -680,11 +680,10 @@ export default function App() {
     <AssetsProvider enabled={rooms.length > 0}>
       <PaymentLockProvider uid={auth?.loggedIn ? auth.user.uid : 0}>
       <div className={`app${focused !== undefined ? ' is-focus' : ''}${wallActive ? ' is-wall' : ''}`} onPointerDownCapture={event => {
-        // The picture's frame for the focus transition is asked for as the press begins, so the click does not wait for it.
+        // The focus stage's code is fetched as the press begins, so the click does not wait for it.
         const control = (event.target as Element).closest?.('.focus-toggle, .focus-exit')
-        const roomId = Number(control?.closest<HTMLElement>('.room-slot')?.dataset.roomId)
-        if (control && roomId) warmFocusMorph(roomId)
-        // Likewise the playing pictures' frames for the switch to the wall and back.
+        if (control?.closest('.room-slot')) warmFocusMorph()
+        // Likewise the wall's code for the switch to the wall and back.
         if ((event.target as Element).closest?.('.wall-trigger, .wall-confirm .primary, .wall-exit')) warmWallMorph()
       }}>
         <header className="topbar" onPointerEnter={warmPanels} onFocus={warmPanels}>

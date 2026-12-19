@@ -1,14 +1,25 @@
 const assert = require('node:assert/strict')
-const { until } = require('./support/ui.cjs')
+const { page, until } = require('./support/ui.cjs')
 
-module.exports = async ({ ui, host, win, views, roomId, same }) => {
+/**
+ * The overlay's picture, inside the player scenario with room 201 shown by the overlay. The picture is a page the main
+ * page opened and draws (DomPlayers.tsx), laid by the main process under the overlay's own page (`view()`, the view in
+ * the overlay window); the overlay's page draws the messages and the controls. Checked: the picture fills the window as
+ * it changes size, the overlay's background shows around the picture at the chosen opacity while the picture itself is
+ * opaque, and placing the picture moves it, saves only when asked and is cancelled by its button, Esc and locking.
+ * `ratio` is the picture's shape; `same(label)` checks the room's player and its stream are the ones they were.
+ */
+module.exports = async ({ ui, win, view, roomId, ratio, same }) => {
   const bounds = win.getBounds()
   const state = () => ui.evaluate('window.api.overlay.state()')
+  const picture = () => page(view().webContents)
+  const surface = `.player-surface.overlay-picture[data-room-id="${roomId}"]`
   const applied = async () => {
     const s = await state(), position = s.videoPositionPreview ?? s.preferences.videoPosition
-    await host.wait(`document.querySelector('.live-player').style.getPropertyValue('--player-position')==='${position.x * 100}% ${position.y * 100}%'`)
+    await picture().wait(`document.querySelector('${surface}')?.style.getPropertyValue('--player-position')==='${position.x * 100}% ${position.y * 100}%'`)
     return position
   }
+  const alpha = async point => (await picture().capture({ ...point, width: 1, height: 1 })).toBitmap()[3]
   const dragTo = async target => {
     await ui.wait('document.querySelector(".overlay-video-drag")')
     await ui.frames()
@@ -30,35 +41,36 @@ module.exports = async ({ ui, host, win, views, roomId, same }) => {
   for (const size of [{ width: 380, height: 460 }, { width: 800, height: 300 }]) {
     win.setBounds({ ...bounds, ...size })
     const [width, height] = win.getContentSize()
-    await until(() => views.contentsView(roomId).getBounds().width === width && views.contentsView(roomId).getBounds().height === height, 'overlay video resizes')
-    await host.wait(`innerWidth===${width} && innerHeight===${height}`)
+    await until(() => view()?.getBounds().width === width && view().getBounds().height === height, 'overlay picture resizes')
+    await picture().wait(`innerWidth===${width} && innerHeight===${height}`)
     await ui.wait(`innerWidth===${width} && innerHeight===${height}`)
     assert.equal(await ui.evaluate('document.elementFromPoint(innerWidth-8,innerHeight-8)?.classList.contains("overlay-grip")'), true, 'video overlay retains its bottom-right resize hit area')
-    const aspect = await host.evaluate('document.querySelector("video").videoWidth/document.querySelector("video").videoHeight')
-    const padding = width / height < aspect ? { x: Math.floor(width / 2), y: height - 8 } : { x: 8, y: Math.floor(height / 2) }
+    // The mirror has the source's picture to show before the pixels below mean anything.
+    await picture().wait(`document.querySelector('${surface} video.player-mirror')?.videoWidth>0`)
+    const padding = width / height < ratio ? { x: Math.floor(width / 2), y: height - 8 } : { x: 8, y: Math.floor(height / 2) }
     for (const value of [0, 0.9, 0.5]) {
       await ui.fill('[aria-label=背景不透明度]', String(value))
       await ui.wait(`document.querySelector('.overlay').style.getPropertyValue('--ov-bg')==='${value}'`)
-      await host.wait(`document.querySelector('.live-player').style.getPropertyValue('--player-backdrop')==='${value}'`)
-      await host.wait('document.querySelector(".live-player-stage").getAnimations().every(animation=>animation.playState!=="running")')
-      const alpha = (await host.capture({ ...padding, width: 1, height: 1 })).toBitmap()[3]
-      assert(Math.abs(alpha - Math.round(value * 255)) <= 1, `${width}x${height}: video padding at ${value} must have matching alpha, got ${alpha}`)
-      assert.equal((await host.capture({ x: Math.floor(width / 2), y: Math.floor(height / 2), width: 1, height: 1 })).toBitmap()[3], 255, 'the video itself stays opaque')
+      await picture().wait(`document.querySelector('${surface}').style.getPropertyValue('--player-backdrop')==='${value}'`)
+      await picture().wait('document.getAnimations().every(animation=>animation.playState!=="running")')
+      const around = await alpha(padding)
+      assert(Math.abs(around - Math.round(value * 255)) <= 1, `${width}x${height}: video padding at ${value} must have matching alpha, got ${around}`)
+      assert.equal(await alpha({ x: Math.floor(width / 2), y: Math.floor(height / 2) }), 255, 'the video itself stays opaque')
       await same('overlay background changes preserve playback')
     }
     await ui.fill('[aria-label=背景不透明度]', '0')
-    await host.wait('document.querySelector(".live-player").style.getPropertyValue("--player-backdrop")==="0"')
-    const pictureWidth = Math.min(width, height * aspect), pictureHeight = pictureWidth / aspect
+    await picture().wait(`document.querySelector('${surface}').style.getPropertyValue('--player-backdrop')==='0'`)
+    const pictureWidth = Math.min(width, height * ratio), pictureHeight = pictureWidth / ratio
     const before = (await state()).preferences.videoPosition
     await ui.click('[aria-label=调整画面位置]')
     for (const target of [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 0.37, y: 0.72 }]) {
       const position = await dragTo(target)
       const x = (width - pictureWidth) * position.x, y = (height - pictureHeight) * position.y
-      assert.equal((await host.capture({ x: Math.round(x + 4), y: Math.round(y + 4), width: 1, height: 1 })).toBitmap()[3], 255, 'drag preview moves actual video pixels')
+      assert.equal(await alpha({ x: Math.round(x + 4), y: Math.round(y + 4) }), 255, 'drag preview moves actual video pixels')
       const empty = height - pictureHeight > 20
         ? { x: Math.floor(width / 2), y: Math.round(y > 10 ? y - 5 : y + pictureHeight + 5) }
         : { x: Math.round(x > 10 ? x - 5 : x + pictureWidth + 5), y: Math.floor(height / 2) }
-      assert.equal((await host.capture({ ...empty, width: 1, height: 1 })).toBitmap()[3], 0, 'drag preview preserves transparent padding')
+      assert.equal(await alpha(empty), 0, 'drag preview preserves transparent padding')
       assert.deepEqual((await state()).preferences.videoPosition, before, 'preview does not save the draft')
       await same('overlay drag preserves playback')
     }

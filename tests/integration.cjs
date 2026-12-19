@@ -41,35 +41,35 @@ async function run(name, context) {
   if (name === 'storage') { for (const test of ['archive', 'ledger', 'worker']) await require(`./${test}-integration.cjs`)(context); return }
   if (name === 'startup') return startup(context)
   // A keyframe every 4 s against 1 s segments, as Bilibili's (~4.2 s): three segments in four cannot start a picture.
-  if (name === 'hls') return require('./player-integration.cjs')({ ...context, hlsFixture: true, inDom: true, fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
+  if (name === 'hls') return require('./player-integration.cjs')({ ...context, hlsFixture: true, fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
     research: require('./integration/hls.cjs') })
   // Room 201's FLV holds sound alone and the same quality is there over HLS; room 202 has the sound-only FLV and nothing else.
-  if (name === 'nopicture') return require('./player-integration.cjs')({ ...context, hlsFixture: true, inDom: true, roomIds: [201, 202], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
+  if (name === 'nopicture') return require('./player-integration.cjs')({ ...context, hlsFixture: true, roomIds: [201, 202], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
     soundOnlyFlv: id => id === 201 ? 'hls' : 'alone', research: require('./integration/nopicture.cjs') })
   if (['stall', 'retry'].includes(name)) {
     const recovery = require('./integration/recovery.cjs')(name)
-    return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201], upstreamHook: recovery.hook, research: recovery.run })
+    return require('./player-integration.cjs')({ ...context, roomIds: [201], upstreamHook: recovery.hook, research: recovery.run })
   }
   // 回看: a room recorded with the real capture while its picture plays, looked back into from the picture's own bar.
-  if (name === 'shift') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201, 202], research: require('./integration/shift.cjs') })
+  if (name === 'shift') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202], research: require('./integration/shift.cjs') })
   // 回到最新 from the recording's connection, on connections that each keep their own clock. Eight seconds of numbered
   // pictures: a frame's bytes come round again only after that, longer than any gap between two connections here.
   if (name === 'shiftlive') {
     const scenario = require('./integration/shiftlive.cjs')()
-    return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201], connectionClock: true,
+    return require('./player-integration.cjs')({ ...context, roomIds: [201], connectionClock: true,
       fixture: { width: 320, height: 180, bitrate: 400000, barcode: true, seconds: 8 }, upstreamHook: scenario.hook, research: scenario.run })
   }
-  if (name === 'seek') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201], research: require('./integration/seek.cjs') })
+  if (name === 'seek') return require('./player-integration.cjs')({ ...context, roomIds: [201], research: require('./integration/seek.cjs') })
   // 回看 of a room that only offers HLS: saved by the real capture, listed again and played by hls.js.
-  if (name === 'shifthls' || name === 'shiftnative') return require('./player-integration.cjs')({ ...context, hlsFixture: true, inDom: name === 'shifthls', roomIds: [201], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
+  if (name === 'shifthls') return require('./player-integration.cjs')({ ...context, hlsFixture: true, roomIds: [201], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
     research: require('./integration/shifthls.cjs') })
   // Pointer-over states of the controls drawn over a picture (the other surfaces are integration/hover.cjs).
-  if (name === 'hoverplayer') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201, 202], research: require('./integration/hover-player.cjs') })
+  if (name === 'hoverplayer') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202], research: require('./integration/hover-player.cjs') })
   // The overlay's picture drawn by the main page, its controls by the overlay's own page.
-  if (name === 'overlay') return require('./player-integration.cjs')({ ...context, inDom: true, roomIds: [201, 202], research: require('./integration/overlay.cjs') })
-  if (['player', 'round', 'desktop'].includes(name)) return require('./player-integration.cjs')({ ...context, desktop: name === 'desktop', roundFixture: name === 'round',
-    showWindow: name === 'desktop' && process.platform === 'darwin',
-    round: name === 'round', research: name === 'round' ? require('./research/player-round-local.cjs') : name === 'desktop' ? require('./integration/desktop.cjs') : undefined })
+  if (name === 'overlay') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202], research: require('./integration/overlay.cjs') })
+  if (['player', 'round', 'desktop'].includes(name)) return require('./player-integration.cjs')({ ...context, desktop: name === 'desktop', retiredSwitch: name === 'player', roundFixture: name === 'round',
+    showWindow: name === 'desktop' && process.platform === 'darwin', focus: name === 'desktop' && process.platform === 'darwin',
+    round: name === 'round', research: require(name === 'round' ? './research/player-round-local.cjs' : `./integration/${name}.cjs`) })
   const scenario = require(`./integration/${name}.cjs`)
   const fixture = await require('./support/app.cjs')(context, scenario.options)
   cleanup = fixture.dispose

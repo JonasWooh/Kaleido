@@ -1,7 +1,7 @@
 import type { OverlayState } from '@shared/overlay'
 import { useEffect, useState } from 'react'
 
-// One subscription per renderer; the decoder only consumes it while hosted in the overlay.
+// One subscription per renderer, started by the first reader.
 let state: OverlayState | undefined
 let started = false
 let pushed = false
@@ -41,14 +41,14 @@ export function useOverlaySummary(): OverlaySummary | undefined {
   return value
 }
 
-export function useOverlayState(enabled = true): OverlayState | undefined {
+/** The whole state, for the overlay's picture (DomPlayers.tsx): its background and where the picture sits. */
+export function useOverlayState(): OverlayState | undefined {
   const [value, setValue] = useState(state)
   useEffect(() => {
-    if (!enabled) return
     start()
     listeners.add(setValue)
     setValue(state)
     return () => { listeners.delete(setValue) }
-  }, [enabled])
-  return enabled ? value : undefined
+  }, [])
+  return value
 }

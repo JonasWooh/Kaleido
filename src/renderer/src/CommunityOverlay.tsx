@@ -1,5 +1,4 @@
 import { trapTab } from './focusTrap'
-import { usePlayerPresentation } from './playerPresentation'
 import { X } from '@icons'
 import { type ReactNode, useEffect, useRef } from 'react'
 
@@ -13,7 +12,6 @@ export function CommunityOverlay({ open, title, header, kind = 'drawer', side='r
   scrollHeading?: boolean
   onClose: () => void; children: ReactNode
 }) {
-  usePlayerPresentation('blur', open)
   const panel = useRef<HTMLElement>(null), close = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!open) return

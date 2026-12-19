@@ -146,7 +146,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   useLayoutEffect(() => {
     const panel = historyPanel.current, anchor = form.current
     if (!historyOpen || !panel || !anchor) return
-    // Top-layer popovers stay above the native video and escape the column's overflow clipping.
+    // Top-layer popovers stay above the video and escape the column's overflow clipping.
     panel.showPopover()
     // The list opens above the row its own button sits in (独轮车 / 常用语 / 预约), so the button that closes it stays in view.
     const tools = historySlot?.closest<HTMLElement>('.auto-send-toolbar')

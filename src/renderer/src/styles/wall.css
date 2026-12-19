@@ -10,10 +10,6 @@
   animation: fade-in 120ms var(--ease-out);
 }
 .monitor-wall[hidden] { display: none; }
-/* Native pictures sit under this page. Only the wall's own background (::after, clipped by playerHoles) is black;
-   the grid, a playing tile and its backdrop must stay transparent or they cover the picture. */
-.monitor-wall.player-cutout-host { background: transparent; }
-.monitor-wall.player-cutout-host::after { background: #000; }
 .wall-grid { position: absolute; inset: 0; overflow: hidden; background: transparent; }
 .wall-tile { position: absolute; overflow: hidden; container-type: inline-size; background: #080808; }
 .wall-tile:has(> .player-surface.is-active) { background: transparent; }
@@ -180,8 +176,8 @@
 .wall-empty-actions button:hover { background: rgb(255 255 255 / 18%); }
 .wall-tile .wall-focus-control { display: inline-flex; align-items: center; justify-content: center; }
 
-/* Free layout. Tiles glide only for discrete changes (data-arranging); resizing the window or a gutter stays immediate,
-   and playerLayout samples the transition every frame so the native pictures follow. */
+/* Free layout. Tiles glide only for discrete changes (data-arranging); resizing the window or a gutter stays immediate.
+   The pictures are inside the tiles and move with them. */
 .wall-grid[data-arranging] .wall-tile,
 .wall-grid[data-arranging] .wall-gutter {
   transition: left 240ms var(--ease-out), top 240ms var(--ease-out), width 240ms var(--ease-out), height 240ms var(--ease-out);
@@ -248,9 +244,7 @@
 /* Room columns ⇄ wall as one movement (wallMorph.ts). Parts are named for one transition and sorted by class:
    wall-col (a column's chat), wall-tile (a column's picture box or header ⇄ its tile), wall-pic (the captured frame
    standing in for a playing picture), wall-tag (the room's name ⇄ the tile's label) and wall-edge (the top bar, the
-   wall's bar). The native pictures jump to their new places at once; the snapshots are taken without the cut-outs
-   they show through, so none of them shows around a travelling frame. */
-html.wall-morphing:not(.player-page):not(.overlay-page) body::before, html.wall-morphing .player-cutout-host::after { clip-path: none; }
+   wall's bar). The live pictures jump to their new places at once, covered until the frames have faded. */
 html.wall-morphing .monitor-wall, html.wall-morphing .player-surface { animation: none; }
 /* Shown again on the way back, the room strip must not open as if new: its growing row would lay out every column
    on every frame of the transition. */

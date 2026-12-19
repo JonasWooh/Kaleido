@@ -1924,12 +1924,6 @@
   "kind": "选项",
   "what": "选了固定用深色界面，立即生效"
  },
- "src/renderer/src/SettingsDialog.tsx\u0001SettingsDialog › toast()\u0001已改为${nativePictures ? '旧版' : '新版'}画面，Ctrl+R 重新加载后生效\u00010": {
-  "where": "设置 → 点保存后",
-  "kind": "提示条",
-  "what": "保存时改了「使用旧版画面」才弹出，提醒重新加载；填入的是旧版或新版",
-  "before": "已改为${nativePictures ? '旧版' : '新版'}画面，按 Ctrl+R 重新加载界面后生效"
- },
  "src/renderer/src/SettingsDialog.tsx\u0001SettingsDialog › <h2>\u0001设置\u00010": {
   "where": "设置 → 左上角",
   "kind": "标题",
@@ -2404,32 +2398,6 @@
   "where": "设置 → 直播画面 → 启动",
   "kind": "说明文字",
   "what": "告诉用户播放模式和同时播放几路不在这里，在顶栏播放菜单"
- },
- "src/renderer/src/SettingsDialog.tsx\u0001SettingsDialog › <h4>\u0001画面\u00010": {
-  "where": "设置 → 直播画面",
-  "kind": "标题",
-  "what": "新版、旧版画面切换这一组的小标题"
- },
- "src/renderer/src/SettingsDialog.tsx\u0001SettingsDialog › <strong>\u0001使用旧版画面\u00010": {
-  "where": "设置 → 直播画面 → 画面",
-  "kind": "标签",
-  "what": "开关：打开后改用旧的画面显示方式，保存并重新加载后生效"
- },
- "src/renderer/src/SettingsDialog.tsx\u0001SettingsDialog › <small>\u0001新版画面异常时临时切回，重新加载界面后生效\u00010": {
-  "where": "设置 → 直播画面 → 画面",
-  "kind": "说明文字",
-  "what": "旧版画面开关下的小字，说明什么时候该用、怎么生效",
-  "before": "每路画面改回独立的原生视图，新版画面出问题时临时切回；重新加载界面后生效"
- },
- "src/renderer/src/SettingsDialog.tsx\u0001SettingsDialog › 属性 aria-label\u0001使用旧版画面\u00010": {
-  "where": "设置 → 直播画面 → 画面",
-  "kind": "图标按钮名称",
-  "what": "使用旧版画面开关的名称，只给读屏软件念"
- },
- "src/renderer/src/SettingsDialog.tsx\u0001SettingsDialog › <p>\u0001现在用的是{inDomPlayers() ? '新版' : '旧版'}画面，保存并重新加载界面后切换。\u00010": {
-  "where": "设置 → 直播画面 → 画面",
-  "kind": "说明文字",
-  "what": "开关和正在用的画面不一致时显示；填入的是正在用新版还是旧版"
  },
  "src/renderer/src/SettingsDialog.tsx\u0001SettingsDialog › <h4>\u0001流畅度\u00010": {
   "where": "设置 → 直播画面",
@@ -4183,45 +4151,10 @@
   "kind": "内部用",
   "what": "重新抓取后小窗画面仍没恢复、再重建一次时写进开发日志"
  },
- "src/renderer/src/playerMode.ts\u0001declarePlayerHost › console.warn()\u0001[player] 界面内画面模式未能启用，已使用原生视图\u00010": {
+ "src/renderer/src/playerMode.ts\u0001declarePlayerHost › console.warn()\u0001[player] 画面未能接管，暂时无法播放\u00010": {
   "where": "后台日志（界面上不显示）",
   "kind": "内部用",
-  "what": "启动时新版画面模式没启用成功、改用旧版时写进开发日志"
- },
- "src/renderer/src/PlayerSurface.tsx\u0001NativePlayerSurface › <span>\u0001正在置顶弹幕窗播放\u00010": {
-  "where": "直播画面 → 画面位置（旧版画面）",
-  "kind": "状态文字",
-  "what": "这个直播间的画面正在置顶弹幕窗里播放时，原位置显示"
- },
- "src/renderer/src/PlayerSurface.tsx\u0001NativePlayerSurface › <span>\u0001正在小窗播放\u00010": {
-  "where": "直播画面 → 画面位置（旧版画面）",
-  "kind": "状态文字",
-  "what": "这个直播间的画面正在小窗里播放时，原位置显示"
- },
- "src/renderer/src/PlayerSurface.tsx\u0001NativePlayerSurface › <button>\u0001收回到这里\u00010": {
-  "where": "直播画面 → 画面位置（旧版画面）",
-  "kind": "按钮文字",
-  "what": "点了关掉小窗（或弹幕窗里的画面），回到这里播放"
- },
- "src/renderer/src/PlayerSurface.tsx\u0001NativePlayerSurface › transfer.run()\u0001收回画面\u00010": {
-  "where": "直播画面 → 画面位置（旧版画面）",
-  "kind": "报错",
-  "what": "收回失败时拼成「收回画面失败：原因」显示在按钮旁"
- },
- "src/renderer/src/PlayerSurface.tsx\u0001NativePlayerSurface › <div>\u0001画面未播放\u00010": {
-  "where": "直播画面 → 画面位置（旧版画面）",
-  "kind": "空状态",
-  "what": "这里还没有画面在播时显示；出错时换成错误原因"
- },
- "src/renderer/src/PlayerSurface.tsx\u0001NativePlayerSurface › <button>\u0001播放\u00010": {
-  "where": "直播画面 → 画面位置（旧版画面）",
-  "kind": "按钮文字",
-  "what": "画面未播放时出现，点了在这里开始播放"
- },
- "src/renderer/src/PlayerSurface.tsx\u0001NativePlayerSurface › <span>\u0001已暂时隐藏画面，播放保持连接\u00010": {
-  "where": "直播画面 → 画面位置（旧版画面）",
-  "kind": "状态文字",
-  "what": "弹出对话框或首次引导时画面被暂时藏起，原位置显示这句"
+  "what": "启动时主进程没有确认由主界面播放画面（很少见）时写进开发日志"
  },
  "src/renderer/src/PlayerSurfaceInDom.tsx\u0001PlayerSurfaceInDom › <span>\u0001正在置顶弹幕窗播放\u00010": {
   "where": "直播画面 → 画面位置",
@@ -14069,11 +14002,6 @@
   "kind": "内部用",
   "what": "补查抽奖时 B 站要求验证、暂停补查 5 分钟时写入日志"
  },
- "src/main/overlay-window.ts\u0001createPopoutWindow › title\u0001小窗播放\u00010": {
-  "where": "小窗播放窗口",
-  "kind": "标题",
-  "what": "小窗在系统里的窗口名；窗口没有标题栏，平时看不到"
- },
  "src/main/overlay-window.ts\u0001createOverlayWindow › title\u0001置顶弹幕\u00010": {
   "where": "置顶弹幕窗",
   "kind": "标题",
@@ -14159,6 +14087,11 @@
   "kind": "报错",
   "what": "应用正在退出时还要安放画面，显示在「画面未播放」的位置；很少见到"
  },
+ "src/main/player-view.ts\u0001PlayerViewService › new Error()\u0001播放器已关闭\u00011": {
+  "where": "直播画面 → 画面位置",
+  "kind": "报错",
+  "what": "主界面还没接管画面或刚重新加载时收到安放画面的请求，显示在「画面未播放」的位置；很少见到"
+ },
  "src/main/player-view.ts\u0001PlayerViewService › new Error()\u0001无效的播放器位置\u00010": {
   "where": "直播画面 → 画面位置",
   "kind": "报错",
@@ -14172,7 +14105,7 @@
  "src/main/player-view.ts\u0001PlayerViewService › new Error()\u0001无效的播放器显示策略\u00010": {
   "where": "直播画面 → 画面位置",
   "kind": "报错",
-  "what": "画面的显示方式（清晰／模糊／遮挡）不合规；正常操作不会出现"
+  "what": "画面的显示方式（清晰／遮挡）不合规；正常操作不会出现"
  },
  "src/main/player-view.ts\u0001PlayerViewService › new Error()\u0001无效的播放器全屏状态\u00010": {
   "where": "直播画面 → 画面位置",
@@ -14187,12 +14120,7 @@
  "src/main/player-view.ts\u0001PlayerViewService › title\u0001直播间 ${room.roomId}\u00010": {
   "where": "直播画面 → 标题",
   "kind": "标题",
-  "what": "旧版画面的标题（如系统媒体控件里的节目名），读不到主播名时顶替；{room.roomId} 是房间号"
- },
- "src/main/popout.ts\u0001PopoutService › title\u0001直播间 ${room.roomId}\u00010": {
-  "where": "小窗播放窗口 → 标题栏",
-  "kind": "标题",
-  "what": "旧版画面下自动重开小窗时的标题，没有主播名时用它顶替；{room.roomId} 是房间号"
+  "what": "画面的标题（如系统媒体控件里的节目名），读不到主播名时顶替；{room.roomId} 是房间号"
  },
  "src/main/preferences-files.ts\u0001readPreferences › new Error()\u0001设置文件超过 2 MB，无法导入\u00010": {
   "where": "设置 → 设置搬运 → 导入设置",
@@ -15191,10 +15119,10 @@
   "kind": "提示条",
   "what": "消费账本读写出错时弹出，10 秒内最多弹一次"
  },
- "src/main/player-dom.ts\u0001createDomPlayerHost › new Error()\u0001仅主窗口可选择画面模式\u00010": {
+ "src/main/player-dom.ts\u0001createDomPlayerHost › new Error()\u0001仅主窗口可播放画面\u00010": {
   "where": "后台报错",
   "kind": "内部用",
-  "what": "不是主窗口却申请选择画面模式时拒绝，只写进日志，界面不显示"
+  "what": "不是主窗口却申请接管画面时拒绝，只写进日志，界面不显示"
  },
  "src/main/sc-reservations.ts\u0001payThroughRevenue › new Error()\u0001付款前标题不符合预约条件\u00010": {
   "where": "顶栏 → 预约列表",

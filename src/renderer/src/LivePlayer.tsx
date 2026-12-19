@@ -1,10 +1,9 @@
 import { DEFAULT_QN, NO_PICTURE_STATUS, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, type PlayerUiState, streamUrl, shiftUrl, shiftListUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
 import type { LiveStatus } from '@shared/types'
-import type { OverlayPreferences } from '@shared/overlay'
 import type Mpegts from 'mpegts.js'
 import type Hls from 'hls.js'
 import type { HlsConfig } from 'hls.js'
-import { type CSSProperties, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   bufferedSeekTime, createLatencyState, decide, effectiveTarget, holdAtStart, jumpLead, type LatencyState, type LatencyTargets, playbackBuffer,
   recordStall, segmentedTargets, START_BUFFER,
@@ -132,22 +131,17 @@ function workerEnabled(): boolean {
 
 /**
  * The room's live picture, fetched through the main process (`kaleido-stream://`). Nothing is fetched until the user
- * opens it; offline rooms wait and start when the room goes live while it is still open.
+ * opens it; offline rooms wait and start when the room goes live while it is still open. It lives in the main page,
+ * inside the container the registry moves between surfaces (DomPlayers.tsx), and draws nothing but the picture: the
+ * surface around it draws the stage and the controls.
  */
-export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'column', background = 0, videoPosition = { x: 0.5, y: 0.5 }, fullscreen = false, effect = 'clear', listening, requested, visible, embedded = false }: {
-  /**
-   * Option B: the player is a part of the main page, inside the container the registry moves between surfaces, and not
-   * the whole of a native view's page. It then draws nothing but the picture and takes no layout rules of its own.
-   */
-  embedded?: boolean
-  videoPosition?: OverlayPreferences['videoPosition']
-  /** Overlay padding only; the decoded picture keeps its original opacity. */
-  background?: number
+export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'column', fullscreen = false, effect = 'clear', listening, requested, visible }: {
   listening: boolean
   requested: boolean
   visible: boolean
   fullscreen?: boolean
-  effect?: 'clear' | 'blur' | 'conceal'
+  /** `conceal`: under a modal, 超分 and 补帧 stop and give the graphics card back; the picture itself stays. */
+  effect?: 'clear' | 'conceal'
   roomId: number
   liveStatus: LiveStatus | undefined
   /** Shown by the system media controls. */
@@ -219,7 +213,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const shiftRef = useRef(shift); shiftRef.current = shift
   const shiftNow = useRef<number>(undefined)
   const [shiftSeen, setShiftSeen] = useState<ShiftPosition>()
-  // A native player's own page has no toast stack. Send the notice to the controls over the picture.
+  // Shown by the controls over the picture (PlayerChrome), in every window that shows the room.
   const [shiftNotice, setShiftNotice] = useState<string>()
   useEffect(() => {
     if (!shiftNotice) return
@@ -521,7 +515,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           const error = () => fail('轮播视频中断')
           media.addEventListener('ended', ended); media.addEventListener('error', error)
           nativeCleanup = () => { media.removeEventListener('ended', ended); media.removeEventListener('error', error); media.pause(); media.removeAttribute('src'); media.removeAttribute('crossorigin'); media.load() }
-          await awaitPlaybackStart(() => playRound(media, streamUrl(roomId, qn, Date.now(), owner), info.round!, startup.signal, embedded && media === el), startup.signal, ROUND_START_TIMEOUT_MS)
+          await awaitPlaybackStart(() => playRound(media, streamUrl(roomId, qn, Date.now(), owner), info.round!, startup.signal, media === el), startup.signal, ROUND_START_TIMEOUT_MS)
           playing(media)
           return
         }
@@ -801,17 +795,17 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   useEffect(() => {
     const state: PlayerUiState = { roomId, phase, message, qualities, current, requestedQuality: qn, audioOnly, soundOnly: soundOnly && !audioOnly, volume, latency, buffer, starting, round, stream, enhancement, interpolation, comparing: processed && comparing, videoSize,
       ...(shift !== undefined ? { shift: shiftReport(shift) } : {}), shiftNotice }
-    // In the page (option B) the controls are in this page too: they are told here, at once, and the main process
-    // passes the state on only to the other windows.
-    if (embedded) acceptPlayerUi(state)
+    // The controls are in this page too: they are told here, at once, and the main process passes the state on only to
+    // the other windows.
+    acceptPlayerUi(state)
     void window.api.player.reportUi(state).catch(() => {})
   }, [roomId, phase, message, qualities, current, qn, audioOnly, soundOnly, level, listening, latency, buffer, starting, round, stream, enhancement, interpolation, processed, comparing, videoSize, shift, shiftSeen, shiftNotice])
   // Nothing to compare with once the processed picture is gone: the next one starts on itself, not on the original.
   useEffect(() => { if (!processed) setComparing(false) }, [processed])
   const enhanced = processed && !comparing
-  // Embedded, it has names of its own: the surface around it draws the `live-player` stage and its controls.
-  return <div className={`${embedded ? 'live-source' : 'live-player'} variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}${effect === 'blur' ? ' background-blur' : ''}`} data-room-id={roomId} style={{ '--player-backdrop': String(background), '--player-position': `${videoPosition.x * 100}% ${videoPosition.y * 100}%` } as CSSProperties}>
-    <div className={embedded ? 'live-source-stage' : 'live-player-stage'}><video ref={video} playsInline style={{visibility: phase === 'playing' && !audioOnly && !enhanced ? 'visible' : 'hidden'}}/>
+  // Names of its own: the surface around it draws the `live-player` stage and its controls.
+  return <div className={`live-source variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}`} data-room-id={roomId}>
+    <div className="live-source-stage"><video ref={video} playsInline style={{visibility: phase === 'playing' && !audioOnly && !enhanced ? 'visible' : 'hidden'}}/>
       <canvas ref={canvas} className="enhanced-video" aria-hidden style={{ visibility: enhanced ? 'visible' : 'hidden' }}/><audio ref={audio} hidden/></div>
   </div>
 }

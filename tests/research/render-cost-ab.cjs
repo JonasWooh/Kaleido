@@ -127,14 +127,8 @@ const cases = {
       await ui.frames()
     })
   },
-  async playerStyles({ ui, url, win }) {
-    await win.loadURL(`${url}?probe=player#player`)
-    await ui.wait('document.documentElement.classList.contains("player-page") && [...document.styleSheets].some(sheet => sheet.href)')
-    await ui.frames()
-    return ui.evaluate(`({ cssBytes: performance.getEntriesByType('resource')
-      .filter(entry => new URL(entry.name).pathname.endsWith('.css'))
-      .reduce((total, entry) => total + entry.decodedBodySize, 0) })`)
-  },
+  // The player page's style size (`#player`) was measured here until that page was removed with the native pictures
+  // on 2026-12-18; its results stay in docs/performance-review-2026-11-24.md.
 }
 
 app.whenReady().then(async () => {

@@ -14,15 +14,15 @@ interface Deps {
   window: () => UiWindow | null
   playerView: Pick<PlayerViewService, 'setDomHost'>
   playback: Pick<PlaybackCoordinator, 'releaseClient'>
-  popout: Pick<PopoutService, 'setHosted' | 'releaseWindow' | 'takeRestore' | 'childBounds' | 'adopt'>
-  overlay: Pick<OverlayService, 'setHosted' | 'releasePicture' | 'wantsPicture' | 'adoptPicture'>
+  popout: Pick<PopoutService, 'releaseWindow' | 'takeRestore' | 'childBounds' | 'adopt'>
+  overlay: Pick<OverlayService, 'releasePicture' | 'wantsPicture' | 'adoptPicture'>
 }
 
 /**
- * Option B of plan-video-in-dom: the main page decodes and draws every picture. The picture window is a window that
+ * The main page decodes and draws every picture (plan-video-in-dom, option B). The picture window is a window that
  * page opens for itself, and the overlay's picture a page it opens that becomes a view under the overlay's messages.
  * This is the main process's side of one such round: which page hosts, what it may open, and taking everything back
- * when the page reloads, crashes or closes. A page that never declares option B runs as before.
+ * when the page reloads, crashes or closes. Nothing plays until a page has declared itself.
  */
 export function createDomPlayerHost(deps: Deps) {
   const watched = new WeakSet<WebContents>()
@@ -34,9 +34,8 @@ export function createDomPlayerHost(deps: Deps) {
   }
   /**
    * The page is gone (or starting over): its picture window, its sessions and its leases go with it. The overlay loses
-   * only its picture and stays as it is, messages only, until the next page says how pictures live: falling back to a
-   * native picture meanwhile would start a stream of its own on every reload of the main window. The picture window's
-   * room is kept, and the next page opens that window again.
+   * only its picture and stays as it is, messages only, until the next page declares itself and gives it a new one. The
+   * picture window's room is kept, and the next page opens that window again.
    */
   const end = (contents: WebContents): void => {
     if (host !== contents) return
@@ -62,22 +61,18 @@ export function createDomPlayerHost(deps: Deps) {
   }
   return {
     get host(): WebContents | undefined { return host },
-    /** The main page says, once per load and before it plays anything, where pictures live this round. */
-    declare(sender: WebContents, inDom: unknown): PlayerHostState {
+    /** The main page says, once per load and before it plays anything, that it plays the pictures this round. */
+    declare(sender: WebContents): PlayerHostState {
       const win = deps.window()
-      if (!win || win.isDestroyed() || win.webContents !== sender) throw new Error('仅主窗口可选择画面模式')
+      if (!win || win.isDestroyed() || win.webContents !== sender) throw new Error('仅主窗口可播放画面')
       if (host) end(host)
-      deps.overlay.setHosted(inDom === true)
-      deps.popout.setHosted(inDom === true)
-      if (inDom === true) {
-        host = sender
-        // The page keeps decoding for its picture window while its own window is minimized or hidden.
-        sender.setBackgroundThrottling(false)
-        deps.playerView.setDomHost(sender)
-        watch(sender, win)
-      }
-      const popout = host === sender ? deps.popout.takeRestore() : undefined
-      return { inDom: host === sender, hidden: hidden(), ...(popout !== undefined ? { popout } : {}) }
+      host = sender
+      // The page keeps decoding for its picture window while its own window is minimized or hidden.
+      sender.setBackgroundThrottling(false)
+      deps.playerView.setDomHost(sender)
+      watch(sender, win)
+      const popout = deps.popout.takeRestore()
+      return { hidden: hidden(), ...(popout !== undefined ? { popout } : {}) }
     },
     /** For the main window's open handler: the answer for the two pages the main page draws, nothing for any other. */
     windowOpen(details: Pick<HandlerDetails, 'url' | 'frameName'>): WindowOpenHandlerResponse | undefined {

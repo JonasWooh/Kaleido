@@ -1,7 +1,7 @@
 import { app, BaseWindow, BrowserWindow, Menu, WebContentsView, type Input, type WebContents, type BaseWindowConstructorOptions, type WebPreferences } from 'electron'
 import { watchCover } from './window-cover'
 
-/** A native container with the video below a transparent, independently interactive UI. */
+/** A native container with a transparent, independently interactive UI view (the overlay's picture can go under it). */
 export type UiWindow = BaseWindow & Pick<BrowserWindow, 'webContents' | 'loadURL' | 'loadFile'>
 
 export function isReloadInput(input: Pick<Input, 'code' | 'control' | 'meta' | 'alt'>): boolean {
@@ -96,5 +96,5 @@ export function uiWindow(contents: WebContents): UiWindow | null {
 export function uiWindows(): UiWindow[] { return BaseWindow.getAllWindows().filter(win => 'webContents' in win && !auxiliary.has(win)) as UiWindow[] }
 
 const auxiliary = new WeakSet<BaseWindow>()
-/** A window a UI page opened and draws itself (the picture window of option B). It is no UI renderer of its own. */
+/** A window a UI page opened and draws itself (the picture window). It is no UI renderer of its own. */
 export function markAuxiliaryWindow(win: BaseWindow): void { auxiliary.add(win) }

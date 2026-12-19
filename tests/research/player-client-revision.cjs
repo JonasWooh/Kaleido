@@ -1,3 +1,5 @@
+// Ran against the rooms' own player pages (native views), removed on 2026-12-18; kept for its history and no longer
+// runnable (run-player-research.cjs refuses it). Frame and layout costs in the page: video-in-dom E3 and E7.
 const assert = require('node:assert/strict')
 const { writeFileSync } = require('node:fs')
 const { join } = require('node:path')

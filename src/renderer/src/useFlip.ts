@@ -1,5 +1,4 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef } from 'react'
-import { watchPlayerMotion } from './playerLayout'
 
 const shifts = new WeakMap<HTMLElement, Animation>()
 const CAPTURE_HOLD_MS = 1000
@@ -10,7 +9,6 @@ export function animateShift(element: HTMLElement, distance: number, duration = 
   const animation = element.animate([{ transform: `translateX(${distance}px)` }, { transform: 'none' }], { duration, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' })
   shifts.set(element, animation)
   animation.onfinish = () => { if (shifts.get(element) === animation) shifts.delete(element) }
-  watchPlayerMotion(element, animation)
 }
 
 /** Read current visual positions, then replace each old animation with one continuous move. */

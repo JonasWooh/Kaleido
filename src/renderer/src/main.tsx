@@ -1,11 +1,8 @@
 import { DEFAULT_PALETTE, validPalette } from '../../shared/palette'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 // Keep this entry free of React, icons and application CSS so the HTML shell can paint first.
-const page = location.hash
-const main = !['#player', '#overlay', '#popout'].includes(page)
-if (page === '#player') document.documentElement.classList.add('player-page')
-if (page === '#overlay') document.documentElement.classList.add('overlay-page')
-if (page === '#popout') document.documentElement.classList.add('popout-root')
+const main = location.hash !== '#overlay'
+if (!main) document.documentElement.classList.add('overlay-page')
 if (main) {
   document.querySelector<HTMLElement>('.startup-shell')!.hidden = false
   try {
@@ -60,6 +57,6 @@ if (main) {
   const fallback = setTimeout(() => { cancelAnimationFrame(frame); void mount() }, 80)
   const frame = requestAnimationFrame(() => { clearTimeout(fallback); setTimeout(() => void mount(), 0) })
 } else {
-  // Transparent overlays and native video views never display the main-window shell.
+  // The transparent overlay never displays the main-window shell.
   void mount()
 }

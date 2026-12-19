@@ -81,7 +81,7 @@ function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   if (!started) {
     started = true
-    if (['#player', '#popout', '#overlay'].includes(location.hash))
+    if (location.hash === '#overlay')
       listen(window.api.player.onTimelinesChanged, window.api.player.timelines, acceptTimelines)
     else listen(window.api.recorder.onChanged, window.api.recorder.get, accept)
   }

@@ -399,57 +399,10 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await hidden(false); await ui.wait('document.querySelector("[data-event-id=hidden-1]")')
   await ui.evaluate('delete document.hidden;void 0')
 
-  // The volume slider follows the hand; the level reported back by the player arrives later.
-  const commands = [], channels = ['player:attach', 'player:command']
+  // The wall over the three open rooms (the volume slider and the frame that lands when focus is left are checked on a
+  // real picture: tests/integration/player.cjs).
   const handle = (channel, fn) => { ipcMain.removeHandler(channel); ipcMain.handle(channel, async (_event, ...args) => ({ ok: true, data: await fn(...args) })) }
   try {
-    handle('player:attach', specs => specs.map(spec => ({ id: spec.id, state: { roomId: spec.roomId, surfaceId: spec.id, revision: Date.now(), variant: spec.variant, listening: true, requested: true, visible: true, effect: 'clear' } })))
-    handle('player:command', command => { commands.push(command) })
-    const report = volume => send('player:ui-changed', { roomId: 456, phase: 'playing', qualities: [], audioOnly: false, volume: { volume, muted: false }, latency: 'normal', starting: false, round: false })
-    await ui.click(`${slot(456)} .player-toggle`); await ui.wait(`document.querySelector('${slot(456)} .player-volume-trigger')`)
-    report(0.6); await ui.wait(`document.querySelector('${slot(456)} .player-volume-trigger').dataset.tipTitle?.includes('60%') || document.querySelector('${slot(456)} .player-volume-trigger').title.includes('60%')`)
-    await ui.evaluate(`document.querySelector('${slot(456)} .player-volume-trigger').click()`); await ui.wait('document.querySelector(".player-volume-panel:popover-open")')
-    const drag = value => ui.evaluate(`(()=>{const el=document.querySelector('.player-volume-panel:popover-open input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'${value}');el.dispatchEvent(new Event('input',{bubbles:true}));return el.value})()`)
-    assert.deepEqual([await drag(0.7), await drag(0.9)], ['0.7', '0.9'], 'the slider shows the chosen level without waiting for the report')
-    await require('../support/ui.cjs').until(() => commands.some(command => command.action === 'volume' && command.value === 0.9), 'volume command sent')
-    report(0.9); await ui.frames()
-    assert.equal(await ui.evaluate('document.querySelector(".player-volume-panel:popover-open input").value'), '0.9')
-    await ui.evaluate('document.querySelector(".player-volume-panel:popover-open").hidePopover()')
-
-    // Leaving focus lands the picture's frame on the column's stage. The column's player first mounts as a
-    // placeholder of another height; a frame sized for that stops short of the picture it stands in for.
-    const frame = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#246"/></svg>').toString('base64')
-    handle('player:still', () => frame)
-    const playing = surface => `document.querySelector('${surface} .player-surface.is-active .live-player.phase-playing')`
-    await ui.evaluate(`(()=>{delete document.startViewTransition;window.landing={};window.landingObserver=new MutationObserver(()=>{
-      if(document.documentElement.classList.contains('focus-morphing')){window.landing.seen=true;return}
-      if(!window.landing.seen||window.landing.still)return
-      const box=el=>{const r=el?.getBoundingClientRect();return r?[r.x,r.y,r.width,r.height]:null}
-      window.landing.still=box(document.querySelector('.focus-still'));window.landing.stage=box(document.querySelector('${slot(456)} .room-column .live-player-stage'))})
-      window.landingObserver.observe(document.documentElement,{attributes:true,attributeFilter:['class']})})()`)
-    await ui.wait(playing(`${slot(456)} .room-column`))
-    // A picture height the user chose, unlike the placeholder's.
-    await ui.evaluate(`(()=>{const grip=document.querySelector('${slot(456)} .live-player-resize');grip.focus();for(let i=0;i<4;i++)grip.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));void 0})()`)
-    await ui.wait(`document.querySelector('${slot(456)} .live-player-resize')?.getAttribute('aria-valuenow') === '280'`)
-    await ui.click(`${slot(456)} .room-header .focus-toggle`); await ui.wait(`document.querySelector('${slot(456)}.is-focused') && !document.documentElement.classList.contains('focus-morphing')`)
-    report(0.9); await ui.wait(playing(`${slot(456)} .focus-player`))
-    await ui.evaluate('window.landing={};void 0')
-    await ui.click(`${slot(456)} .focus-exit`); await ui.wait('!document.querySelector(".app.is-focus") && !document.documentElement.classList.contains("focus-morphing")')
-    const landing = await ui.evaluate('(()=>{window.landingObserver.disconnect();document.startViewTransition=undefined;localStorage.removeItem("player.height.v1");return window.landing})()')
-    const stage = reducedMotion
-      ? await ui.evaluate(`(()=>{const r=document.querySelector('${slot(456)} .room-column .live-player-stage')?.getBoundingClientRect();return r?[r.x,r.y,r.width,r.height]:null})()`)
-      : landing.stage
-    assert(stage, 'the column picture is mounted after leaving focus')
-    const [, windowHeight] = win.getContentSize()
-    const expectedStageHeight = Math.min(280, stage[2] * 9 / 16, windowHeight * 0.7)
-    assert(Math.abs(stage[3] - expectedStageHeight) < 1, 'the restored picture height respects the column and window aspect caps')
-    if (!reducedMotion) {
-      assert(landing.still && stage, `the frame is still over the column's stage when the transition ends: ${JSON.stringify(landing)}`)
-      const [stageX, stageY, stageW, stageH] = stage, width = Math.min(stageW, stageH * 16 / 9), height = width * 9 / 16
-      const expected = [stageX + (stageW - width) / 2, stageY + (stageH - height) / 2, width, height]
-      assert(landing.still.every((value, i) => Math.abs(value - expected[i]) <= 1), `the frame lands on the picture's own rectangle: ${JSON.stringify(landing)} expected ${JSON.stringify(expected)}`)
-    }
-
     await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,metaKey:window.api.platform==="darwin",bubbles:true,cancelable:true}));void 0')
     await ui.wait('document.querySelector(".app.is-wall") && document.querySelectorAll(".wall-tile").length===3')
     assert.equal(await ui.evaluate('document.querySelectorAll(".wall-tile").length'), 3, 'the wall is made from the three open rooms')
@@ -480,10 +433,8 @@ exports.run = async ({ ui, win, send, data, join }) => {
     await ui.wait('!document.querySelector(".app.is-wall")')
     await ui.wait('document.querySelector("[data-event-id=wall-asleep]")', 'a sleeping column catches up after the wall exits')
   } finally {
-    // The fixture removes its own channels; `player:command` and `player:still` were added here.
-    ipcMain.removeHandler('player:command'); ipcMain.removeHandler('player:still'); ipcMain.removeHandler('room:refresh')
-    handle('player:attach', () => [])
-    void channels
+    // The fixture removes its own channels; `room:refresh` was added here.
+    ipcMain.removeHandler('room:refresh')
   }
 
   // The account (audit 2026-12-17, P01). A stored login whose check failed is not shown as logged out; 重试 asks again.

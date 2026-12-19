@@ -1,4 +1,4 @@
-// What E3, E4 and E7 need from either mode: A (a native view per room) and B (pictures in the page), same procedure.
+// What E3, E4 and E7 need from the page. Mode A (a native view per room) was removed on 2026-12-18; only B is left.
 const { setTimeout: delay } = require('node:timers/promises')
 const { app } = require('electron')
 const { until, page } = require('../../support/ui.cjs')
@@ -9,15 +9,14 @@ const mean = values => values.length ? values.reduce((sum, value) => sum + value
 
 module.exports = (context, mode) => {
   const { ui, views, win } = context
-  const inDom = mode === 'b'
+  if (mode !== 'b') throw new Error('旧版画面（A）已于 2026-12-18 删除，只能运行 --mode=b')
   const api = {
     slot, delay, until, percentile, mean, mode,
     /** Runs `code` (an expression using `video`) where the room's decoding element lives. */
-    source: (roomId, code) => inDom ? ui.evaluate(`(video=>video?(${code}):null)(window.__playerProbe.room(${roomId})?.video)`)
-      : (views.contentsFor(roomId)?.executeJavaScript(`(video=>video?(${code}):null)(document.querySelector('video'))`) ?? Promise.resolve(null)),
-    /** The element a viewer of the picture window looks at: the room's own video (A) or its mirror (B), and its page. */
-    shownPage: roomId => inDom ? page(context.popoutChild().webContents) : page(views.contentsFor(roomId)),
-    shownVideo: () => inDom ? 'document.querySelector("video.player-mirror")' : 'document.querySelector("video")',
+    source: (roomId, code) => ui.evaluate(`(video=>video?(${code}):null)(window.__playerProbe.room(${roomId})?.video)`),
+    /** The element a viewer of the picture window looks at: the room's mirror, and its page. */
+    shownPage: () => page(context.popoutChild().webContents),
+    shownVideo: () => 'document.querySelector("video.player-mirror")',
     async join(roomId, play = true) {
       if (!await ui.evaluate(`Boolean(document.querySelector('${slot(roomId)}'))`)) {
         await ui.fill('.join-form input', String(roomId)); await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
@@ -31,8 +30,8 @@ module.exports = (context, mode) => {
     countWaiting: roomId => api.source(roomId, '(video.__waits??=(video.addEventListener("waiting",()=>video.__waits.n++),{n:0})).n'),
     async popout(roomId) {
       await ui.click(`${slot(roomId)} [aria-label="小窗播放"]`)
-      await until(() => views.state(roomId).variant === 'popout' && (inDom ? Boolean(context.popoutChild()) : views.state(roomId).visible === true), 'picture window shows the room', 15000)
-      if (inDom) await until(async () => (await ui.evaluate(`window.__playerProbe.state(${roomId})`))?.mirrorState?.frames > 0, 'mirror shows frames', 15000)
+      await until(() => views.state(roomId).variant === 'popout' && Boolean(context.popoutChild()), 'picture window shows the room', 15000)
+      await until(async () => (await ui.evaluate(`window.__playerProbe.state(${roomId})`))?.mirrorState?.frames > 0, 'mirror shows frames', 15000)
     },
     processes: () => app.getAppMetrics().map(item => ({ type: item.type, pid: item.pid, name: item.name, cpu: item.cpu?.percentCPUUsage ?? 0, workingSetKB: item.memory?.workingSetSize ?? 0 })),
     /** Sums of one sampling instant, every process counted once. */

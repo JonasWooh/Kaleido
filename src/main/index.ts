@@ -63,7 +63,7 @@ import { LedgerService } from './ledger'
 import { SqliteLedgerDb } from './ledger-db'
 import { DEFAULT_PLAYBACK_MODE, STREAM_SCHEME } from '../shared/player'
 import { OverlayService } from './overlay'
-import { createOverlayWindow, createPopoutWindow } from './overlay-window'
+import { createOverlayWindow } from './overlay-window'
 import { PopoutService } from './popout'
 import { chooseUserData } from './user-data'
 import { DISK_CACHE_BYTES, OFFLINE_FILE, prepareRecords, recordsToStage, requestRecordsFolder, stageRecords, storageUsage, type RecordsPlace } from './storage'
@@ -202,7 +202,7 @@ app.whenReady().then(() => {
   })
   initHttp(jar)
   const { playerView, playback, streams } = createPlayerRuntime({ handle, sessionReady, settings,
-    room: id => rooms.info(id), mainWindow: () => mainWindow, shift: (id, tape) => recorder.shift(id, tape),
+    room: id => rooms.info(id), shift: (id, tape) => recorder.shift(id, tape),
     timelines: () => recorder.shifts(), broadcast: (roomId, liveTime) => recorder.broadcast(roomId, liveTime), liveTap: roomId => recorder.liveTap(roomId) })
   const auth = new AuthService(jar)
   const sender = new DanmakuSender(auth, jar, roomId => rooms.info(roomId)?.anchorUid)
@@ -255,17 +255,16 @@ app.whenReady().then(() => {
   })
   const popout = new PopoutService({
     file: join(app.getPath('userData'), 'popout.json'),
-    createWindow: (bounds) => createPopoutWindow(bounds, { preload: join(__dirname, '../preload/index.js'), load: (win) => { markIpcPage(win.webContents, 'popout'); loadRenderer(win, 'popout') } }),
     displays: () => ({ workAreas: screen.getAllDisplays().map((d) => d.workArea), primary: screen.getPrimaryDisplay().workArea }),
     publish: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.popoutChanged, state) },
   })
   void popout.load()
-  // Pictures in the page (option B): the main page declares it once per load; see player-dom.ts.
+  // The main page plays every picture and declares itself once per load; see player-dom.ts.
   const domPlayers = createDomPlayerHost({ window: () => mainWindow, playerView, playback, popout, overlay })
-  handleWithEvent(IPC.playerHost, async (event, inDom: unknown) => {
+  handleWithEvent(IPC.playerHost, async (event) => {
     try {
       await sessionReady
-      return { ok: true, data: domPlayers.declare(event.sender, inDom) }
+      return { ok: true, data: domPlayers.declare(event.sender) }
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
 

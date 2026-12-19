@@ -2,7 +2,7 @@ import { POPOUT_WINDOW_NAME } from '@shared/player'
 import { type ChildDocument, prepareChildWindow } from './childWindow'
 
 /**
- * The picture window of option B: an `about:blank` window this page opens and draws (React portal, see DomPlayers.tsx).
+ * The picture window: an `about:blank` window this page opens and draws (React portal, see DomPlayers.tsx).
  * It is the same origin and the same process, so the room's player stays in this page and the window shows a mirror of
  * it. The main process allows exactly this one window and gives it its frame, place and always-on-top level.
  */

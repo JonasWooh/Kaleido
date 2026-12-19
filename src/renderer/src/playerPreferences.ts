@@ -3,7 +3,7 @@ import { STORAGE_KEYS } from '../../shared/storageKeys'
 
 /**
  * A player setting that every picture shares, kept in localStorage. Every reader hears of a change: in this page at once,
- * in the others (a native picture's own page, the overlay's) by the storage event. It is read anew each time, so what a
+ * in the others (the overlay's) by the storage event. It is read anew each time, so what a
  * settings import wrote is what the next reader gets.
  */
 export interface SharedPreference<T> {

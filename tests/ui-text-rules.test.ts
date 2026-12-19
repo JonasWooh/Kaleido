@@ -84,7 +84,7 @@ test('a place in the settings names a page the settings dialog has', () => {
 })
 
 /** Entries kept from before the checks. Fixing one lowers this; nothing raises it (a new entry states its exception). */
-// 44 on `main`; three of them name a key and are written with `keyLabel` on this branch, which also made them fit.
+// 43 on `main`; two of them name a key and are written with `keyLabel` on this branch, which also made them fit.
 const LEGACY_LEFT = 41
 
 test('a text joins the known list only as a payment, privacy or cannot-be-undone statement', () => {

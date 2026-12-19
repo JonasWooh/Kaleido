@@ -1,3 +1,5 @@
+// Ran against a room's own player page (a native view), removed on 2026-12-18; kept for its history and no longer
+// runnable (run-player-research.cjs refuses it). 超分 and 补帧 in the page: tests/integration/player.cjs and E8.
 const assert = require('node:assert/strict')
 const { writeFileSync } = require('node:fs')
 const { join } = require('node:path')

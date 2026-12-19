@@ -1,6 +1,5 @@
 import { memo, type PointerEvent as ReactPointerEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { openRoomMenu } from './roomMenu'
-import { addLayoutMotion, schedulePlayerLayout } from './playerLayout'
 import { type RoomView, useRoomProjection } from './useRooms'
 import { usePresence } from './usePresence'
 
@@ -140,20 +139,9 @@ export function RoomStrip({ rooms, container, paused = false, onSelect, onMove }
     return () => { observer.disconnect(); mutation.disconnect() }
   }, [container, ids])
   const presence = usePresence(rooms.some(room => clipped.has(room.info.roomId)), STRIP_EXIT_MS)
-  const fold = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => () => cancelDrag.current?.(), [ids, paused, presence.closing])
-  // It moves the columns below it, video included. While its row is growing or closing, the pictures are placed again
-  // every frame, in the frame that moved them; a resize observer alone would follow one frame behind.
-  useLayoutEffect(() => {
-    schedulePlayerLayout()
-    const moving = fold.current?.getAnimations() ?? []
-    if (!moving.length) return
-    const stop = addLayoutMotion(() => {})
-    void Promise.allSettled(moving.map(animation => animation.finished)).then(() => { stop(); schedulePlayerLayout() })
-    return stop
-  }, [presence.mounted, presence.closing])
   if (!presence.mounted) return null
-  return <div className="room-strip-fold" ref={fold} data-leaving={presence.closing || undefined} inert={presence.closing}><div className="room-strip-clip">
+  return <div className="room-strip-fold" data-leaving={presence.closing || undefined} inert={presence.closing}><div className="room-strip-clip">
     <nav className="room-strip" ref={nav} aria-label="已打开的直播间">
       {rooms.map(room => <RoomChip key={room.info.roomId} room={room} visible={!clipped.has(room.info.roomId)} paused={paused} onSelect={select} onDrag={drag} onStep={step}/>)}
     </nav>

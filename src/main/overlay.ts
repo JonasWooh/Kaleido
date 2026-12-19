@@ -89,32 +89,23 @@ export class OverlayService {
   private saveTimer?: ReturnType<typeof setTimeout>
   private videoPositionPreview?: OverlayVideoPosition
   /**
-   * Option B (player-dom.ts): the main page plays every room itself, so it also draws this window's picture, into a
-   * page of its own that becomes `picture`, a view under this window's page. This page draws the controls over it.
+   * The main page plays every room itself (player-dom.ts), so it also draws this window's picture, into a page of its
+   * own that becomes `picture`, a view under this window's page. This page draws the controls over it.
+   * The contents are kept apart: a view no longer gives its contents once they are destroyed.
    */
-  private hosted = false
-  /** The contents are kept apart: a view no longer gives its contents once they are destroyed. */
   private picture?: { view: WebContentsView; contents: WebContents }
 
   constructor(private readonly deps: Deps) {}
 
-  setHosted(hosted: boolean): void {
-    if (this.hosted === hosted) return
-    this.hosted = hosted
-    this.videoPositionPreview = undefined
-    this.dropPicture()
-    this.publish()
-  }
-
   /** Whether the main page may give this window its picture now: open on a room, set to show the picture. */
   wantsPicture(): boolean {
-    return this.hosted && !!this.deps.pictureView && !!this.win && !this.win.isDestroyed() && this.roomId !== undefined && this.prefs.showVideo
+    return !!this.deps.pictureView && !!this.win && !this.win.isDestroyed() && this.roomId !== undefined && this.prefs.showVideo
   }
 
   /**
    * The page the main page opened for the picture. It fills the window under the messages and never takes input: the
-   * page above gets every click, as it does over a native picture. Returned as Electron's `createWindow` requires, also
-   * when it is no longer wanted; it is then closed a moment later.
+   * page above gets every click. Returned as Electron's `createWindow` requires, also when it is no longer wanted; it is
+   * then closed a moment later.
    */
   adoptPicture(contents: WebContents): WebContents {
     const win = this.win
@@ -169,7 +160,7 @@ export class OverlayService {
   state(): OverlayState {
     return { open: !!this.win, roomId: this.roomId, roomName: this.roomName, liveStatus: this.liveStatus, ...(this.connection ? { connection: this.connection } : {}), locked: this.locked,
       display: this.display, preferences: { ...this.prefs, videoPosition: { ...this.prefs.videoPosition } },
-      ...(this.hosted ? { pagePicture: true } : {}), videoPositionPreview: this.videoPositionPreview && { ...this.videoPositionPreview }, shortcut: OVERLAY_SHORTCUT, shortcutRegistered: this.shortcutRegistered }
+      videoPositionPreview: this.videoPositionPreview && { ...this.videoPositionPreview }, shortcut: OVERLAY_SHORTCUT, shortcutRegistered: this.shortcutRegistered }
   }
 
   /** Opens the window for a room, or switches it to that room. It starts unlocked so it can be placed. */
@@ -338,18 +329,14 @@ export class OverlayService {
     this.shortcutRegistered = false
   }
 
-  /** Both windows follow the same state: the main window for its buttons, the overlay for its look. */
+  /**
+   * Both windows follow the same state: the main window for its buttons and the picture it draws here, the overlay for
+   * its look.
+   */
   private publish(): void {
     const state = this.state()
     this.deps.publish(state)
-    // The main page's picture page reads the overlay's state in the main page itself.
-    if (this.win && !this.win.isDestroyed()) for (const view of this.win.contentView.children) {
-      if (view !== this.picture?.view && 'webContents' in view) {
-        // A view gives no contents any more once they are destroyed.
-        const contents = (view as WebContentsView).webContents as WebContents | undefined
-        if (contents && !contents.isDestroyed()) contents.send(IPC.overlayChanged, state)
-      }
-    }
+    if (this.win && !this.win.isDestroyed() && !this.win.webContents.isDestroyed()) this.win.webContents.send(IPC.overlayChanged, state)
   }
 
   private scheduleSave(): void {

@@ -16,34 +16,12 @@ module.exports = async ({ harness, report, save, output, flag }) => {
     '小窗和置顶窗里的输入法（小窗内目前没有输入框）',
     '主进程的崩溃恢复对话框（E9 的恢复入口）',
   ]
-  await harness({ inDom: true, fixture: { width: 1280, height: 720, bitrate: 2500000 }, research: async context => {
+  await harness({ fixture: { width: 1280, height: 720, bitrate: 2500000 }, research: async context => {
     const lib = require('./lib.cjs')(context), { ui, win, views, overlay, popout, popoutChild, leases, domHost, dir } = context
     const { page } = require('../../support/ui.cjs')
     const checks = report.checks = []
     const pass = (name, detail = {}) => { checks.push({ name, ok: true, ...detail }); save(); console.log(`E6 ok: ${name}`) }
     report.display = { scaleFactor: screen.getPrimaryDisplay().scaleFactor, displays: screen.getAllDisplays().length, primary: screen.getPrimaryDisplay().size }
-    /** 设置 → 直播画面 → 使用旧版画面, then 保存. The mode itself changes with the next load of the page. */
-    const switchPictureMode = async native => {
-      await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=player]')
-      await ui.wait('document.querySelector(\'.settings-modal input[aria-label="使用旧版画面"]\')')
-      const box = 'document.querySelector(\'.settings-modal input[aria-label="使用旧版画面"]\')'
-      if (await ui.evaluate(`${box}.checked`) !== native) await ui.click('.settings-modal input[aria-label="使用旧版画面"]')
-      await ui.wait(`[...document.querySelectorAll('.settings-modal .hint')].some(p=>p.textContent.includes('现在用的是${native ? '新版' : '旧版'}画面'))`)
-      const shot = native ? `settings-picture-mode${flag('file') ? '-file' : ''}.png` : undefined
-      if (shot) {
-        // After the dialog's fade and the tab switch have finished, so the picture is the settled page.
-        await ui.settled('.settings-modal')
-        const rect = await ui.evaluate('(()=>{const r=document.querySelector(".settings-modal").getBoundingClientRect();return {x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)}})()')
-        writeFileSync(join(output, shot), (await win.webContents.capturePage(rect)).toPNG())
-      }
-      await ui.button('.settings-modal', '保存')
-      await ui.wait('!document.querySelector(".settings-modal")')
-      await ui.wait(`[...document.querySelectorAll('.toast')].some(t=>t.textContent.includes('已改为${native ? '旧版' : '新版'}画面'))`)
-      const stored = await ui.evaluate('localStorage.getItem("player.inDom.v1")')
-      assert.equal(stored, native ? 'off' : null, 'the setting writes the switch, or removes it for the default')
-      return { stored, screenshot: shot }
-    }
-
     // ── The overlay with its picture (migrated, plan section 9) ─────────────────────────────────────────────
     // The saved choice is in force: the overlay opens with the picture, which the main page draws under its messages.
     const overlayFile = join(dir, 'player-overlay.json')
@@ -52,7 +30,7 @@ module.exports = async ({ harness, report, save, output, flag }) => {
     await lib.remember(201)
     let previous = await lib.snapshot(201, 'column')
     const opened = await ui.evaluate('window.api.overlay.open(201)')
-    assert.equal(opened.pagePicture, true); assert.equal(opened.preferences.showVideo, true, 'the saved picture choice is in force in option B')
+    assert.equal(opened.preferences.showVideo, true, 'the saved picture choice is in force')
     await lib.until(() => Boolean(context.overlayWindow()), 'overlay window')
     const overlayWindow = context.overlayWindow(), overlayPage = page(overlayWindow.webContents)
     await lib.owner(201, 'overlay')
@@ -309,10 +287,8 @@ module.exports = async ({ harness, report, save, output, flag }) => {
     win.webContents.reload()
     await lib.until(() => oldContents.isDestroyed() && leases.length === 0, 'reload: the overlay\'s picture page and the leases are taken back', 5000)
     assert.equal(overlay.state().open, true, 'the overlay itself stays open')
-    // Meanwhile it keeps the round's mode, messages only: no native picture of its own, no stream of its own.
-    assert.equal(overlay.state().pagePicture, true, 'the overlay keeps the round\'s mode while the page is away')
+    // Meanwhile it shows its messages and its controls only, with no picture or stream of its own.
     assert.equal(await shownPage.evaluate('Boolean(document.querySelector(".overlay .player-surface.is-remote"))'), true, 'the overlay still draws its controls only')
-    assert.equal(views.contentsView(201), undefined, 'no native picture for the overlay meanwhile')
     await reloaded
     await lib.until(() => domHost.host === win.webContents, 'the reloaded page hosts its pictures again')
     await ui.wait('document.querySelector(".account-name") && window.__playerProbe')
@@ -328,7 +304,7 @@ module.exports = async ({ harness, report, save, output, flag }) => {
     await lib.playing(201); await lib.owner(201, 'column')
 
     // Reloading the main window (Ctrl+R) takes the picture window, the sessions and the leases with it; the reloaded
-    // page opens the picture window again on the same room, as the native one, which never went, keeps showing it.
+    // page opens the picture window again on the same room.
     await lib.popout(201); child = popoutChild()
     const loaded = new Promise(resolve => win.webContents.once('did-finish-load', resolve))
     win.webContents.reload()
@@ -339,42 +315,11 @@ module.exports = async ({ harness, report, save, output, flag }) => {
     await lib.until(() => Boolean(popoutChild()) && popoutChild() !== child && popout.state().open && popout.state().roomId === 201, 'the reloaded page opens the picture window again', 15000)
     await lib.owner(201, 'popout')
     await lib.until(async () => (await lib.state(201))?.mirrorState?.frames > 0, 'the picture window shows the room again', 15000)
-    pass('主窗口重载：旧小窗、窗口状态和旧 lease 清理，页面重新声明模式，小窗在同一房间自己回来')
+    pass('主窗口重载：旧小窗、窗口状态和旧 lease 清理，页面重新声明，小窗在同一房间自己回来')
 
-    // Back to the native mode the way a user does it: 设置 → 直播画面 → 使用旧版画面, 保存, then Ctrl+R. The overlay's
-    // saved picture choice is in force again, and the picture window that was open comes back as a native one.
-    const pictureMode = await switchPictureMode(true)
-    const again = new Promise(resolve => win.webContents.once('did-finish-load', resolve))
-    win.webContents.reload(); await again
-    await ui.wait('document.querySelector(".account-name")')
-    await lib.until(() => domHost.host === undefined, 'native mode declared')
-    await lib.until(() => popout.state().open && popout.state().roomId === 201, 'native mode: the picture window comes back as a native window', 15000)
-    assert.equal(popoutChild(), undefined, 'the native picture window is the main process\'s own window, not one the page opened')
-    const nativeOverlay = overlay.state()
-    assert.equal(nativeOverlay.pagePicture, undefined); assert.equal(nativeOverlay.preferences.showVideo, true, 'back in the native mode the saved picture choice applies')
-    // The way back still works: the overlay shows the room's native view under its messages, as before option B.
-    await lib.openOverlay(201)
-    await lib.until(() => {
-      const native = views.contentsView(201), shown = context.overlayWindow()
-      if (!native || !shown || shown.isDestroyed()) return false
-      const at = shown.contentView.children.indexOf(native)
-      return at >= 0 && at < shown.contentView.children.length - 1
-    }, 'native mode: the overlay holds the room\'s native view under its messages', 15000)
-    await lib.until(() => views.uiState(201)?.phase === 'playing', 'native mode: the overlay\'s picture plays', 15000)
-    await ui.evaluate('window.api.overlay.close().then(()=>true)')
-    await lib.until(() => !overlay.state().open, 'overlay closed')
-    assert.equal(popout.state().open, false, 'the overlay took the picture from the native picture window')
-    pass('切回 A（设置里的「使用旧版画面」）：小窗以原生窗口回来；置顶窗的 showVideo 偏好照常生效，画面重新是原生视图', { showVideo: nativeOverlay.preferences.showVideo, setting: pictureMode })
-
-    // Unticked again, the switch is gone and the page runs option B, the default. Closing the main window then leaves
-    // no picture window behind (checked last: it ends the run).
-    await switchPictureMode(false)
-    const third = new Promise(resolve => win.webContents.once('did-finish-load', resolve))
-    win.webContents.reload(); await third
-    await lib.until(() => domHost.host === win.webContents, 'option B again, by default')
-    await ui.wait(`document.querySelector('${lib.slot(201)} .player-toggle') && window.__playerProbe`)
-    if (!await ui.evaluate(`Boolean(document.querySelector('${lib.slot(201)} .player-surface'))`)) await ui.click(`${lib.slot(201)} .player-toggle`)
-    await lib.playing(201); await lib.popout(201); child = popoutChild()
+    // Until 2026-12-18 this went back to the native pictures here (设置 → 使用旧版画面) and forth again; they are gone.
+    // Closing the main window leaves no picture window behind (checked last: it ends the run).
+    child = popoutChild()
     if (process.platform === 'darwin') {
       // Entering and leaving full screen moves the window to a Space of its own and back. It is in sight throughout,
       // and the page must not be told otherwise: that would stop 超分 and 补帧 at every change.

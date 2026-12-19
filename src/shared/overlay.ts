@@ -48,11 +48,6 @@ export interface OverlayState {
   locked: boolean
   display?: DisplayPreferences
   preferences: OverlayPreferences
-  /**
-   * Pictures live in the main page this run (option B): the main page draws this window's picture into a view under
-   * its page, and this page draws only the controls over it.
-   */
-  pagePicture?: boolean
   /** Unsaved drag preview, cleared by save/cancel, locking or switching rooms. */
   videoPositionPreview?: OverlayVideoPosition
   /** Global lock/unlock shortcut and whether the system let us register it. */

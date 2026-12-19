@@ -13,7 +13,7 @@ import type {
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
 import type { ScReservation, ScReservationRequest } from './scReservation'
 import type { LedgerFilter, LedgerPreferences, LedgerSnapshot, LedgerUpdate, LedgerVerdict } from './ledger'
-import type { PlaybackMode, PlaybackState, PlayerHostState, PlayerUiState, PlayerCommand, PlayerShortcut, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfoResult, VideoDecoders } from './player'
+import type { PlaybackMode, PlaybackState, PlayerHostState, PlayerUiState, PlayerCommand, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PopoutState, StreamInfoResult, VideoDecoders } from './player'
 import type { OverlayPreferences, OverlayState } from './overlay'
 import type { PaymentConfirmations } from './payments'
 
@@ -688,12 +688,8 @@ export interface BiliApi {
     onUiChanged(listener: (state: PlayerUiState | undefined) => void): () => void
     command(command: PlayerCommand): Promise<void>
     onCommand(listener: (command: PlayerCommand) => void): () => void
-    forwardKey(key: PlayerShortcut): Promise<void>
-    onShortcut(listener: (key: PlayerShortcut) => void): () => void
     attach(specs: PlayerSurfaceSpec[]): Promise<PlayerSurfaceResult[]>
     detach(id: string): Promise<void>
-    /** One frame of the room's picture as a data URL, or nothing when it is not showing. */
-    still(roomId: number): Promise<string | undefined>
     viewState(roomId?: number): Promise<PlayerViewState>
     onViewChanged(listener: (state: PlayerViewState) => void): () => void
     claim(owner: string, roomId: number): Promise<void>
@@ -728,11 +724,11 @@ export interface BiliApi {
      * the recording's clock), for a small picture of that place. Nothing when there is none, or none that can be read.
      */
     shiftFrame(roomId: number, at: number, tape: string): Promise<{ ms: number; until: number; codec: string; description: Uint8Array; data: Uint8Array } | undefined>
-    /** The main page, once per load and before it plays anything: whether it hosts the pictures itself (option B). */
-    declareHost(inDom: boolean): Promise<PlayerHostState>
+    /** The main page, once per load and before it plays anything: it hosts the pictures itself. */
+    declareHost(): Promise<PlayerHostState>
   }
   appWindow: {
-    /** Option B only: whether the main window is minimized or hidden. The page itself always reads as visible there. */
+    /** Whether the main window is minimized or hidden. The main page itself always reads as visible, as it is never throttled. */
     onVisibility(listener: (hidden: boolean) => void): () => void
     /**
      * Puts the main window in (or out of) full screen and resolves with its state then; with no argument, only reads it.

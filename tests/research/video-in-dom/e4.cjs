@@ -1,7 +1,8 @@
 // E4 最小化与长时间: the picture window keeps playing, and its latency control keeps working, while the main window is
 // minimized and while it is hidden. One room in the picture window, three more in the main window. Both ways of
 // hearing are covered: the picture window's room is the one heard, and another room is (its source is then muted).
-// One run is one mode (`--mode=a|b`); the runner does A-B-B-A and summary.cjs compares them.
+// The native pictures (mode A) were removed on 2026-12-18: only mode B runs now, and the A/B comparisons recorded before
+// then (summary.cjs) are history.
 const assert = require('node:assert/strict')
 const { writeFileSync } = require('node:fs')
 const { join } = require('node:path')
@@ -12,7 +13,7 @@ module.exports = async ({ harness, report, save, option, flag, output, roomIds, 
   const ids = real ? roomIds.slice(0, 4) : [201, 202, 203, 204]
   report.setup = { mode, rooms: ids, real, minimizeSeconds, hideSeconds, warmupSeconds, sampleEveryMs: 2000, hearing: option('hearing', 'both'), cycles: Number(option('cycles', 1)),
     schedule: option('schedule', 'full'), note: real ? '真实直播，只读拉流' : '本地流演练：流程与真实直播相同，结果不计入验收' }
-  await harness({ inDom: mode === 'b', roomIds: real ? roomIds : undefined, sourceFactory: real ? realSource : undefined, fixture: { width: 1280, height: 720, bitrate: 2500000 }, research: async context => {
+  await harness({ roomIds: real ? roomIds : undefined, sourceFactory: real ? realSource : undefined, fixture: { width: 1280, height: 720, bitrate: 2500000 }, research: async context => {
     const ab = require('./ab.cjs')(context, mode), { ui, views, win } = context
     await ui.evaluate('(async()=>{await window.api.player.setLimit(null);await window.api.player.setMode("multi-single")})()')
     for (const roomId of ids) await ab.join(roomId)
