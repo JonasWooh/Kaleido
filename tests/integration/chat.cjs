@@ -373,12 +373,13 @@ exports.run = async context => {
     assert.ok(ownPlate.width < bothPlate.width, 'and narrower than a plate with +1')
     // A bubble colour of the user's own: the bubble's text takes the matching dark or light colour, the buttons stay
     // in the colours of the plate they are drawn on. (A light bubble once made them dark on the dark plate.)
-    const copyColour = () => ui.evaluate('getComputedStyle(document.querySelector("[data-event-id=own-row] [aria-label=复制弹幕]")).color')
-    await ui.frames()
+    // Read once the colour has stopped moving: the list may have scrolled the button under the pointer and away
+    // again, and a reading halfway through that transition is no colour of the palette.
+    const copyButton = 'document.querySelector("[data-event-id=own-row] [aria-label=复制弹幕]")'
+    const copyColour = async () => { await ui.frames(); await ui.wait(`${copyButton}.getAnimations().length === 0`); return ui.evaluate(`getComputedStyle(${copyButton}).color`) }
     const plainColour = await copyColour()
     await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.setAttribute('data-custom-self-bubble','');c.style.setProperty('--self-bubble-bg','#b5e61d');c.style.setProperty('--self-bubble-fg','#17181c')})()`)
     await ui.wait('getComputedStyle(document.querySelector("[data-event-id=own-row] .text")).color === "rgb(23, 24, 28)"')
-    await ui.frames()
     assert.equal(await copyColour(), plainColour, 'a custom bubble colour leaves the buttons on their plate as they were')
     await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.removeAttribute('data-custom-self-bubble');c.style.removeProperty('--self-bubble-bg');c.style.removeProperty('--self-bubble-fg')})()`)
   } finally { await clock.restore() }
