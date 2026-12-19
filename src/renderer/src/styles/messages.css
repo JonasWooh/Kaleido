@@ -47,7 +47,9 @@
    its end: the newest row would sit above the bottom with blank space below it. The last chunk is always drawn. */
 .event-chunk:last-child { content-visibility: visible; }
 .event-chunk-rows > :first-child { margin-top: 0; }
-.ev:hover { background: var(--surface-hover); }
+/* A row names its fill once, in --row-fill, and paints it: the plate under its copy and +1 buttons paints the same
+   (.message-actions below). */
+.ev:hover { --row-fill: var(--surface-hover); background: var(--row-fill); }
 .ev-line { flex: 1; min-width: 0; line-height: 22px; }
 .ev-line > * { vertical-align: middle; }
 /* Time and actions participate in layout, after the message's final text line. */
@@ -73,16 +75,38 @@
    over the text just before the time instead of taking room, so the row's text wraps the same with and without them
    (tests/integration/chat.cjs checks it). The plate is as wide as the buttons it holds: copy alone on the account's
    own danmaku, copy and +1 on the others. */
-.message-actions { position: absolute; top: 50%; right: 100%; z-index: 1; display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; border-radius: var(--radius-sm); background: var(--surface-3); opacity: 0; pointer-events: none; transform: translateY(-50%); transition: opacity var(--dur-fast); }
+.message-actions { position: absolute; top: 50%; right: 100%; z-index: 1; display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; opacity: 0; pointer-events: none; transform: translateY(-50%); transition: opacity var(--dur-fast); }
+/* The plate has no colour of its own. It paints again what is under it, as two flat layers: the row's fill, and the
+   centre of the row's bubble artwork, over the surface the rows lie on. So it hides the text it floats over and is
+   still the colour of its row, whichever that is: plain, pointed at, the account's own, a bubble colour, a bubble
+   picture, a colour the user chose. What sets it apart is drawn in the row's text colour, the one colour sure to show
+   on that fill: the ring around it, the buttons, and the tint under the button pointed at. Its corners are its row's
+   as well: square in a bubble picture, whose middle is not cut to a rounded corner and would cover the ring there. In
+   the focus preview the plate is the line's end (player.css). */
+.message-actions, .focus-chat-preview .ev-danmaku .message-end {
+  border: 0 solid transparent;
+  border-radius: var(--row-radius, var(--radius-sm));
+  border-image-source: var(--row-art, none);
+  border-image-slice: var(--row-art-slice, 0);
+  border-image-width: 0;
+  background-image: linear-gradient(var(--row-fill, transparent), var(--row-fill, transparent)), linear-gradient(var(--row-base), var(--row-base));
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent);
+}
 .message-actions-items { display: contents; }
 .ev:hover .message-actions, .ev:focus-within .message-actions { opacity: 1; pointer-events: auto; }
-.message-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; min-width: 20px; padding: 0 2px; min-height: 22px; border: none; background: transparent; color: var(--text-2); font-size: 12px; }
-.message-actions button[aria-label^='加一'] { width: 20px; }
-.message-actions button:hover { color: var(--text); background: var(--surface-hover); }
+/* Each button is a 22 px square around its icon or its two characters, so both sit as far from the ring on every side. */
+.message-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 0; box-sizing: border-box; min-width: 22px; padding: 0 4px; min-height: 22px; border: none; background: transparent; color: color-mix(in srgb, currentColor 72%, transparent); font-size: 12px; }
+.message-actions button[aria-label^='加一'] { width: 22px; }
+.message-actions button:hover { color: inherit; background: color-mix(in srgb, currentColor 12%, transparent); }
 /* While one +1 is on its way the others wait; a list state, so no row re-renders for it. */
 .event-list[data-repeating] .message-actions button[aria-label^='加一'] { opacity: 0.45; pointer-events: none; }
+/* 已复制 or 复制失败, after the icon; while it says nothing it takes no room (a gap of the button's would), and the icon
+   is in the middle. */
 .copy-result { font-size: 11px; }
-.message-actions button.is-done { color: var(--ok-text); }
+.copy-result:not(:empty) { margin-left: 4px; }
+/* Copied: the check mark and its text say so, at the row's full text colour. A green of the scheme's could not be
+   seen on a green bubble. */
+.message-actions button.is-done { color: inherit; }
 /* Overlay the loader: inserting/removing it in the flow moves the reading anchor on every page. */
 .history-skeleton { position: absolute; top: 0; left: 6px; right: 6px; z-index: 1; pointer-events: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 14px; background: var(--surface-1); }
 .history-skeleton > span, .skeleton {
@@ -202,33 +226,38 @@
 .ev-danmaku.guard-1 .uname { color: var(--guard-1-text); }
 .ev-danmaku.has-bubble,
 .ev-danmaku.has-color-bubble { margin: 4px 4px; padding: 8px 12px; }
-.ev-danmaku.has-bubble { border-style: solid; border-width: 0; border-radius: 0; border-image-source: var(--bubble-dark-image); border-image-slice: var(--bubble-dark-slice); border-image-width: var(--bubble-dark-width); background: var(--bubble-dark-background); }
-:root[data-theme='light'] .ev-danmaku.has-bubble { border-image-source: var(--bubble-light-image); border-image-slice: var(--bubble-light-slice); border-image-width: var(--bubble-light-width); background: var(--bubble-light-background); }
-.ev-danmaku.has-bubble:hover { background: transparent; filter: brightness(1.04); }
+/* The artwork and its slices are named too (--row-art, --row-art-slice): its centre is one pixel stretched over the
+   row, and the plate stretches the same pixel over itself. */
+.ev-danmaku.has-bubble { --row-art: var(--bubble-dark-image); --row-art-slice: var(--bubble-dark-slice); --row-fill: var(--bubble-dark-background); --row-radius: 0; border-style: solid; border-width: 0; border-radius: var(--row-radius); border-image-source: var(--row-art); border-image-slice: var(--row-art-slice); border-image-width: var(--bubble-dark-width); background: var(--row-fill); }
+:root[data-theme='light'] .ev-danmaku.has-bubble { --row-art: var(--bubble-light-image); --row-art-slice: var(--bubble-light-slice); --row-fill: var(--bubble-light-background); border-image-width: var(--bubble-light-width); }
+.ev-danmaku.has-bubble:hover { --row-fill: transparent; filter: brightness(1.04); }
 .ev-danmaku.has-color-bubble {
-  background: color-mix(in srgb, var(--bubble) 24%, transparent);
+  --row-fill: color-mix(in srgb, var(--bubble) 24%, transparent);
+  background: var(--row-fill);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bubble) 30%, transparent);
 }
-.ev-danmaku.has-color-bubble:hover { background: color-mix(in srgb, var(--bubble) 30%, transparent); }
+.ev-danmaku.has-color-bubble:hover { --row-fill: color-mix(in srgb, var(--bubble) 30%, transparent); }
 :root[data-theme='light'] .ev-danmaku.has-bubble .text { color: #18191c; }
-.ev-danmaku.self { box-shadow: inset 3px 0 0 var(--accent); background: var(--accent-soft); }
+.ev-danmaku.self { --row-fill: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); background: var(--row-fill); }
 .ev-danmaku.self .uname { color: var(--accent); }
 :is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self {
-  background: var(--self-bubble-bg);
+  --row-fill: var(--self-bubble-bg);
+  --row-art: none;
+  --row-radius: var(--radius-sm);
+  background: var(--row-fill);
   color: var(--self-bubble-fg);
   /* The longhand, not `border-image: none`: the production CSS minifier writes that shorthand out as an empty
      declaration, and the room's bubble artwork then stays painted over the chosen colour. */
   border-image-source: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--row-radius);
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--self-bubble-fg) 45%, transparent);
   filter: none;
 }
 :is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .text,
 :is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .sep { color: var(--self-bubble-fg); }
 :is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .uname { color: var(--self-bubble-fg) !important; }
-/* Only what is drawn on the bubble takes its text colour. The copy and +1 buttons sit on their own plate, and so does
-   the time in the focus preview (player.css): a light bubble's dark text could not be seen there. */
-.room-column[data-custom-self-bubble] .ev-danmaku.self .ev-time { color: color-mix(in srgb, var(--self-bubble-fg) 75%, transparent); }
+/* The time is drawn on the bubble too, in the column and on the focus preview's plate, which is the bubble's colour. */
+:is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .ev-time { color: color-mix(in srgb, var(--self-bubble-fg) 75%, transparent); }
 
 /* 荣耀等级 */
 .badge-wealth { width: 36px; height: 16px; margin-right: 4px; vertical-align: middle; }

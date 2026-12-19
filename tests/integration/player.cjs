@@ -390,6 +390,19 @@ module.exports = async context => {
   await ui.wait('document.querySelectorAll(".focus-chat-preview [data-event-id]").length===100')
   assert.equal(await ui.evaluate('Boolean(document.querySelector(".focus-chat-preview [data-event-id=preview-0]"))'), false)
   assert.equal(await ui.evaluate('Boolean(document.querySelector(".focus-chat-preview [aria-label=加一发送相同弹幕]"))'), false)
+  // With the pointer on a row of the preview, its time and copy button show on a plate at the row's end. As in a column
+  // the plate is the colour of its row (messages.css): a pixel in the plate's left padding and one of the row's own
+  // fill, in the padding above its text, read from the picture. The same to within one level of 255 a channel: the
+  // plate lays the row's fill over the card's surface in one paint, the page in two, and they do not always round alike.
+  const previewRow = 'document.querySelector(".focus-chat-preview [data-event-id=preview-119]")'
+  win.webContents.sendInputEvent({ type: 'mouseMove', ...await ui.evaluate(`(()=>{const r=${previewRow}.querySelector(".text").getBoundingClientRect();return {x:Math.round(r.x+4),y:Math.round(r.y+r.height/2)}})()`) })
+  await ui.wait(`${previewRow}.querySelector("[aria-label=复制弹幕]") && getComputedStyle(${previewRow}.querySelector(".message-end")).display !== "none" && ${previewRow}.getAnimations({subtree:true}).length === 0`)
+  const previewAt = await ui.evaluate(`(()=>{const r=${previewRow}.getBoundingClientRect(),p=${previewRow}.querySelector(".message-end").getBoundingClientRect();return {plate:{x:Math.round(p.left+2),y:Math.round(p.top+p.height/2)},row:{x:Math.round(r.left+r.width/2),y:Math.round(r.top+2)}}})()`)
+  const previewPixel = async point => [...(await ui.capture({ ...point, width: 1, height: 1 })).toBitmap()].slice(0, 3)
+  const previewSeen = { plate: await previewPixel(previewAt.plate), row: await previewPixel(previewAt.row) }
+  assert.ok(previewSeen.plate.every((value, channel) => Math.abs(value - previewSeen.row[channel]) <= 1), `in the focus preview the plate at a row's end is the colour of that row: ${JSON.stringify(previewSeen)}`)
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'plate-focus-preview')
+  win.webContents.sendInputEvent({ type: 'mouseMove', x: 4, y: 4 })
   await ui.evaluate('(()=>{const el=document.querySelector(".focus-chat-preview .event-list");el.scrollTop=0;el.dispatchEvent(new Event("scroll"))})()')
   await ui.wait('document.querySelector(".focus-preview-latest")')
   broadcast('room:events', [{ roomId: 202, events: [chat(120)] }])

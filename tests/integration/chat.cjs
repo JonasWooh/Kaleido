@@ -329,6 +329,20 @@ exports.run = async context => {
     await ui.wait('document.querySelector("[data-event-id=repeat] .message-actions")')
     // The plate under the buttons: its width, and how far it reaches past the buttons drawn on it.
     const plate = id => ui.evaluate(`(()=>{const host=document.querySelector("[data-event-id=${id}] .message-actions"),h=host.getBoundingClientRect(),b=[...host.querySelectorAll("button")].map(x=>x.getBoundingClientRect());return {width:Math.round(h.width),spare:b.length?Math.round(b[0].left-h.left+h.right-b[b.length-1].right):null}})()`)
+    // What is painted, read from the picture once the row and its plate have stopped changing: a pixel of the plate,
+    // in the middle just under its top edge (above the copy icon, or between the two buttons), and a pixel of the
+    // row's own fill, in the padding `inset` px under its top edge, clear of the text.
+    const painted = async (id, inset = 2) => {
+      const row = `document.querySelector("[data-event-id=${id}]")`
+      await ui.frames(); await ui.wait(`${row}.getAnimations({subtree:true}).length === 0 && getComputedStyle(${row}.querySelector(".message-actions")).opacity === "1"`)
+      const at = await ui.evaluate(`(()=>{const r=${row}.getBoundingClientRect(),p=${row}.querySelector(".message-actions").getBoundingClientRect();return {plate:{x:Math.round(p.left+p.width/2),y:Math.round(p.top+1)},row:{x:Math.round(r.left+r.width/2),y:Math.round(r.top+${inset})}}})()`)
+      const read = async point => [...(await ui.capture({ ...point, width: 1, height: 1 })).toBitmap()].slice(0, 3)
+      return { plate: await read(at.plate), row: await read(at.row) }
+    }
+    // The same colour: within one level of 255 a channel. The plate lays the row's fill over the column's surface in one
+    // paint and the page does it in two, and the rasteriser does not round both the same way every time.
+    const sameColour = (a, b) => a.every((value, channel) => Math.abs(value - b[channel]) <= 1)
+    const shot = async name => { if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, name) }
     const repeatLine = () => ui.evaluate('(()=>{const row=document.querySelector("[data-event-id=repeat]"),r=row.getBoundingClientRect(),t=row.querySelector(".text").getBoundingClientRect(),time=row.querySelector(".ev-time").getBoundingClientRect();return {text:[t.x-r.x,t.y-r.y,t.width,t.height,r.height].map(Math.round),sameLine:Math.abs(time.y+time.height/2-(t.y+t.height/2))<4}})()')
     const lineBefore = await repeatLine()
     assert.equal(lineBefore.sameLine, true, 'a short message keeps its time on its own line')
@@ -343,6 +357,21 @@ exports.run = async context => {
     assert.equal(bothPlate.spare, 0, 'the plate ends where its buttons do')
     assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [aria-label=复制弹幕]").length'), 1, 'one row at a time has the buttons')
     await ui.wait('getComputedStyle(document.querySelector("[data-event-id=repeat] .message-actions")).opacity === "1"')
+    // The plate has no colour of its own: it is the colour of the row it is on. Here a plain row pointed at.
+    const plainRow = await painted('repeat')
+    assert.ok(sameColour(plainRow.plate, plainRow.row), `the plate of a row pointed at is the colour of that row: ${JSON.stringify(plainRow)}`)
+    await shot('plate-plain-row')
+    // A row in a bubble picture: its middle is the picture's centre pixel stretched over it, and so is the plate. The
+    // picture here is red with a teal middle; the slices and widths are what ChatItem works out for a 40 x 20 one.
+    const art = await ui.evaluate(`(()=>{const c=document.createElement('canvas');c.width=40;c.height=20;const x=c.getContext('2d');x.fillStyle='#c03030';x.fillRect(0,0,40,20);x.fillStyle='#208a8a';x.fillRect(8,4,24,12);return c.toDataURL()})()`)
+    const picture = { image: `url("${art}")`, slice: '10 20 9 19 fill', width: '4px 8px', background: 'transparent' }
+    await ui.evaluate(`(()=>{const row=document.querySelector("[data-event-id=repeat]"),p=${JSON.stringify(picture)};row.classList.add('has-bubble');for(const mode of ['dark','light'])for(const key in p)row.style.setProperty('--bubble-'+mode+'-'+key,p[key])})()`)
+    await ui.wait('getComputedStyle(document.querySelector("[data-event-id=repeat]")).borderImageSource.startsWith("url(")')
+    const pictureRow = await painted('repeat', 6)
+    assert.ok(!sameColour(pictureRow.row, plainRow.row), 'the bubble picture is painted in the row')
+    assert.ok(sameColour(pictureRow.plate, pictureRow.row), `the plate of a row in a bubble picture is the picture's middle colour: ${JSON.stringify(pictureRow)}`)
+    await shot('plate-bubble-picture')
+    await ui.evaluate(`(()=>{const row=document.querySelector("[data-event-id=repeat]");row.classList.remove('has-bubble');for(const mode of ['dark','light'])for(const key of ['image','slice','width','background'])row.style.removeProperty('--bubble-'+mode+'-'+key)})()`)
     assert.equal(await ui.evaluate('(()=>{const b=document.querySelector("[data-event-id=repeat] [aria-label=复制弹幕]"),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b})()'), true, 'the copy button is what the pointer meets where it is drawn')
     await ui.pointerClick('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
     await ui.wait(`document.querySelector('${feedback}.send-status.pending')?.textContent.includes('等待回显')`)
@@ -371,16 +400,29 @@ exports.run = async context => {
     const ownPlate = await plate('own-row')
     assert.equal(ownPlate.spare, 0, 'the plate of an own danmaku is no wider than its copy button')
     assert.ok(ownPlate.width < bothPlate.width, 'and narrower than a plate with +1')
-    // A bubble colour of the user's own: the bubble's text takes the matching dark or light colour, the buttons stay
-    // in the colours of the plate they are drawn on. (A light bubble once made them dark on the dark plate.)
-    // Read once the colour has stopped moving: the list may have scrolled the button under the pointer and away
-    // again, and a reading halfway through that transition is no colour of the palette.
+    // Whatever colour the row is, the plate is that colour and the buttons are the colour of the row's text: the
+    // account's own row as it comes, then under a pale bubble colour of the user's own choosing, then under a dark one.
+    // (A pale bubble once made the buttons dark on a dark plate; 1.3.5 then kept the plate dark on every bubble.)
+    // `painted` reads once the colours have stopped moving: the list may have scrolled the button under the pointer and
+    // away again, and a reading halfway through that transition is no colour of the palette.
     const copyButton = 'document.querySelector("[data-event-id=own-row] [aria-label=复制弹幕]")'
-    const copyColour = async () => { await ui.frames(); await ui.wait(`${copyButton}.getAnimations().length === 0`); return ui.evaluate(`getComputedStyle(${copyButton}).color`) }
-    const plainColour = await copyColour()
-    await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.setAttribute('data-custom-self-bubble','');c.style.setProperty('--self-bubble-bg','#b5e61d');c.style.setProperty('--self-bubble-fg','#17181c')})()`)
-    await ui.wait('getComputedStyle(document.querySelector("[data-event-id=own-row] .text")).color === "rgb(23, 24, 28)"')
-    assert.equal(await copyColour(), plainColour, 'a custom bubble colour leaves the buttons on their plate as they were')
+    // The red, green and blue of a computed colour: `rgb()` for a plain one, `color(srgb …)` for a color-mix().
+    const channels = value => { const srgb = /^color\(srgb ([^)]+)\)$/.exec(value), parts = (srgb ?? /^rgba?\(([^)]+)\)$/.exec(value))[1].split(/[\s,/]+/).filter(Boolean).map(Number); return parts.slice(0, 3).map(part => Math.round(srgb ? part * 255 : part)) }
+    const likeItsRow = async label => {
+      const seen = await painted('own-row')
+      assert.ok(sameColour(seen.plate, seen.row), `${label}: the plate is the colour of its row: ${JSON.stringify(seen)}`)
+      const colours = await ui.evaluate(`({button:getComputedStyle(${copyButton}).color,text:getComputedStyle(document.querySelector("[data-event-id=own-row] .text")).color})`)
+      assert.deepEqual(channels(colours.button), channels(colours.text), `${label}: the copy button is drawn in the row's text colour`)
+      return seen.row
+    }
+    const ownFill = await likeItsRow('the account\'s own danmaku')
+    await shot('plate-own-row')
+    for (const [name, fill, text, computed] of [['pale', '#b5e61d', '#17181c', 'rgb(23, 24, 28)'], ['dark', '#1c2030', '#f4f5f7', 'rgb(244, 245, 247)']]) {
+      await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.setAttribute('data-custom-self-bubble','');c.style.setProperty('--self-bubble-bg','${fill}');c.style.setProperty('--self-bubble-fg','${text}')})()`)
+      await ui.wait(`getComputedStyle(document.querySelector("[data-event-id=own-row] .text")).color === "${computed}"`)
+      assert.ok(!sameColour(await likeItsRow(`a ${name} bubble colour`), ownFill), `a ${name} bubble colour is painted in the row`)
+      await shot(`plate-${name}-bubble`)
+    }
     await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.removeAttribute('data-custom-self-bubble');c.style.removeProperty('--self-bubble-bg');c.style.removeProperty('--self-bubble-fg')})()`)
     // Without the message time the buttons still sit on the row's last line. (The line's end then had no height, and
     // they hung half a plate above the row, over the row before it.)

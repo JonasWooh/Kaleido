@@ -2811,3 +2811,31 @@
   - 小窗标题栏在真实窗口里的手感没有核对：标题栏是系统拖动区域，鼠标直接从窗口上沿进入时页面收不到移动，要再往下一点标题栏才出现。
   - #6 只测了读取抛错的路径，没有用另一个进程真的占住文件。
 - **主要代码**：`src/renderer/src/ConfirmActions.tsx`、`ContextMenu.tsx`、`MessageMenu.tsx`、`RoomMessages.tsx`、`LiveDirectory.tsx`、`DynamicsFeed.tsx`、`roomFill.ts`、`styles/`（`tokens`、`messages`、`gifts-superchat`、`community`、`motion-settings`、`player`、`wall`、`integrations`、`revenue`）；`src/main/bili/cookies.ts`、`bili/revenue.ts`、`sc-reservations.ts`、`rooms.ts`、`data-ipc.ts`；`tests/support/hover.cjs`、`tests/integration/`（`hover`、`hover-player`、`player`、`rooms`、`chat`、`history`）、`tests/palette.test.ts`。
+
+## 弹幕行上的复制和 +1：底板取所在行的颜色 ✅（2026-12-19）
+
+- **问题**：1.3.5 让这块底板保持自己的深色（`--surface-3`），按钮不跟气泡色。按钮看得见了，但浅色气泡上压着一块深色底板。用户要的是底板和气泡同色，并且所有弹幕行只有一条规则。
+- **做法**：
+  - 底板没有自己的颜色。每种行把自己的填充色写进 `--row-fill` 并用它画自己（指到的行、自己的弹幕、气泡色、自选的气泡色、高亮的行），底板把同一个颜色叠在栏的底色 `--row-base` 上再画一遍，盖住它压着的文字。
+  - 带气泡图的行另外写 `--row-art` 和切片。图的中间是中心一个像素拉伸出来的，底板拉伸同一个像素。
+  - 圆角也跟行（`--row-radius`）：气泡图的行是直角。气泡图的填充不按圆角裁剪，圆角的描边会被它盖掉四个角。
+  - 底板靠行的文字色分出来，这是唯一在那个底色上一定看得清的颜色：一圈 24% 的描边，图标和「+1」72%，指到的那个按钮 100% 加 12% 的底。
+  - 「已复制」不再变绿，用行的文字色，靠对勾和文字表示：配色里的绿色在绿色气泡上看不见。
+  - 两个按钮各是 22 px 见方，图标在中间。原来给「已复制」留的间距在没有文字时也占位，图标贴着左边。
+  - 聚焦预览里行尾那块（时间和复制按钮）是同一条规则，自选气泡色下的时间跟回气泡的文字色。
+- **取舍**：
+  - 没有用对比色的实心底板：最显眼，但不是「和气泡同色」。
+  - 底板和行的颜色最多差 1/255：底板一次画完两层，页面分两次画，渲染器的舍入不总相同。改成两层伪元素、和栏与行各自的画法一样，也差 1（试过），所以留着不加元素的写法。
+  - 两层纯色用 `linear-gradient` 叠，在 `tests/style-surface.test.ts` 的名单里写了用途。
+  - `tests/style-scale.test.ts` 的圆角规则认 `var(--row-radius)`，同时检查这个变量只取圆角变量或 0。
+- **性能**：纯样式改动，没有给行增加元素。
+- **验证**（在 Mac 上，`main` 的代码）：
+  - `chat` 场景从画面上读像素：指到的普通行、气泡图行（一张合成的图）、自己的弹幕、浅色和深色的自选气泡色，底板和行相差不超过 1；复制按钮的颜色是行的文字色。
+  - `player` 场景：聚焦预览里行尾的底板同样。
+  - `hover`、`hoverplayer`：四种配色下按钮在各种行上都不低于 3:1。改动前后各跑两次，量到的控件数都在 2187 到 2220 之间，差别只在用户资料面板。
+  - 样式规则的几项逻辑测试通过；`bun run build` 的产物里这几条声明都在。六种情况的截图看过。
+- **未验证**：
+  - 没有在 Windows 上跑。`fit` 场景和 `risk-planner` 的两项测试在 `main` 上本来就过不了 Mac，没有算进来。
+  - 真实的 B 站气泡图没有看过。
+  - 没有在真实窗口里用鼠标指过。
+- **主要代码**：`src/renderer/src/styles/messages.css`、`player.css`、`rooms.css`、`community.css`，`tests/integration/chat.cjs`、`player.cjs`。

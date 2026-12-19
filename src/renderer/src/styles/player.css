@@ -265,7 +265,7 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 .focus-room:is(:hover, :focus-within, [data-selected]) .focus-room-unseen { opacity: 0; }
 .focus-room-none { padding: 14px 8px; color: var(--text-3); font-size: 12px; text-align: center; }
 /* The previewed room's chat, as a card of its own under the list. */
-.focus-chat-preview { position: relative; display: flex; flex: 1; min-height: 0; flex-direction: column; margin: 0 8px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.focus-chat-preview { --row-base: var(--surface-2); position: relative; display: flex; flex: 1; min-height: 0; flex-direction: column; margin: 0 8px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--row-base); }
 .focus-preview-caption { display: flex; flex: none; align-items: center; gap: 8px; margin: 0; padding: 8px 8px 8px 10px; border-bottom: 1px solid var(--border); }
 .focus-preview-face { display: grid; flex: none; place-items: center; width: 28px; height: 28px; overflow: hidden; border-radius: 50%; background: var(--control-hover); color: var(--text-2); font-size: 12px; font-weight: 600; }
 .focus-preview-face img { width: 100%; height: 100%; object-fit: cover; }
@@ -281,11 +281,12 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 .focus-chat-preview .event-list { flex: 0 1 auto; margin-top: auto; }
 .focus-chat-preview[data-empty] .event-list { margin-bottom: auto; }
 /* A peek, so rows stay one line where they can: the time and the copy button float over the row's end on hover instead
-   of taking a line of their own. */
+   of taking a line of their own. Here the line's end is the plate (messages.css paints it), and the buttons' own place
+   inside it paints nothing. */
 .focus-chat-preview .ev-danmaku .message-end { display: none; }
-.focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-end { position: absolute; right: 6px; bottom: 4px; display: inline-flex; float: none; margin: 0; padding: 0 6px; border-radius: var(--radius-sm); background: var(--surface-3); }
+.focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-end { position: absolute; right: 6px; bottom: 4px; display: inline-flex; float: none; margin: 0; padding: 0 6px; }
 .focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-end { gap: 8px; }
-.focus-chat-preview .ev-danmaku .message-actions { position: static; margin: 0; background: none; transform: none; }
+.focus-chat-preview .ev-danmaku .message-actions { position: static; margin: 0; border-image-source: none; background: none; box-shadow: none; transform: none; }
 .focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-actions { opacity: 1; pointer-events: auto; }
 .focus-preview-latest { position: absolute; bottom: 10px; left: 50%; display: flex; align-items: center; gap: 4px; transform: translateX(-50%); background: var(--surface-3); box-shadow: var(--shadow-lg); font-size: 12px; }
 .focus-preview-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; margin: 0 8px 8px; padding: 24px; border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--text-3); text-align: center; }

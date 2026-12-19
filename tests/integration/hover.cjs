@@ -41,8 +41,9 @@ exports.run = async ({ ui, win, send, join, reservations, room }) => {
       await check('main window')
       // A message row with the pointer on it shows its copy and +1 buttons.
       await ui.hover(`${column} [data-event-id="t1"]`); await ui.frames(); await check('message row', `${column} [data-event-id="t1"]`)
-      // The viewer's own row has the copy button alone, on the same plate; with a pale bubble of their own choosing its
-      // dark text colour once reached that button (2026-12-18), which no walk over other people's rows could see.
+      // The viewer's own row has the copy button alone. Its plate is the row's colour and the button the row's text
+      // colour, so each colour a row can have is a case of its own: a pale bubble of the user's choosing once put a dark
+      // button on a dark plate (2026-12-18), which no walk over other people's rows could see.
       await ui.hover(`${column} [data-event-id="t3"]`); await ui.frames(); await check('own message row', `${column} [data-event-id="t3"]`)
       await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.setAttribute('data-custom-self-bubble','');c.style.setProperty('--self-bubble-bg','#b5e61d');c.style.setProperty('--self-bubble-fg','#17181c')})()`)
       await ui.hover(`${column} [data-event-id="t3"]`); await ui.frames(); await check('own message row (pale bubble)', `${column} [data-event-id="t3"]`)
