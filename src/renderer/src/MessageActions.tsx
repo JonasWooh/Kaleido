@@ -12,7 +12,7 @@ function Buttons({ event, selfUid, onRepeat }: { event: Danmaku; selfUid: number
   const [copyState, setCopyState] = useTransient<'已复制' | '复制失败'>(1500)
   // A sticker's text is only its description; repeating it must resend the sticker itself.
   const sticker = Boolean(event.emoteUrl)
-  // As in the right-click menu: no +1 on the account's own danmaku. The row keeps the width of both buttons.
+  // As in the right-click menu: no +1 on the account's own danmaku.
   const own = selfUid !== 0 && event.uid === selfUid
   return <>
     <button type="button" aria-label="复制弹幕" title="复制弹幕内容" className={copyState === '已复制' ? 'is-done' : undefined} onClick={() => {
@@ -31,7 +31,7 @@ function Buttons({ event, selfUid, onRepeat }: { event: Danmaku; selfUid: number
  * made up over a third of a row's elements and was styled and laid out for each of the hundreds of rows a window holds
  * (2026-12-01, docs/low-frames-2026-12-01.md).
  *
- * Each row keeps an empty `.message-actions` of the same width. The buttons live in one element of this component's
+ * Each row keeps an empty `.message-actions`, which floats over the line's end. The buttons live in one element of this component's
  * own, which is moved into the current row's `.message-actions`; so the styles, their place in the row and the tab
  * order inside the row are what they were, and nothing is added to or taken from the rows React renders.
  */

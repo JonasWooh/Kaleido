@@ -325,10 +325,10 @@ exports.run = async context => {
     data.sendOutcome = {}
     send('room:events', [{ roomId: 456, events: [event('repeat', '重复内容', { uid: 9, uname: '别人' })] }])
     // A row's copy and +1 buttons exist only while the pointer or the keyboard is on it; its text must not move for
-    // them, so they float over the line's end, as wide empty as filled, and the other rows hold nothing.
+    // them, so they float over the line's end, and the other rows hold nothing.
     await ui.wait('document.querySelector("[data-event-id=repeat] .message-actions")')
-    const actionsWidth = () => ui.evaluate('document.querySelector("[data-event-id=repeat] .message-actions").getBoundingClientRect().width')
-    const emptyWidth = await actionsWidth()
+    // The plate under the buttons: its width, and how far it reaches past the buttons drawn on it.
+    const plate = id => ui.evaluate(`(()=>{const host=document.querySelector("[data-event-id=${id}] .message-actions"),h=host.getBoundingClientRect(),b=[...host.querySelectorAll("button")].map(x=>x.getBoundingClientRect());return {width:Math.round(h.width),spare:b.length?Math.round(b[0].left-h.left+h.right-b[b.length-1].right):null}})()`)
     const repeatLine = () => ui.evaluate('(()=>{const row=document.querySelector("[data-event-id=repeat]"),r=row.getBoundingClientRect(),t=row.querySelector(".text").getBoundingClientRect(),time=row.querySelector(".ev-time").getBoundingClientRect();return {text:[t.x-r.x,t.y-r.y,t.width,t.height,r.height].map(Math.round),sameLine:Math.abs(time.y+time.height/2-(t.y+t.height/2))<4}})()')
     const lineBefore = await repeatLine()
     assert.equal(lineBefore.sameLine, true, 'a short message keeps its time on its own line')
@@ -338,8 +338,9 @@ exports.run = async context => {
     const onRow = await ui.evaluate('(()=>{const r=document.querySelector("[data-event-id=repeat] .text").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()')
     win.webContents.sendInputEvent({ type: 'mouseMove', ...onRow })
     await ui.wait('document.querySelector("[data-event-id=repeat] [aria-label=复制弹幕]")')
-    assert.equal(await actionsWidth(), emptyWidth, 'the buttons keep their width')
     assert.deepEqual(await repeatLine(), lineBefore, 'the text does not move for the buttons')
+    const bothPlate = await plate('repeat')
+    assert.equal(bothPlate.spare, 0, 'the plate ends where its buttons do')
     assert.equal(await ui.evaluate('document.querySelectorAll(".event-list [aria-label=复制弹幕]").length'), 1, 'one row at a time has the buttons')
     await ui.wait('getComputedStyle(document.querySelector("[data-event-id=repeat] .message-actions")).opacity === "1"')
     assert.equal(await ui.evaluate('(()=>{const b=document.querySelector("[data-event-id=repeat] [aria-label=复制弹幕]"),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b})()'), true, 'the copy button is what the pointer meets where it is drawn')
@@ -359,14 +360,27 @@ exports.run = async context => {
     await ui.wait('document.querySelector("[data-event-id=late-repeat]")')
     assert.equal(await ui.evaluate(`document.querySelector('${feedback}').textContent`), '本次加一被屏蔽')
     await clock.advance(8000); await ui.wait(`!document.querySelector('${feedback}')`)
-    // The account's own danmaku: copy, but no +1, as in its right-click menu. The place keeps its width.
+    // The account's own danmaku: copy, but no +1, as in its right-click menu, and no empty place left for it.
     send('room:events', [{ roomId: 456, events: [event('own-row', '自己说的')] }])
     await ui.wait('document.querySelector("[data-event-id=own-row] .message-actions")')
-    const ownEmpty = await ui.evaluate('document.querySelector("[data-event-id=own-row] .message-actions").getBoundingClientRect().width')
-    await ui.hover('[data-event-id=own-row] .text')
+    // The real pointer again: a made-up pointerover lasts only until the next real one, and the colours below are read frames later.
+    await ui.settled('.room-slot')
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...await ui.evaluate('(()=>{const r=document.querySelector("[data-event-id=own-row] .text").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()') })
     await ui.wait('document.querySelector("[data-event-id=own-row] [aria-label=复制弹幕]")')
-    assert.deepEqual(await ui.evaluate('[!!document.querySelector("[data-event-id=own-row] [aria-label=加一发送相同弹幕]"),document.querySelector("[data-event-id=own-row] .message-actions").getBoundingClientRect().width]'),
-      [false, ownEmpty], 'no +1 on the account\'s own danmaku')
+    assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=own-row] [aria-label=加一发送相同弹幕]")'), false, 'no +1 on the account\'s own danmaku')
+    const ownPlate = await plate('own-row')
+    assert.equal(ownPlate.spare, 0, 'the plate of an own danmaku is no wider than its copy button')
+    assert.ok(ownPlate.width < bothPlate.width, 'and narrower than a plate with +1')
+    // A bubble colour of the user's own: the bubble's text takes the matching dark or light colour, the buttons stay
+    // in the colours of the plate they are drawn on. (A light bubble once made them dark on the dark plate.)
+    const copyColour = () => ui.evaluate('getComputedStyle(document.querySelector("[data-event-id=own-row] [aria-label=复制弹幕]")).color')
+    await ui.frames()
+    const plainColour = await copyColour()
+    await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.setAttribute('data-custom-self-bubble','');c.style.setProperty('--self-bubble-bg','#b5e61d');c.style.setProperty('--self-bubble-fg','#17181c')})()`)
+    await ui.wait('getComputedStyle(document.querySelector("[data-event-id=own-row] .text")).color === "rgb(23, 24, 28)"')
+    await ui.frames()
+    assert.equal(await copyColour(), plainColour, 'a custom bubble colour leaves the buttons on their plate as they were')
+    await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.removeAttribute('data-custom-self-bubble');c.style.removeProperty('--self-bubble-bg');c.style.removeProperty('--self-bubble-fg')})()`)
   } finally { await clock.restore() }
   const beforeRetry = data.sentDanmaku.length
   data.readConfig = () => { throw Error('模拟发送配置读取失败') }
