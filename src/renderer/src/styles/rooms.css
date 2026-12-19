@@ -46,7 +46,9 @@
   min-height: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--surface-1);
+  /* Named for what repaints it: the plate under a row's copy and +1 buttons (messages.css). */
+  --row-base: var(--surface-1);
+  background: var(--row-base);
   overflow: hidden;
   scroll-snap-align: start;
   animation: column-in var(--dur) var(--ease-out);

@@ -227,7 +227,7 @@ button.rank-name:hover { color: var(--accent); }
 .rank-value { flex: none; color: var(--text-2); font: 600 11px var(--font-num); font-variant-numeric: tabular-nums; }
 .rank-own { margin: 4px 2px 0; color: var(--accent); font-size: 11px; }
 /* Highlight rules. */
-.ev-highlight { box-shadow: inset 2px 0 0 var(--gold); background: color-mix(in srgb, var(--gold) 12%, transparent); }
+.ev-highlight { box-shadow: inset 2px 0 0 var(--gold); --row-fill: color-mix(in srgb, var(--gold) 12%, transparent); background: var(--row-fill); }
 /* Rows that paint over their own background (an SC card's two blocks, a bubble's artwork or colour, the account's own
    danmaku) would hide that tint and bar: on them the mark is a line around the row, drawn above what the row holds. */
 :is(.ev-sc, .ev-danmaku:is(.has-bubble, .has-color-bubble, .self)).ev-highlight { outline: 2px solid var(--gold); outline-offset: -2px; }

@@ -27,6 +27,7 @@ function rules(): Rule[] {
 const GRADIENTS: Record<string, string> = {
   'button:hover:not(:disabled)': 'one flat colour laid over whatever fill the button has (the pointer-over tint)',
   '.icon-btn:hover:not(:disabled)': 'the same pointer-over tint',
+  '.message-actions, .focus-chat-preview .ev-danmaku .message-end': "two flat layers, the row's fill over the surface the rows lie on: what is under the plate, painted again to hide the text there",
   '.history-skeleton > span, .skeleton': 'loading shimmer',
   '.dynamic-skeleton .is-skeleton :is(.dynamic-face, .dynamic-meta i, .dynamic-skeleton-line, .dynamic-skeleton-media)': 'loading shimmer',
   '.reply-skeleton .reply-main i': 'loading shimmer',
