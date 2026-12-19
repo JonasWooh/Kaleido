@@ -131,8 +131,9 @@ export interface RepeatMessage { text: string; emoteId?: string }
 
 /**
  * Where a row's copy and +1 buttons go while the pointer or the keyboard is on it (MessageActions.tsx renders them for
- * one row at a time). Empty otherwise, at the buttons' width, so the row's text wraps the same either way. A row whose
- * name is not a button (an anonymous sender) has nothing else to tab to, so its place takes the focus itself.
+ * one row at a time). Empty otherwise, with no width. Filled or not, it floats just left of the time and takes no room in
+ * the line (messages.css), which is what keeps the row's text wrapping the same either way. A row whose name is not a
+ * button (an anonymous sender) has nothing else to tab to, so its place takes the focus itself.
  */
 const ActionsPlace = ({ focusable }: { focusable: boolean }) => focusable
   ? <span className="message-actions" tabIndex={0} role="group" aria-label="弹幕操作"/>

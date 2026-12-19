@@ -250,7 +250,7 @@ const WallTile = memo(function WallTile({
       {limit !== null && <span>当前上限 {limit} 路</span>}
       <button type="button" onClick={openPlaybackMenu}>调整上限</button>
     </div>}
-    <div className="wall-tile-tag">
+    <div className={`wall-tile-tag${wallOnly ? ' is-wall-only' : ''}`}>
       <span className="wall-tile-name">{title}</span>
       {listening && <span className="wall-tile-sound" aria-label="正在出声"><Volume2 size={14}/></span>}
       {liveStatus === 2 && !replaying && <span>轮播中</span>}

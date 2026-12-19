@@ -20,7 +20,7 @@ import { probeAttempt, probeInstance, probeTick } from './playerProbe'
 import { onlineRetryDelay, planFailure, STABLE_PLAY_MS, starved, StreamRetries } from './streamRetry'
 import { enhancementBarText, showsProcessed } from './enhancementPolicy'
 import { type LatencyMode, playerLatency, useSharedPreference } from './playerPreferences'
-import { acceptPlayerUi } from './playerRegistry'
+import { acceptPlayerUi, resumeFromKey } from './playerRegistry'
 
 type Phase = 'loading' | 'playing' | 'paused' | 'offline' | 'error' | 'yielded' | 'popped'
 type ShiftTarget = { tape: string; at: number }
@@ -708,10 +708,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         const since = plays.current
         void window.api.player.command({ roomId, action: 'pause' }).catch(err => toast(errorMessage(err)))
         // Played again (even paused once more since) or closed some other way in between: the key brings nothing back.
-        return () => {
-          if (mounted.current && phaseNow.current === 'paused' && plays.current === since)
-            void window.api.player.command({ roomId, action: 'play', resume: true }).catch(err => toast(errorMessage(err)))
-        }
+        const held = (): boolean => mounted.current && phaseNow.current === 'paused' && plays.current === since
+        return () => { void resumeFromKey(roomId, held).catch(err => toast(errorMessage(err))) }
       },
     })
     mediaKeys.current = keys

@@ -135,8 +135,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     // `data.searchResult(query)`: what the next requests answer instead of one hit each.
     'history:search': async query => { data.historySearches.push(query); const result = data.searchResult?.(query) ?? searchPage(query, 100 - data.historySearches.length); await data.searchGate; return result },
     // `data.expiredCount`: what a keep-for limit would remove now (an Error: the count fails; null: the records'
-    // folder is not connected); each request is kept.
-    'history:expired-count': (days, roomId) => { (data.expiredCounts ??= []).push([days, roomId]); if (data.expiredCount instanceof Error) throw data.expiredCount; return data.expiredCount === undefined ? 0 : data.expiredCount },
+    // folder is not connected); each request is kept, with everything it passed.
+    'history:expired-count': (...asked) => { (data.expiredCounts ??= []).push(asked); if (data.expiredCount instanceof Error) throw data.expiredCount; return data.expiredCount === undefined ? 0 : data.expiredCount },
     'history:context': (id, seq, around) => data.historyContext?.(id, seq, around) ?? { events: [], hitId: '', before: seq },
     'history:sessions': roomId => data.historySessions?.(roomId) ?? [],
     'player:attach': () => [], 'player:detach': () => {}, 'player:view-state': () => undefined,

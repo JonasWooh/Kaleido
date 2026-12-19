@@ -23,9 +23,6 @@
 .wall-tile .player-surface .live-player:not(.phase-playing) .live-player-stage,
 .wall-tile .player-surface .audio-only .live-player-stage { background: transparent; }
 .wall-tile .player-surface { position: absolute; z-index: 1; inset: 0; min-height: 0; }
-.wall-tile .live-player { display: flex; width: 100%; height: 100%; flex-direction: column; min-width: 0; margin: 0; }
-.wall-tile .live-player-stage { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; }
-.wall-tile .live-player-stage video { width: 100%; height: 100%; object-fit: contain; }
 .wall-tile .live-player-overlay { padding: 12px 14px 44px; background: rgb(0 0 0 / 22%); }
 .wall-tile-state { position: absolute; z-index: 2; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px;
   background: rgb(0 0 0 / 38%); color: #fff; font-size: 13px; text-align: center; }
@@ -33,12 +30,15 @@
 .wall-tile-state button { min-height: 30px; padding: 4px 12px; border-color: rgb(255 255 255 / 36%); background: rgb(0 0 0 / 42%); color: #fff; }
 .wall-tile-state button:hover { background: rgb(255 255 255 / 18%); }
 /* The room's name sits top-left, clear of the controls at the bottom. Over a playing picture it comes and goes with
-   the controls; a tile without a picture (未开播, 轮播, over the limit) keeps it, since nothing there needs uncovering. */
-.wall-tile-tag { position: absolute; z-index: 3; top: 8px; left: 8px; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 16px);
+   the controls; a tile without a picture (未开播, 轮播, over the limit) keeps it, since nothing there needs uncovering.
+   Its width stops short of the buttons in the top right corner (.wall-tile-actions: one, or two for a wall-only room),
+   so they never come up over the marks at its end (出声, 仅监控室). */
+.wall-tile-tag { position: absolute; z-index: 3; top: 8px; left: 8px; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 48px);
   padding: 4px 8px; border-radius: 999px; background: rgb(0 0 0 / 58%); color: #fff; font-size: 12px; pointer-events: none;
   opacity: 0; transform: translateY(-3px); transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
 .wall-tile:not(:has(.live-player.phase-playing:not(.audio-only))) .wall-tile-tag,
 .monitor-wall[data-awake] .wall-tile:hover .wall-tile-tag, .wall-tile:focus-within .wall-tile-tag, .monitor-wall[data-intro] .wall-tile-tag { opacity: 1; transform: none; }
+.wall-tile-tag.is-wall-only { max-width: calc(100% - 78px); }
 /* Controls over a playing picture: shown while the pointer moves over the tile, gone (and not clickable) once it rests. */
 .wall-tile .live-player.phase-playing:not(.audio-only) .live-player-bar { opacity: 0; pointer-events: none; }
 .monitor-wall[data-awake] .wall-tile:hover .live-player.phase-playing .live-player-bar,
@@ -48,6 +48,8 @@
 .wall-tile .live-player-tag:not(.live-player-buffering, .shift-tag) { display: none; }
 .wall-tile .live-player-tag.shift-tag { top: 40px; pointer-events: none; }
 .wall-tile .live-player-buffering { left: auto; right: 8px; }
+/* That corner is the buttons' while they show: the notice, a second or two long, steps aside for them. */
+.monitor-wall[data-awake]:not([data-gesture]) .wall-tile:hover .live-player-buffering, .wall-tile:focus-within .live-player-buffering { visibility: hidden; }
 /* The lottery pill is pressed for its details, and the buttons below come up in this same corner with the pointer:
    the pill stands a row lower, so a press meant for it does not take the room off the wall. */
 .wall-tile .lottery-badges { top: 40px; }
@@ -157,7 +159,7 @@
 .wall-bar > button:hover:not(:disabled), .wall-layout-choice select:hover { background: rgb(255 255 255 / 16%); }
 .wall-bar > button:disabled { opacity: .5; }
 .wall-bar .playback-menu { flex: none; }
-.wall-bar .playback-menu-trigger { display: inline-flex; align-items: center; justify-content: center; width: 34px; min-height: 30px; padding: 4px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; }
+.wall-bar .playback-menu-trigger { display: inline-flex; align-items: center; justify-content: center; min-height: 30px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; }
 .wall-bar .wall-exit { background: var(--brand); border-color: transparent; color: var(--accent-fg); }
 .wall-bar .wall-exit:hover:not(:disabled) { background: var(--brand-hover); }
 .wall-bar .playback-menu-trigger:hover:not(:disabled) { background: rgb(255 255 255 / 16%); }
@@ -177,6 +179,11 @@
 .wall-empty-actions button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 14px; border: 1px solid rgb(255 255 255 / 26%); border-radius: var(--radius-sm);
   background: rgb(255 255 255 / 8%); color: #fff; font-size: 13px; }
 .wall-empty-actions button:hover { background: rgb(255 255 255 / 18%); }
+/* The wall's own controls stand on black in every scheme, outside the pictures' stages where --accent is the bright
+   brand colour: a light scheme's dark accent drew a focus ring that could hardly be seen there. White, as the tiles'
+   buttons have. Only these: the panels that open from them follow the scheme and keep its ring. */
+:is(.wall-bar > button, .wall-bar > .wall-layout-choice select, .wall-bar > .wall-live-filter input, .wall-bar > .playback-menu > .playback-menu-trigger,
+  .wall-tile-state button, .wall-empty-actions button):focus-visible { outline-color: #fff; }
 .wall-tile .wall-focus-control { display: inline-flex; align-items: center; justify-content: center; }
 
 /* Free layout. Tiles glide only for discrete changes (data-arranging); resizing the window or a gutter stays immediate.
@@ -236,7 +243,7 @@
 }
 /* Not in fullscreen: the picture then fills the screen, while the container asked here is still the tile it came from. */
 @container (max-width: 360px) {
-  .wall-tile .live-player-stage:not(:fullscreen) :is(.wall-play-control, .wall-focus-control, .player-volume-control, .live-player-buffer, .enhancement-control, .live-player-bar select, .player-secondary) { display: none; }
+  .wall-tile .live-player-stage:not(:fullscreen) :is(.wall-play-control, .wall-focus-control, .player-volume-control, .live-player-buffer, .live-player-bar select, .player-secondary) { display: none; }
 }
 /* A tile too short for a heading, a note and a button under the room's name (the row under the large picture is about
    110 px): the note goes, the heading is smaller and keeps to two lines, and what is left starts below the name. */

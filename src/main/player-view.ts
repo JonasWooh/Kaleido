@@ -95,14 +95,14 @@ export class PlayerViewService {
     const session = this.sessions.get(command.roomId)
     const player = this.dom
     if (!player || player.isDestroyed()) return
-    // Trusted UI windows share sound controls, including rooms currently playing in another window. The page that plays
-    // the room may pass on the system's 播放 and 暂停 keys (mediaKeys.ts), and nothing else.
-    const trusted = uiWindows().some(win => win.webContents === sender)
-    if (!trusted && !((command.action === 'play' || command.action === 'pause') && this.hosts(sender, command.roomId))) return
+    // The app's own windows (the main page, which also passes on the system's 播放 and 暂停 keys, and the overlay's
+    // controls) share every control, including for rooms playing in another window. Nothing else is heard: a page
+    // whose window is gone, say.
+    if (!uiWindows().some(win => win.webContents === sender)) return
     if (!session) {
       // Refused at the limit and shown by a window that does not place it (the overlay's controls): its 播放 asks the
       // page that places it to try again, as that page's own 播放 does.
-      if (trusted && command.action === 'play' && this.refused.has(command.roomId)) player.send(IPC.playerCommand, { roomId: command.roomId, action: 'play' } satisfies PlayerCommand)
+      if (command.action === 'play' && this.refused.has(command.roomId)) player.send(IPC.playerCommand, { roomId: command.roomId, action: 'play' } satisfies PlayerCommand)
       return
     }
     // The 播放 key brings back only a room it stopped; one already playing is not started again.

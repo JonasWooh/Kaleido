@@ -248,9 +248,11 @@ test('a shorter keep-for limit is not counted from the temporary records: the re
     registerHistoryIpc({ handle: createIpcHandler(async () => {}), mainWindow: () => null, temporary: () => temporary, archive: {} as any,
       archiveClient: { expiredCount: async (...args: unknown[]) => { asked.push(args); return 3 } } as any, flushRooms: () => {}, ownLimits: () => ({ 7: 90 }) })
     const count = listeners.get(IPC.historyExpiredCount)!
-    expect(await count(fromMain, 30, null)).toEqual({ ok: true, data: temporary ? null : 3 })
+    expect(await count(fromMain, 30)).toEqual({ ok: true, data: temporary ? null : 3 })
+    // Only the limit for every room is asked about (a room's own limit asks nothing): anything after the days is not
+    // a room to count, and the rooms with a limit of their own are left out.
     expect(await count(fromMain, 30, 42)).toEqual({ ok: true, data: temporary ? null : 3 })
-    expect(asked).toEqual(temporary ? [] : [[30, [7]], [30, [], 42]])
+    expect(asked).toEqual(temporary ? [] : [[30, [7]], [30, [7]]])
   }
 })
 

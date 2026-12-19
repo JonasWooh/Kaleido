@@ -114,7 +114,7 @@ const api: BiliApi = {
     context: (roomId, seq, around) => invoke(IPC.historyContext, roomId, seq, around),
     sessions: (roomId) => invoke(IPC.historySessions, roomId),
     exportFile: (options) => invoke(IPC.historyExport, options),
-    expiredCount: (days, roomId) => invoke(IPC.historyExpiredCount, days, roomId ?? null),
+    expiredCount: (days) => invoke(IPC.historyExpiredCount, days),
     onError: (listener) => subscribe<string>(IPC.archiveError, listener),
   },
   clipboard: { copy: (text) => invoke(IPC.clipboardCopy, text), read: () => invoke(IPC.clipboardRead) },

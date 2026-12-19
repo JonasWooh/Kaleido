@@ -48,9 +48,12 @@ html.overlay-page, html.overlay-page body { background: transparent; overflow: h
 .overlay-emote { height: 2em; vertical-align: middle; }
 /* Width set per image from its shape (danmakuParts.ts), as on the picture's danmaku. */
 .overlay-inline-emote { height: 1.25em; object-fit: contain; vertical-align: -0.25em; }
-/* The room's connection while it is down; above the messages, never in the way of a click. */
-.overlay-conn { position: absolute; top: 6px; left: 10px; z-index: 1; display: inline-flex; align-items: center; min-height: 22px; margin: 0; padding: 0 8px;
+/* The room's connection while it is down: a row of its own above the messages (as tall as the first lane, the top line
+   once the list is full, was covered by it), never in the way of a click. Above the picture, as the messages are. */
+.overlay-conn { position: relative; z-index: 1; flex: none; align-self: flex-start; display: flex; align-items: center; min-height: 22px; margin: 6px 10px 0; padding: 0 8px;
   border-radius: var(--radius-2xs); background: rgb(0 0 0 / 70%); color: #ffd479; font-size: 11px; line-height: 1; pointer-events: none; text-shadow: none; }
+/* The lock's notice comes down below it rather than over it. */
+.overlay-conn ~ .overlay-hint { top: 38px; }
 .overlay-sc { overflow: hidden; border-radius: var(--radius-xs); text-shadow: none; font-size: 0.9em; }
 .overlay-sc-head { display: flex; justify-content: space-between; gap: 8px; padding: 1px 8px; background: var(--sc-head); color: #333; font-weight: 600; }
 .overlay-sc-body { display: block; padding: 2px 8px 4px; background: var(--sc-body); color: #fff; }
@@ -76,5 +79,14 @@ html.overlay-page, html.overlay-page body { background: transparent; overflow: h
   background: rgb(0 0 0 / 78%); color: #fff; font-size: 12px; line-height: 1.5; text-align: center; animation: overlay-in 160ms ease-out; }
 .overlay-grip { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; -webkit-app-region: no-drag;
   background: linear-gradient(135deg, transparent 50%, rgb(255 255 255 / 70%) 50%, rgb(255 255 255 / 70%) 60%, transparent 60%, transparent 70%, rgb(255 255 255 / 70%) 70%, rgb(255 255 255 / 70%) 80%, transparent 80%); }
+/* The corner is over the picture's control bar: the bar's buttons stand above it, or a press on the last of them (更多)
+   resized the window. Above rather than beside: the bar has no width to spare in a narrow window. */
+.overlay.has-video:not(.is-locked) .live-player-bar { padding-bottom: 20px; }
+/* The picture refused (the playback limit) or still on its way: the reason stands on whatever is behind the window,
+   outlined as the messages are. Locked, presses go through the window, so its 播放 is not offered then. */
+.overlay-video .player-placeholder { color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 3px rgb(0 0 0 / 80%); }
+.overlay-video .player-placeholder button { background: rgb(0 0 0 / 55%); }
+.overlay-video .player-placeholder button:hover:not(:disabled) { background: rgb(0 0 0 / 72%); }
+.overlay.is-locked .overlay-video .player-placeholder button { display: none; }
 .overlay-toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
 

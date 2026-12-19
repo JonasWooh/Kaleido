@@ -1,14 +1,15 @@
 /* Live picture inside a room column. */
 .player-toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
-/* Height is the user's (dragged, shared by columns) but never taller than 16:9 of the column width or 70% of the window. */
-.live-player { flex: none; margin: 0 12px 4px; container-type: inline-size; }
-.live-player-stage { position: relative; height: min(var(--player-h, 200px), 56.25cqw, 70vh); overflow: hidden; border: 1px solid var(--border);
-  border-radius: var(--radius); background: #000; }
+/* Height is the user's (dragged, shared by columns) but never taller than 16:9 of the column width or 70% of the window.
+   A picture is always inside a surface (integrations.css), flush with the column; the black is for the column's stand-in
+   while the player's code loads (RoomColumn.tsx), which has no surface around it. */
+.live-player { flex: none; container-type: inline-size; }
+.live-player-stage { position: relative; height: min(var(--player-h, 200px), 56.25cqw, 70vh); overflow: hidden; background: #000; }
 .live-player-stage video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .live-player.audio-only .live-player-stage { height: 72px; }
 .live-player.variant-overlay { width: 100%; height: 100%; margin: 0; }
-.live-player.variant-overlay .live-player-stage { height: 100%; border: 0; border-radius: 0; }
-.live-player-stage:fullscreen { height: 100%; border: 0; border-radius: 0; }
+.live-player.variant-overlay .live-player-stage { height: 100%; }
+.live-player-stage:fullscreen { height: 100%; }
 .live-player-resize { height: 8px; margin: 0 auto; cursor: ns-resize; touch-action: none; }
 .live-player-resize::before { content: ''; display: block; width: 36px; height: 3px; margin: 4px auto 0; border-radius: 999px; background: var(--border-strong);
   transition: background var(--dur-fast), width var(--dur-fast); }
@@ -16,11 +17,17 @@
 .live-player-resize:focus-visible { outline: none; }
 .live-player-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
   padding: 8px 12px 40px; color: rgb(255 255 255 / 82%); font-size: 13px; text-align: center; animation: fade-in 160ms var(--ease-out); }
-.live-player-overlay button { gap: 6px; min-height: 28px; padding: 2px 14px; border-color: rgb(255 255 255 / 30%); background: rgb(255 255 255 / 10%); color: #fff; font-size: 12px; }
+.live-player-overlay button { gap: 6px; min-height: 26px; padding: 2px 14px; border-color: rgb(255 255 255 / 30%); background: rgb(255 255 255 / 10%); color: #fff; font-size: 12px; }
 .live-player-overlay button:hover:not(:disabled) { background: rgb(255 255 255 / 20%); }
 .live-player.phase-loading .live-player-overlay span::after { content: ''; display: inline-block; width: 1em; animation: player-dots 1.2s steps(4) infinite; overflow: hidden; vertical-align: bottom; }
 @keyframes player-dots { from { width: 0; } to { width: 1em; } }
 .live-player.phase-error .live-player-overlay { color: #ffb3bb; }
+/* Sound only, a column's stage is one 72 px row above the bar: what it says and its button sit side by side there, the
+   words cut short if they must. Stacked, they were taller than the row: the words were cut off at the top and the
+   button went under the bar. */
+.live-player.variant-column.audio-only .live-player-overlay { flex-direction: row; gap: 8px; padding: 4px 12px 36px; }
+.live-player.variant-column.audio-only .live-player-overlay span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.live-player.variant-column.audio-only .live-player-overlay button { flex: none; }
 .live-player-tag { position: absolute; top: 8px; left: 8px; padding: 1px 8px; border-radius: 999px; background: rgb(0 0 0 / 55%); color: #fff; font-size: 11px; }
 /* Floats over the bottom of the picture; visible while hovering, focused, or whenever the picture is not playing. */
 .live-player-bar { position: absolute; right: 0; bottom: 0; left: 0; display: flex; align-items: center; gap: 2px; padding: 16px 6px 4px;
@@ -74,7 +81,6 @@
 /* A place being gone to is there in well under a second: the words come only when it is not. */
 .live-player-overlay.is-late { animation: fade-in 160ms 1s var(--ease-out) backwards; }
 @media (prefers-reduced-motion: reduce) { .live-player-seek-thumb.is-jumping::after { animation: fade-in 1ms 150ms forwards; } }
-.live-player-volume { width: 64px; min-width: 40px; }
 .live-player-spacer { flex: 1; }
 .live-player-buffer { padding: 0 4px; color: rgb(255 255 255 / 75%); font: 11px var(--font-num); font-variant-numeric: tabular-nums; }
 .live-player-bar select { flex: none; min-height: 26px; padding: 2px 2px 2px 6px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm);
@@ -134,9 +140,9 @@
 .live-player-bar :is(.player-more-panel, .player-volume-panel, .enhancement-menu, .sent-history-picker, .emoticon-picker, .emoticon-float) .icon-btn:hover:not(:disabled, [aria-pressed='true']) { background: var(--surface-hover); color: var(--text); }
 .focus-spacer { flex: 1; }
 .focus-exit { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 30px; padding: 4px 12px; font-size: 12px; }
-.focus-player { display: flex; flex: 1 1 auto; min-height: 0; background: #000; }
+.focus-player { display: flex; flex: 1 1 auto; min-height: 0; }
 .live-player.variant-focus { display: flex; flex: 1; flex-direction: column; min-width: 0; margin: 0; }
-.live-player.variant-focus .live-player-stage { flex: 1; height: auto; min-height: 0; border: 0; border-radius: 0; }
+.live-player.variant-focus .live-player-stage { flex: 1; height: auto; min-height: 0; }
 .focus-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
 .focus-actions > button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 14px; font-size: 13px; }
 .focus-actions .reserve-danmaku-trigger { border-color: var(--border-strong); }
@@ -200,7 +206,7 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 @keyframes focus-to-top { to { opacity: 0; transform: translateY(-100%); } }
 @keyframes focus-to-bottom { to { opacity: 0; transform: translateY(100%); } }
 
-/* Nonmodal navigation paints above the native video without claiming or blurring its player. */
+/* Nonmodal navigation paints above the picture without claiming or blurring its player. */
 .focus-navigation-toolbar[aria-expanded='true'] { background: var(--accent-soft); color: var(--accent); }
 .focus-navigation-edge { position: fixed; left: 0; top: 76px; bottom: 0; z-index: 9; width: 8px; }
 .focus-navigation-edge[hidden] { display: none; }
@@ -225,7 +231,8 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 .focus-navigation-join { display: flex; flex: none; align-items: center; gap: 8px; min-height: 36px; margin: 10px 10px 8px; padding: 0 4px 0 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); color: var(--text-3); transition: border-color var(--dur-fast), box-shadow var(--dur-fast); }
 .focus-navigation-join:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
 /* The box around the input shows the focus; the input's own outline would be a second, square frame inside it. */
-.focus-navigation-join input { width: 0; flex: 1; min-width: 0; padding: 6px 0; border: 0; background: transparent; outline: none; font-size: 13px; }
+/* Its own colour: the box's --text-3 is for the icon, and the typed words inherited it, the grey of the placeholder. */
+.focus-navigation-join input { width: 0; flex: 1; min-width: 0; padding: 6px 0; border: 0; background: transparent; color: var(--text); outline: none; font-size: 13px; }
 .focus-navigation-join input::placeholder { color: var(--text-3); }
 /* The panel holds the keyboard when it opens, so its keys work at once; that is not something to draw a frame for. */
 .focus-navigation:focus-visible { outline: none; }
@@ -276,16 +283,18 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 .focus-preview-title small[data-live]::before { background: var(--room-live); }
 /* What the panel is for: taking the previewed room into focus. */
 .focus-navigation-action { flex: none; }
-.focus-navigation-action button { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 4px 12px 4px 8px; font-size: 12px; }
+.focus-navigation-action button { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 12px 2px 8px; font-size: 12px; }
 /* Few messages sit at the bottom, as in a chat, instead of leaving the card empty below them. */
 .focus-chat-preview .event-list { flex: 0 1 auto; margin-top: auto; }
 .focus-chat-preview[data-empty] .event-list { margin-bottom: auto; }
 /* A peek, so rows stay one line where they can: the time and the copy button float over the row's end on hover instead
    of taking a line of their own. Here the line's end is the plate (messages.css paints it), and the buttons' own place
-   inside it paints nothing. */
-.focus-chat-preview .ev-danmaku .message-end { display: none; }
-.focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-end { position: absolute; right: 6px; bottom: 4px; display: inline-flex; float: none; margin: 0; padding: 0 6px; }
-.focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-end { gap: 8px; }
+   inside it paints nothing. Otherwise only the time is left out and the plate is not drawn; the buttons' place stays,
+   unseen, since an anonymous sender's row has nothing else the keyboard can reach (hidden whole, it was skipped by Tab). */
+.focus-chat-preview .ev-danmaku .message-end { position: absolute; right: 6px; bottom: 4px; float: none; margin: 0; padding: 0; }
+.focus-chat-preview .ev-danmaku:not(:hover, :focus-within) .message-end { background-image: none; box-shadow: none; }
+.focus-chat-preview .ev-danmaku:not(:hover, :focus-within) .ev-time { display: none; }
+.focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-end { gap: 8px; padding: 0 6px; }
 .focus-chat-preview .ev-danmaku .message-actions { position: static; margin: 0; border-image-source: none; background: none; box-shadow: none; transform: none; }
 .focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-actions { opacity: 1; pointer-events: auto; }
 .focus-preview-latest { position: absolute; bottom: 10px; left: 50%; display: flex; align-items: center; gap: 4px; transform: translateX(-50%); background: var(--surface-3); box-shadow: var(--shadow-lg); font-size: 12px; }
@@ -300,14 +309,14 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 .focus-navigation-hint span { display: inline-flex; align-items: center; gap: 4px; }
 .focus-navigation-hint kbd { padding: 0 4px; color: var(--text-2); font-size: 10px; }
 
-/* The picture window (`#popout`): the player fills it; a title bar to drag and close shows on hover. */
+/* The picture window (a child window the main page opens, popoutWindow.ts; its root has `popout-root`): the player fills it; a title bar to drag and close shows on hover. */
 html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
 /* The page's own layer (integrations.css) is the scheme's page colour; in this window what shows around a picture of
    another shape is black, in every scheme. */
 html.popout-root:not(.overlay-page) body::before { background: #000; }
 .popout-page { position: relative; height: 100vh; }
 .live-player.variant-popout { height: 100%; margin: 0; }
-.live-player.variant-popout .live-player-stage { height: 100%; border: 0; border-radius: 0; }
+.live-player.variant-popout .live-player-stage { height: 100%; }
 .popout-bar { position: absolute; top: 0; right: 0; left: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 6px 6px 14px 12px;
   background: linear-gradient(rgb(0 0 0 / 70%), transparent); color: #fff; font-size: 13px; opacity: 0; transition: opacity var(--dur);
   -webkit-app-region: drag; }
@@ -317,6 +326,8 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 .popout-bar > .icon-btn:hover:not(:disabled), .popout-bar > .playback-menu > .playback-menu-trigger:hover:not(:disabled) { background: rgb(255 255 255 / 16%); }
 .popout-bar > .icon-btn[aria-pressed='true'], .popout-bar > .playback-menu > .playback-menu-trigger[aria-expanded='true'] { border-color: transparent; background: color-mix(in srgb, var(--brand) 35%, transparent); color: #fff; }
 :is(.popout-bar, .wall-bar) .playback-menu.is-compact .playback-menu-trigger > .sound-bars { background: rgb(0 0 0 / 60%); color: var(--brand); }
+/* And a white focus ring: the scheme's accent is dark in a light one. */
+:is(.popout-bar > button, .popout-bar > .playback-menu > .playback-menu-trigger):focus-visible { outline-color: #fff; }
 .popout-title { flex: 1; min-width: 0; overflow: hidden; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
 .popout-close { display: grid; place-items: center; width: 26px; min-height: 26px; padding: 0; border: 0; border-radius: var(--radius-xs); background: rgb(255 255 255 / 12%);
   color: #fff; -webkit-app-region: no-drag; }
@@ -324,7 +335,8 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 /* The bar's buttons must stay clickable inside the dragged window. */
 .variant-popout .live-player-bar { -webkit-app-region: no-drag; }
 
-/* Volume stays available at every width; compact players use its vertical popover. */
+/* Volume stays available at every width but a narrow wall tile's (wall.css, 360 px and less); compact players use its
+   vertical popover. */
 @container (max-width: 430px) { .live-player-buffer { display: none; } }
 @container (max-width: 340px) { .live-player-bar [aria-label='小窗播放'] { display: none; } }
 .live-player-bar select option { background: var(--surface-1); color: var(--text); }
@@ -359,7 +371,7 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 .playback-limit select { width: 90px; height: 30px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text); font-size: 11px; }
 .playback-custom-limit { display: flex; align-items: center; gap: 8px; padding: 8px 8px 2px; }
 .playback-custom-limit input { flex: 1; width: 0; min-width: 0; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); }
-.playback-custom-limit button { min-height: 28px; padding: 4px 10px; font-size: 11px; }
+.playback-custom-limit button { min-height: 26px; padding: 2px 10px; font-size: 11px; }
 .playback-limit-hint { margin: 8px 8px 2px; color: var(--text-3); font-size: 11px; }
 .playback-sources { display: grid; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 .playback-sources-caption { display: flex; justify-content: space-between; padding: 4px 8px 8px; color: var(--text-2); font-size: 11px; }
@@ -487,12 +499,12 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 .player-diagnostics-content li[data-kind='failed']::before, .player-diagnostics-content li[data-kind='unavailable']::before, .player-diagnostics-content li[data-kind='media-error']::before { background: var(--danger); }
 .player-diagnostics-content time { color: var(--text-3); font: 11px var(--font-num); font-variant-numeric: tabular-nums; }
 .player-diagnostics-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
-.player-more-panel .player-diagnostics-actions button { flex: 1 1 auto; justify-content: center; gap: 4px; width: auto; min-height: 28px; padding: 4px 8px; border: 1px solid var(--border-strong); font-size: 11px; }
+.player-more-panel .player-diagnostics-actions button { flex: 1 1 auto; justify-content: center; gap: 4px; width: auto; min-height: 26px; padding: 2px 8px; border: 1px solid var(--border-strong); font-size: 11px; }
 .player-diagnostics-actions label { flex: 1 1 auto; display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--text-3); font-size: 12px; }
-.live-player-bar .player-more-panel select { min-height: 28px; padding: 4px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font-size: 11px; }
+.live-player-bar .player-more-panel select { height: 26px; min-height: 26px; padding: 2px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font-size: 11px; }
 .player-diagnostics-content > p { display: flex; align-items: center; gap: 4px; color: var(--accent); font-size: 12px; }
 .player-diagnostics-content > p[data-tone='error'] { color: var(--danger-text); }
-.player-more-panel .player-diagnostics-copy { justify-content: center; gap: 4px; min-height: 28px; padding: 4px 8px; background: var(--surface-2); color: var(--text-2); font-size: 11px; }
+.player-more-panel .player-diagnostics-copy { justify-content: center; gap: 4px; min-height: 26px; padding: 2px 8px; background: var(--surface-2); color: var(--text-2); font-size: 11px; }
 .player-more-panel .player-diagnostics-copy:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
 
 /* 录像: the room header's chip, and its section in 设置 → 直播画面. */
@@ -508,9 +520,10 @@ button.video-record-toggle[aria-pressed='true']:hover:not(:disabled) { border-co
 .video-record-time { font-variant-numeric: tabular-nums; }
 /* Waiting for the room's next broadcast, and a room on the automatic list with nothing running: neither is a recording,
    so neither is red (nor the accent, which is a pink next to it in the dark theme). Both are amber, the colour of what
-   is set to happen (a connection being made, a reservation counting down); as text it is pulled toward the text colour,
-   which keeps it amber in the dark theme and makes it readable on white. */
-.video-record-toggle, .record-panel { --record-pending: color-mix(in srgb, var(--warn) 70%, var(--text)); }
+   is set to happen (a connection being made, a reservation counting down); as text it is the scheme's warning text,
+   which reads at 4.5:1 on its own pale ground in every scheme (the fill step mixed with the text colour came out near
+   4.4:1 in the light ones). */
+.video-record-toggle, .record-panel { --record-pending: var(--warn-text); }
 .room-meta .video-record-toggle.has-auto:not([aria-pressed='true']):not(.is-error) { color: var(--record-pending); }
 .room-meta .video-record-toggle.is-waiting { color: var(--record-pending); border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: var(--warn-soft); }
 button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color-mix(in srgb, var(--warn) 65%, transparent); background: color-mix(in srgb, var(--warn) 18%, transparent); }
@@ -568,7 +581,7 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 .record-panel-last > svg { color: var(--ok-text); }
 .record-panel-last b { color: var(--text); font-weight: 600; }
 .record-panel-last small { display: block; color: var(--text-2); font-size: 11px; }
-.record-panel-last button { grid-column: 2; justify-self: start; gap: 4px; min-height: 24px; padding: 2px 8px; font-size: 11px; }
+.record-panel-last button { grid-column: 2; justify-self: start; gap: 4px; min-height: 26px; padding: 2px 8px; font-size: 11px; }
 /* This recording's own choices, and where it goes. */
 .record-panel-options { display: grid; gap: 8px; min-width: 0; }
 .record-panel-fields { display: flex; gap: 10px; }
@@ -614,4 +627,4 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 .recorder-room small { color: var(--text-3); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recorder-room.is-recording small { color: var(--danger-text); }
 .recorder-room.is-error small { color: var(--danger-text); white-space: normal; }
-.recorder-room > button:not(.icon-btn) { flex: none; gap: 4px; min-height: 28px; padding: 4px 10px; font-size: 11px; }
+.recorder-room > button:not(.icon-btn) { flex: none; gap: 4px; min-height: 26px; padding: 2px 10px; font-size: 11px; }

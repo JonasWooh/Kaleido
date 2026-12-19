@@ -360,15 +360,17 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     assert.deepEqual(found, ['q25005', 'q0'])
     assert.ok(requests >= 25, `${requests} requests of 1000 records each`)
     assert.ok(reached.every((ts, i) => ts > 2_000_000_000_000 && (!i || ts < reached[i - 1])), 'each stop names an older time')
-    // What a shorter keep-for limit would remove, asked before it is saved: per room, and for the rooms that follow
-    // the limit for all (rooms with their own limit left out).
+    // What a shorter keep-for limit for every room would remove, asked before it is saved: of the rooms that follow
+    // it (rooms with their own limit left out).
     const cutoff = 2_000_000_000_000 + 10_000
-    assert.equal(tools.expiredCount(cutoff, [], 30), 1)
-    assert.equal(tools.expiredCount(cutoff, [], 31), 8)
     const counter = new DatabaseSync(toolsFile, { readOnly: true })
-    const everywhere = Number(counter.prepare("SELECT COUNT(*) AS n FROM events WHERE json_extract(payload, '$.ts') < ?").get(cutoff).n); counter.close()
+    const older = room => Number(counter.prepare(`SELECT COUNT(*) AS n FROM events WHERE ${room === undefined ? '' : 'room = ? AND '}json_extract(payload, '$.ts') < ?`)
+      .get(...(room === undefined ? [] : [room]), cutoff).n)
+    const everywhere = older(), in30 = older(30), in31 = older(31); counter.close()
+    assert.deepEqual([in30, in31], [1, 8])
     assert.equal(tools.expiredCount(cutoff), everywhere)
-    assert.equal(tools.expiredCount(cutoff, [31, 31, 30]), everywhere - 9)
+    assert.equal(tools.expiredCount(cutoff, [30]), everywhere - in30)
+    assert.equal(tools.expiredCount(cutoff, [31, 31, 30]), everywhere - in30 - in31)
     assert.equal(new ArchiveStore(join(dir, 'never-saved.sqlite')).expiredCount(cutoff), 0)
     assert.equal(existsSync(join(dir, 'never-saved.sqlite')), false, 'counting creates no database')
     // A damaged record is skipped, also when the type is checked inside SQLite.

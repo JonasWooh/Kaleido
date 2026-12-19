@@ -267,9 +267,10 @@ export function OverlayApp() {
     </header>}
     {error && !state.locked && <p className="overlay-error" role="alert">{error}</p>}
     {video && !state.locked && positionDraft && <OverlayVideoEditor key={state.roomId} roomId={state.roomId!} position={positionDraft} onChange={preview}/>}
+    {/* Locked too: a quiet window and a dropped connection look the same otherwise. A row of its own above the messages,
+        so it covers neither the first lane nor the top line. */}
+    {state.connection && state.connection !== 'connected' && <p className="overlay-conn" role="status">{CONN_TEXT[state.connection]}</p>}
     <div ref={viewport} className="overlay-lines" aria-live="off">
-      {/* Locked too: a quiet window and a dropped connection look the same otherwise. */}
-      {state.connection && state.connection !== 'connected' && <p className="overlay-conn" role="status">{CONN_TEXT[state.connection]}</p>}
       {flying ? lines.map(line => <FlyingLine key={line.key} line={line}/>) : lines.map(line => <LineView key={line.key} line={line}/>)}
       {!state.locked && p.showDanmaku && !positionDraft && !lines.length && <p className="overlay-empty">等待 {state.roomName} 的消息…<br/>拖标题栏移动，右下角调大小，调好后点「锁定」</p>}
     </div>

@@ -83,7 +83,7 @@ interface Options {
   pictured?: RecorderDeps['pictured']
   /**
    * The real number of a room given by any of its numbers (a short one included). Nothing when that cannot be told now
-   * (offline, refused); throws when there is no such room.
+   * (offline, refused, the site's own error); throws when the site answered that there is no such room.
    */
   canonical?: (roomId: number) => Promise<number | undefined>
   /** An open room's streamer and live state as its connection last said (see `RecorderDeps.openRoom`). */

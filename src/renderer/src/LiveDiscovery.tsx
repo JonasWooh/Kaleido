@@ -1,12 +1,12 @@
 import type { FavoriteRoom } from '@shared/community'
 import type { LiveRoomSnapshot } from '@shared/live'
 import { LIVE_SEARCH_LIMIT, validLiveSearch, type LiveDiscoveryArea, type LiveDiscoveryCard, type LiveDiscoveryQuery, type LiveDiscoveryResult, type LiveSearchMode } from '@shared/liveDiscovery'
-import { ArrowUpRight, Check, ChevronLeft, ChevronRight, ExternalLink, LayoutGrid, LoaderCircle, RotateCw, Search, Star } from '@icons'
-import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowUpRight, ChevronLeft, ChevronRight, ExternalLink, LayoutGrid, LoaderCircle, RotateCw, Search, Star } from '@icons'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { RoomContext } from './CommunityPanel'
 import { readFavorites, saveFavorites } from './favorites'
 import { ThumbnailImage } from './ThumbnailImage'
-import { errorMessage } from './toasts'
+import { errorMessage, toast } from './toasts'
 import { useOpeningRooms } from './useOpeningRooms'
 
 const statusNames = { 0: '未开播', 1: '直播中', 2: '轮播中' }
@@ -65,7 +65,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
   const [loading, setLoading] = useState(false)
   const [acting, setActing] = useState(false)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState<ReactNode>()
+  const [notice, setNotice] = useState('')
   const [aliases, setAliases] = useState<Record<number, number>>({})
   const attempted = useRef<LiveDiscoveryQuery>(undefined)
 
@@ -133,14 +133,15 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
     void fetchPage({ kind: 'area', parentId, areaId, page: 1 }, true)
   }
 
+  // What a card's star or a link says comes as a toast, as for the cards of 直播列表: the notice above the results came
+  // a moment after the click and moved every card under the pointer, on its way to the next star. The block above the
+  // results is left to the query's own failure, which replaces them and offers 重试查询.
   const act = useCallback(async (work: () => Promise<void>): Promise<void> => {
     if (actionLock.current) return
     actionLock.current = true
     setActing(true)
-    setError('')
-    setNotice('')
     try { await work() }
-    catch (err) { if (alive.current) setError(errorMessage(err)) }
+    catch (err) { if (alive.current) toast(errorMessage(err)) }
     finally { actionLock.current = false; if (alive.current) setActing(false) }
   }, [])
   // Not through `act`: a room that is opening holds back neither the next card nor the stars.
@@ -148,9 +149,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
   const openRoom = useCallback((id: number, name: string) => {
     const work = track(id, () => onOpenRef.current(id))
     if (!work) return
-    setError('')
-    setNotice('')
-    work.catch(err => { if (alive.current) setError(`${name} 打开失败：${errorMessage(err)}`) })
+    work.catch(err => { if (alive.current) toast(`${name} 打开失败：${errorMessage(err)}`) })
   }, [track])
   const addFavorite = useCallback((card: LiveDiscoveryCard) => act(async () => {
     const info = await window.api.community.room(String(card.roomId))
@@ -161,7 +160,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
       if (current.length >= 100) throw new Error('最多收藏 100 个直播间')
       saveFavorites([...current, { roomId: info.roomId, name: info.anchorName || card.name }])
     }
-    setNotice(<><Check size={14} aria-hidden/>已收藏 {info.anchorName || card.name}</>)
+    toast(`已收藏 ${info.anchorName || card.name}`, 'ok')
   }), [act])
   const opens = useMemo(() => new Map(rooms.map(room => [room.roomId, room])), [rooms])
   const saved = useMemo(() => new Set(favorites.map(favorite => favorite.roomId)), [favorites])

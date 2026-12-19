@@ -408,10 +408,32 @@ module.exports = async context => {
   broadcast('room:events', [{ roomId: 202, events: [chat(120)] }])
   await ui.wait('document.querySelector(".focus-chat-preview [data-event-id=preview-120]")')
   assert.equal(await ui.evaluate('document.querySelector(".focus-chat-preview .event-list").scrollTop'), 0, 'reading position retained')
+  // Pressed from the keyboard, 回到最新 goes away and leaves the keyboard on the panel, where its keys work.
+  await ui.evaluate('document.querySelector(".focus-preview-latest").focus();void 0')
   await ui.click('.focus-preview-latest')
+  await ui.wait('!document.querySelector(".focus-preview-latest")')
+  assert.equal(await ui.evaluate('document.activeElement===document.querySelector(".focus-navigation")'), true, '回到最新 leaves the focus on the panel')
+  // An SC the room's admins removed is marked, as in the room's own column. An anonymous sender's row (a name that is
+  // no button) can still be reached with Tab: the place for its buttons stays focusable while its time is not shown.
+  broadcast('room:events', [{ roomId: 202, events: [{ ...chat('anon'), uid: 0, uname: '' }, { roomId: 202, id: 'preview-sc', kind: 'superchat', ts: Date.now(), uid: 98, uname: '留言观众', text: '预览留言', price: 30 }] }])
+  await ui.wait('document.querySelector(".focus-chat-preview [data-event-id=preview-sc]") && document.querySelector(".focus-chat-preview [data-event-id=preview-anon]")')
+  broadcast('room:events', [{ roomId: 202, events: [{ roomId: 202, id: 'preview-sc-gone', kind: 'superchat-delete', ts: Date.now(), ids: ['preview-sc'] }] }])
+  await ui.wait('document.querySelector(".focus-chat-preview .ev-sc[data-event-id=preview-sc].is-deleted")')
+  const anonymous = '.focus-chat-preview [data-event-id=preview-anon]'
+  // The test window never has the system's focus, so the browser sends no focus events: the one a real Tab would
+  // bring is sent here, and the copy button comes to that row.
+  assert.deepEqual(await ui.evaluate(`(()=>{const row=document.querySelector('${anonymous}'),place=row.querySelector('.message-actions[tabindex]'),time=()=>getComputedStyle(row.querySelector('.ev-time')).display
+    const before=time();place.focus();place.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));return [before,document.activeElement===place,time()!=='none']})()`), ['none', true, true], 'the anonymous row takes the focus and then shows its time')
+  await ui.wait(`document.querySelector('${anonymous} [aria-label=复制弹幕]')`)
+  await ui.evaluate('document.querySelector(".focus-navigation").focus();void 0')
   await ui.fill('.focus-navigation-join input', 'bad-address'); await ui.evaluate('document.querySelector(".focus-navigation-join").requestSubmit()')
   await ui.wait('document.querySelector(".focus-navigation [role=alert]")')
-  await ui.button('.focus-navigation-tabs', '直播列表'); await ui.button('.directory-modes', 'B 站关注')
+  await ui.button('.focus-navigation-tabs', '直播列表')
+  // Here the mode row starts a pixel or two above the box's edge; unmoved, that is not pinned (it drew the pinned
+  // shadow at rest and kept a screen of blank under each list).
+  await ui.wait('document.querySelector(".focus-navigation-directory .directory-modes")'); await ui.frames()
+  assert.deepEqual(await ui.evaluate('(()=>{const box=document.querySelector(".focus-navigation-directory");return [box.scrollTop,box.querySelector(".directory-modes").classList.contains("is-pinned")]})()'), [0, false], 'the mode row is not pinned at rest')
+  await ui.button('.directory-modes', 'B 站关注')
   await ui.wait('document.querySelectorAll(".focus-navigation .following-card").length===2')
   const joined = context.joins()
   await ui.click('.focus-navigation .following-card'); await ui.wait('document.querySelector(".focus-chat-preview [data-event-id=preview-120]")')
@@ -574,6 +596,11 @@ module.exports = async context => {
   // It does not stay over the picture: gone after five seconds, as the 回看 notices.
   await ui.wait('!document.querySelector(".player-transfer-error")')
   faults.popoutIpc = false
+  // A picture height the user chose, which the column keeps while the picture window shows the room (the chat below
+  // did jump by the difference to a fixed 200 px).
+  await heightKeys('ArrowDown'); await ui.wait(`${grip}?.getAttribute('aria-valuenow') === '280'`)
+  const columnHeight = () => ui.evaluate(`Math.round(document.querySelector('${slot(201)} .player-surface').getBoundingClientRect().height)`)
+  const heldHeight = await columnHeight()
   // Opened: the window this page opened shows a mirror, the room's player waits in its parking place and goes on playing.
   await ui.click('[aria-label=小窗播放]')
   await until(() => views.state().variant === 'popout' && popout.state().open && popout.state().roomId === 201 && Boolean(context.popoutChild()), 'move into hidden picture')
@@ -582,6 +609,7 @@ module.exports = async context => {
   const childPage = page(context.popoutChild().webContents)
   await childPage.wait('document.querySelector(".player-surface.variant-popout .player-source-slot video.player-mirror")')
   await ui.wait(`[...document.querySelectorAll('${slot(201)} .player-placeholder')].some(p=>p.textContent.includes('正在小窗播放'))`)
+  assert.equal(await columnHeight(), heldHeight, 'the column keeps the picture\'s height while the picture window shows it')
   assert.equal(context.popoutChild().isVisible(), false, 'the background run never shows the picture window')
   // In a light scheme the picture window is still a picture on black: the stage fills it (a rule from the native
   // picture kept 32 px above it for a title bar that never left), the bar waits for the pointer, and its buttons are
@@ -602,6 +630,9 @@ module.exports = async context => {
   await ui.button('.player-placeholder', '收回到这里')
   await until(() => views.state().variant === 'column' && !popout.state().open && !context.popoutChild(), 'return'); await same('return')
   await inPlace(201, 'column 201', 'taken back, the picture is in its column again')
+  assert.equal(await columnHeight(), heldHeight, 'and the same height again')
+  await heightKeys('ArrowUp'); await ui.wait(`${grip}.getAttribute('aria-valuenow') === ${JSON.stringify(usualHeight)}`)
+  await ui.evaluate('localStorage.removeItem("player.height.v1");document.activeElement?.blur();void 0')
   await until(() => ui.evaluate(`${video(201)}.currentTime>${startTime + 0.1}`), 'video advances across moves')
 
   // The always-on-top window can show the same player under its messages, as an option. The picture is a page this page
@@ -626,6 +657,19 @@ module.exports = async context => {
   assert.equal(await overlayPage.evaluate('["ledger","payments","scReservations","revenue"].some(key=>key in window.api)'), false)
   assert.equal(await overlayPage.evaluate('getComputedStyle(document.querySelector(".overlay")).backgroundColor'), 'rgba(0, 0, 0, 0)')
   await require('../overlay-video-integration.cjs')({ ui: overlayPage, win: overlayWindow, view: overlayPicture, roomId: 201, ratio: fixtureRatio(context), same })
+  // The window's resize corner lies over the picture's control bar: its buttons keep clear of it (a press on the corner
+  // of 更多 used to start resizing the window), at this size and the narrowest. At this size the bar holds every control;
+  // the narrowest is too narrow for them, as it was before.
+  const corner = () => overlayPage.evaluate(`(()=>{const bar=document.querySelector('.overlay .live-player-bar'),grip=document.querySelector('.overlay-grip').getBoundingClientRect(),own=bar.getBoundingClientRect()
+    const items=[...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length&&!el.closest('[popover]')).map(el=>el.getBoundingClientRect())
+    return {clear:items.every(r=>r.right<=grip.left||r.bottom<=grip.top),fits:items.every(r=>r.left>=own.left-.5&&r.right<=own.right+.5)}})()`)
+  const overlayBounds = overlayWindow.getBounds()
+  for (const width of [overlayBounds.width, 240]) {
+    overlayWindow.setBounds({ ...overlayBounds, width }); await overlayPage.wait(`innerWidth===${width}`)
+    const read = await corner()
+    assert.deepEqual(width === overlayBounds.width ? read : read.clear, width === overlayBounds.width ? { clear: true, fits: true } : true, `overlay ${width} px wide: the picture's controls keep clear of the resize corner: ${JSON.stringify(read)}`)
+  }
+  overlayWindow.setBounds(overlayBounds); await overlayPage.wait(`innerWidth===${overlayBounds.width}`)
   await overlayPage.evaluate('window.api.overlay.setLocked(true)')
   await overlayPage.wait('getComputedStyle(document.querySelector(".overlay")).display!=="" && document.querySelector(".overlay.is-locked")')
   await overlayPage.evaluate('window.api.overlay.setLocked(false)')
@@ -799,6 +843,16 @@ module.exports = async context => {
   assert.equal(await kept(201), true, 'recovered with the same player')
   await ui.click('[aria-label=暂停直播画面]'); await until(() => active() === 0, 'pause after recovery stops stream')
   const pausedAfterRecovery = connections()
+  // Sound only, a column's stage is one row above the bar: the notice and its button sit side by side in it, the
+  // words whole and the button clear of the bar (stacked, the words were cut off and the button went under the bar).
+  await ui.evaluate('window.api.player.command({roomId:201,action:"audio"}).then(()=>true)')
+  await ui.wait(`document.querySelector('${slot(201)} .live-player.audio-only.phase-paused .live-player-overlay button')`)
+  assert.deepEqual(await ui.evaluate(`(()=>{const player=document.querySelector('${slot(201)} .live-player'),box=s=>player.querySelector(s).getBoundingClientRect()
+    const stage=box('.live-player-stage'),text=box('.live-player-overlay span'),button=box('.live-player-overlay button'),bar=box('.live-player-bar')
+    return [Math.round(stage.height),text.top>=stage.top,text.bottom<=bar.top,button.top>=stage.top,button.bottom<=bar.top]})()`), [72, true, true, true, true])
+  await ui.evaluate('window.api.player.command({roomId:201,action:"audio"}).then(()=>true)')
+  await ui.wait(`!document.querySelector('${slot(201)} .live-player.audio-only')`)
+  assert.equal(connections(), pausedAfterRecovery, 'sound only and back while paused connects nothing')
   await ui.click('.focus-toggle'); await until(() => views.state(201).variant === 'focus', 'paused focus')
   assert.equal(views.uiState(201).phase, 'paused'); assert.equal(connections(), pausedAfterRecovery)
   await ui.click('.focus-exit')
@@ -873,6 +927,31 @@ module.exports = async context => {
   const tileCentre = await ui.evaluate(`(()=>{const r=document.querySelector('.wall-tile[data-room-id="204"]').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2),width:1,height:1}})()`)
   assert.equal((await ui.capture(tileCentre)).toBitmap()[3], 255, 'an offline tile keeps its own background')
   assert.equal(await ui.evaluate('getComputedStyle(document.querySelector(".monitor-wall")).colorScheme'), 'dark', 'the layout list opens dark, whatever the app theme')
+  // In a light scheme the wall's own controls are still on black: their focus ring is white, not the scheme's dark
+  // accent (about 2.3:1 on black). The test window never has the system's focus, so the browser draws no keyboard focus
+  // by itself: the state is forced through the DevTools protocol.
+  const rings = []
+  const devtools = win.webContents.debugger
+  devtools.attach()
+  try {
+    await devtools.sendCommand('DOM.enable'); await devtools.sendCommand('CSS.enable')
+    const { root } = await devtools.sendCommand('DOM.getDocument', { depth: 0 })
+    for (const selector of ['.wall-bar > .wall-panel-button', '.wall-bar .wall-layout-choice select', '.wall-tile[data-room-id="206"] .wall-tile-state button']) {
+      const { nodeId } = await devtools.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector })
+      await devtools.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['focus-visible'] })
+      rings.push(await ui.evaluate(inLight(`()=>getComputedStyle(document.querySelector(${JSON.stringify(selector)})).outlineColor`)))
+      await devtools.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] })
+    }
+  } finally { devtools.detach() }
+  assert.deepEqual(rings, Array(3).fill('rgb(255, 255, 255)'), 'the wall\'s own controls have a white focus ring in a light scheme')
+  // A tile's name stops short of the buttons in its top right corner, however long it is; and while those buttons
+  // show (here: the keyboard in the tile), the 缓冲中 notice under them steps aside.
+  assert.equal(await ui.evaluate(`(()=>{const tile=document.querySelector('.wall-tile[data-room-id="204"]'),name=tile.querySelector('.wall-tile-name').firstChild,was=name.nodeValue
+    name.nodeValue='很长的主播名字'.repeat(12);const tag=tile.querySelector('.wall-tile-tag').getBoundingClientRect(),actions=tile.querySelector('.wall-tile-actions').getBoundingClientRect()
+    name.nodeValue=was;return tag.right<=actions.left})()`), true, 'a long name stops short of the tile\'s buttons')
+  assert.deepEqual(await ui.evaluate(`(()=>{const tile=document.querySelector('.wall-tile[data-room-id="201"]'),tag=document.createElement('span')
+    tag.className='live-player-tag live-player-buffering';tag.textContent='缓冲中';tile.querySelector('.live-player-stage').append(tag);const before=getComputedStyle(tag).visibility
+    tile.querySelector('.wall-tile-action').focus();const during=getComputedStyle(tag).visibility;document.activeElement.blur();tag.remove();return [before,during]})()`), ['visible', 'hidden'])
   // A smaller window: the tiles shrink and every picture stays in its own.
   const oldWidth = await ui.evaluate('document.querySelector(".wall-grid").clientWidth')
   win.setSize(1000, 720)

@@ -382,9 +382,36 @@ exports.run = async context => {
     await ui.wait(`document.querySelector('${column} .event-list[data-repeating]')`); await ui.frames()
     assert.equal(data.sentDanmaku.length, repeatsBefore, 'a +1 inside the interval is not sent yet')
     assert.equal(await ui.evaluate(`!!document.querySelector('${feedback}.error')`), false)
+    // Meanwhile the room takes no other +1, and every way to one says so. The right-click menu's item is off, and the
+    // row's button, dimmed by the list and passed through by the pointer, is still reached by the keyboard: it is marked
+    // unavailable and says why. (Both looked ready, and the +1 they sent was dropped without a word.)
+    send('room:events', [{ roomId: 456, events: [event('repeat-b', '另一句', { uid: 10, uname: '另一位' })] }])
+    await ui.wait('document.querySelector("[data-event-id=repeat-b]")')
+    const menuRepeat = async () => {
+      await ui.evaluate('document.querySelector("[data-event-id=repeat-b]").dispatchEvent(new MouseEvent("contextmenu",{bubbles:true,cancelable:true,clientX:200,clientY:200}));void 0')
+      await ui.wait('document.querySelector(".message-menu:popover-open")')
+      const disabled = await ui.evaluate('[...document.querySelectorAll(".message-menu button")].find(b=>b.textContent==="+1 发送一次").disabled')
+      await ui.evaluate('document.querySelector(".message-menu").hidePopover();void 0'); await ui.wait('!document.querySelector(".message-menu")')
+      return disabled
+    }
+    assert.equal(await menuRepeat(), true, 'the menu\'s +1 is off while another +1 waits')
+    await ui.settled('.room-slot')
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...await ui.evaluate('(()=>{const r=document.querySelector("[data-event-id=repeat-b] .text").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()') })
+    const rowRepeat = '[data-event-id=repeat-b] [aria-label=加一发送相同弹幕]'
+    await ui.wait(`document.querySelector('${rowRepeat}')`)
+    const repeatState = selector => ui.evaluate(`(()=>{const b=document.querySelector('${selector}');return [b.getAttribute('aria-disabled'),b.getAttribute('title')||b.dataset.tipTitle]})()`)
+    assert.deepEqual(await repeatState(rowRepeat), ['true', '上一条 +1 未完成'], 'the row\'s +1 is marked unavailable and says why')
+    // As Enter on it would: nothing is queued behind the one waiting.
+    await ui.evaluate(`document.querySelector('${rowRepeat}').click();void 0`)
     await clock.advance(1500)
     await ui.wait(`document.querySelector('${feedback}.warn')`)
     assert.equal(data.sentDanmaku.length, repeatsBefore + 1)
+    // Once it is done, +1 is offered again in both places.
+    await ui.wait(`!document.querySelector('${column} .event-list[data-repeating]')`)
+    await ui.wait('document.querySelector(".event-list [aria-label=加一发送相同弹幕]")?.getAttribute("aria-disabled")===null')
+    assert.deepEqual(await repeatState('.event-list [aria-label=加一发送相同弹幕]'), [null, '发送一次相同弹幕'])
+    assert.equal(await menuRepeat(), false, 'the menu\'s +1 is on again')
+    assert.equal(data.sentDanmaku.length, repeatsBefore + 1, 'the press while it waited sent nothing')
     send('room:events', [{ roomId: 456, events: [event('late-repeat', '重复内容')] }])
     await ui.wait('document.querySelector("[data-event-id=late-repeat]")')
     assert.equal(await ui.evaluate(`document.querySelector('${feedback}').textContent`), '本次加一被屏蔽')
@@ -432,6 +459,32 @@ exports.run = async context => {
     assert.equal(await ui.evaluate('getComputedStyle(document.querySelector("[data-event-id=own-row] .ev-time")).display'), 'none')
     assert.equal(await insideRow(), true, 'with the time hidden the buttons stay inside their row')
     await ui.evaluate(`document.querySelector('${column} .room-column').classList.remove('hide-message-time');void 0`)
+    // The 房管 tag on a bubble of the user's colour reads like the bubble's text, whatever the theme: in the theme's gold
+    // it was about 1.4:1 on a pale bubble in the dark theme, and the light schemes' dark gold sank into a dark bubble.
+    send('room:events', [{ roomId: 456, events: [event('own-admin', '房管自己说的', { isAdmin: true })] }])
+    await ui.wait('document.querySelector("[data-event-id=own-admin] .tag-admin")')
+    const tagContrast = row => {
+      const parse = text => {
+        const rgb = text.match(/^rgba?\(([^)]+)\)$/), srgb = text.match(/^color\(srgb ([^)]+)\)$/)
+        const parts = (rgb ?? srgb)?.[1].split(/[\s,/]+/).filter(Boolean).map(Number)
+        if (!parts) throw Error('unknown colour ' + text)
+        return [...parts.slice(0, 3).map(v => srgb ? v * 255 : v), parts[3] ?? 1]
+      }
+      const over = (top, under) => [0, 1, 2].map(i => top[i] * top[3] + under[i] * (1 - top[3]))
+      const luminance = rgb => rgb.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+      const tag = getComputedStyle(row.querySelector('.tag-admin')), ground = over(parse(tag.backgroundColor), parse(getComputedStyle(row).backgroundColor))
+      const [light, dark] = [luminance(ground), luminance(over(parse(tag.color), ground))].sort((a, b) => b - a)
+      return (light + 0.05) / (dark + 0.05)
+    }
+    const themeBefore = await ui.evaluate('document.documentElement.getAttribute("data-theme")')
+    for (const [mode, bg, fg] of [['dark', '#ffe0ec', '#17181c'], ['light', '#264a60', '#ffffff']]) {
+      await ui.evaluate(`(()=>{document.documentElement.dataset.theme='${mode}';const c=document.querySelector('${column} .room-column');c.setAttribute('data-custom-self-bubble','');c.style.setProperty('--self-bubble-bg','${bg}');c.style.setProperty('--self-bubble-fg','${fg}')})()`)
+      await ui.frames(); await ui.settled('[data-event-id=own-admin]')
+      const ratio = await ui.evaluate(`(${tagContrast})(document.querySelector('${column} [data-event-id=own-admin]'))`)
+      assert.ok(ratio >= 4.5, `${mode} theme, a ${bg} bubble: the 房管 tag reads at ${ratio.toFixed(2)}:1`)
+    }
+    await ui.evaluate(`(()=>{const t=${JSON.stringify(themeBefore)};t===null?document.documentElement.removeAttribute("data-theme"):document.documentElement.setAttribute("data-theme",t)})()`)
+    await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.removeAttribute('data-custom-self-bubble');c.style.removeProperty('--self-bubble-bg');c.style.removeProperty('--self-bubble-fg')})()`)
   } finally { await clock.restore() }
   const beforeRetry = data.sentDanmaku.length
   data.readConfig = () => { throw Error('模拟发送配置读取失败') }

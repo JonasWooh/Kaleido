@@ -28,12 +28,14 @@ const idle = (values: Record<string, unknown> = {}): never => new Proxy(values, 
 
 function install(work = { recordings: 0 }) {
   app.removeAllListeners(); app.quits = 0; app.relaunches = 0; steps.length = 0
-  const state = { minimized: false, visible: true }
+  const state = { minimized: false, visible: true, fullScreen: false }
   const window = Object.assign(new EventEmitter(), {
     webContents: new EventEmitter(),
     isDestroyed: () => false,
     isMinimized: () => state.minimized,
     isVisible: () => state.visible,
+    isFullScreen: () => state.fullScreen,
+    setFullScreen: (on: boolean) => { steps.push(`full screen ${on}`); state.fullScreen = on },
     restore: () => { steps.push('restore'); state.minimized = false; state.visible = true },
     show: () => { steps.push('show'); state.visible = true },
     focus: () => { steps.push('focus') },
@@ -93,4 +95,19 @@ test('closing from a minimized window brings it back before asking, and never ta
   plain.window.emit('close', { preventDefault: () => { throw new Error('asked') } })
   await settle()
   expect(steps).toEqual([])
+})
+
+test('a page replaced while the window is full screen (Ctrl+R in the focus stage, a reload after a crash) leaves full screen', () => {
+  const { window, state } = install()
+  // A step within the page, or a frame inside it, is no new page.
+  state.fullScreen = true
+  window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true })
+  window.webContents.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false })
+  expect(state.fullScreen).toBe(true)
+  // The new page opens on the room strip, where nothing leaves full screen.
+  window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+  expect(state.fullScreen).toBe(false)
+  // Not full screen: nothing is changed.
+  window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+  expect(steps).toEqual(['full screen false'])
 })

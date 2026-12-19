@@ -53,7 +53,9 @@
 .reply-pictures button:hover img { transform: scale(1.04); filter: brightness(1.05); }
 
 @media (prefers-reduced-motion: reduce) {
-  .image-viewer-backdrop, .image-viewer-bar, .image-viewer-nav, .image-viewer-hint { animation: none; }
+  .image-viewer-backdrop, .image-viewer-bar, .image-viewer-nav { animation: none; }
+  /* Shown at once, and still gone after its time: without the second animation it stayed over the picture for good. */
+  .image-viewer-hint { animation: image-viewer-out 1ms var(--ease-out) 3.2s forwards; }
   .image-viewer[data-leaving] :is(.image-viewer-backdrop, .image-viewer-bar, .image-viewer-nav, .image-viewer-hint, .image-viewer-loading),
   .image-viewer[data-leaving] .image-viewer-stage img { animation: none; opacity: 0; }
   .image-viewer-nav, .reply-pictures button img { transition: none; }

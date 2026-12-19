@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test'
+import { afterEach, expect, jest, test } from 'bun:test'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -44,12 +44,15 @@ async function setup({ store = new MemoryStore(), gateway = new FakeGateway(), f
   batch = undefined as ((roomIds: number[]) => Promise<Map<number, number>>) | undefined,
   detail = undefined as ((id: string) => Promise<DynamicItem>) | undefined,
   ensureChecked = undefined as (() => Promise<void>) | undefined } = {}) {
-  const clock = { now: 1_000_000 }, account = { uid: 10, rejections: 0 }, notices: DynamicNotice[] = [], states: DynamicsState[] = [], resolved: number[] = []
+  // `nav`: what the login check finds after a "not logged in": the login expired (as in auth.ts, the account change is
+  // announced before the check settles), or it stands.
+  const clock = { now: 1_000_000 }, account = { uid: 10, rejections: 0, nav: 'expired' as 'expired' | 'stands' }, notices: DynamicNotice[] = [], states: DynamicsState[] = [], resolved: number[] = []
   const uids: Record<number, number> = { 1: 1001, 2: 1002, 3: 1003 }
-  const monitor = new DynamicsMonitor({ gateway, store, uid: () => account.uid, ...(batch ? { resolveUids: batch } : {}), ...(detail ? { detail } : {}),
+  const monitor: DynamicsMonitor = new DynamicsMonitor({ gateway, store, uid: () => account.uid, ...(batch ? { resolveUids: batch } : {}), ...(detail ? { detail } : {}),
     ...(ensureChecked ? { ensureChecked } : {}),
     resolveUid: async roomId => { resolved.push(roomId); if (!uids[roomId]) throw Error('没有这个房间'); return uids[roomId] },
-    publish: state => states.push(state), notify: notice => notices.push(notice), loginRejected: () => { account.rejections++ },
+    publish: state => states.push(state), notify: notice => notices.push(notice),
+    loginRejected: async () => { account.rejections++; await Promise.resolve(); if (account.nav === 'expired') { account.uid = 0; monitor.accountChanged() } },
     now: () => clock.now, random: () => 0.5, autoPoll: false, pause: async () => {}, publishMs: 0, log: () => {} })
   monitor.configure(settings)
   monitor.setFavorites(favorites)
@@ -369,7 +372,7 @@ test('an expired login stops polling until the account changes', async () => {
   const f = await setup()
   await baseline(f)
   f.gateway.error = new BiliApiError(-101, '账号未登录')
-  await f.monitor.poll()
+  await f.monitor.poll(); await settle()
   expect(f.monitor.state().status).toBe('login-required')
   // The login itself is checked again once, so the top bar and every service hear of the expiry too.
   expect(f.account.rejections).toBe(1)
@@ -377,7 +380,8 @@ test('an expired login stops polling until the account changes', async () => {
   await f.monitor.poll(); await f.monitor.refresh()
   expect(f.gateway.calls).toEqual([])
   expect(f.account.rejections).toBe(1)
-  f.monitor.accountChanged()
+  // Logged in again.
+  f.account.uid = 10; f.monitor.accountChanged()
   f.gateway.pages[''] = page([item(100, 1001)], { baseline: '100' })
   await f.monitor.poll()
   expect(f.gateway.calls).toEqual(['feed:'])
@@ -386,6 +390,44 @@ test('an expired login stops polling until the account changes', async () => {
   await f.monitor.poll()
   expect(f.gateway.calls).toEqual([])
   expect(f.monitor.state().status).toBe('login-required')
+})
+
+test('a "not logged in" the login check does not confirm is a failed round, and the next round asks again', async () => {
+  const f = await setup()
+  await baseline(f)
+  f.account.nav = 'stands'
+  f.gateway.error = new BiliApiError(-101, '账号未登录')
+  await f.monitor.poll(); await settle()
+  expect(f.account.rejections).toBe(1)
+  // As the top bar says, still logged in: the tab lists what it has and says the check failed.
+  expect(f.monitor.state()).toMatchObject({ status: 'ok', failedAt: f.clock.now, error: '账号未登录', items: [{ id: '100' }] })
+  f.gateway.error = undefined; f.gateway.calls = []
+  await f.monitor.poll()
+  expect(f.gateway.calls).toEqual(['update:100'])
+  expect(f.monitor.state().error).toBeUndefined()
+  f.monitor.dispose()
+})
+
+test('after a "not logged in" the login check did not confirm, the next round waits five minutes rather than the interval', async () => {
+  jest.useFakeTimers()
+  const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve() }
+  const gateway = new FakeGateway(), store = new MemoryStore()
+  store.data = { ...emptyDynamicsData({ 1: 1001 }), account: 10, baseline: '100' }
+  let checks = 0
+  const monitor = new DynamicsMonitor({ gateway, store, uid: () => 10, resolveUid: async () => 1001, loginRejected: async () => { checks++ },
+    publish: () => {}, notify: () => {}, random: () => 0.5, pause: async () => {}, publishMs: 0, log: () => {} })
+  try {
+    monitor.configure(ON); monitor.setFavorites([FAVORITES[0]])
+    gateway.error = new BiliApiError(-101, '账号未登录')
+    jest.advanceTimersByTime(1500); await flush()
+    expect([gateway.calls, checks]).toEqual([['update:100'], 1])
+    // The interval is two minutes; past it, nothing yet.
+    jest.advanceTimersByTime(4 * 60_000); await flush()
+    expect(gateway.calls).toHaveLength(1)
+    jest.advanceTimersByTime(60_000); await flush()
+    expect(gateway.calls).toHaveLength(2)
+    expect(checks).toBe(2)
+  } finally { monitor.dispose(); jest.useRealTimers() }
 })
 
 test('a detail started before a rate limit cannot clear the pause or change its escalation', async () => {

@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { NoStreamAddressError, StreamOfflineError, UnsupportedStreamError, type StreamSource } from '../bili/stream'
+import { NoStreamAddressError, StreamOfflineError, StreamUnplayableError, UnsupportedStreamError, type StreamSource } from '../bili/stream'
 import type { RoomBase } from '../bili/room'
 import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, fileStamp, roomFolderName, type FinishedRecording, type LiveCheckFailure, type RecordOptions, type RecorderSettings, type RecordingState, type ShiftTimeline, type WaitingRecording, type WatchedRoom } from '../../shared/recorder'
 import { captureFlv, captureHls, type CaptureDeps, type CaptureResult } from './capture'
@@ -36,11 +36,15 @@ const SHIFT_KEEP_MS = 2 * 60 * 60_000
 const NAME_FRESH_MS = 60_000
 /**
  * A live room whose stream reads keep answering with nothing this can save (`UnsupportedStreamError`,
- * `NoStreamAddressError`) is given up after this many answers in a row spread over at least `UNSUPPORTED_MS`: an odd
- * answer at the start of a broadcast is not the end, a broadcast-long retry every 15 seconds helps no one.
+ * `NoStreamAddressError`, or closed to viewers: a password, locked by the site) is given up after this many answers in
+ * a row spread over at least `UNSUPPORTED_MS`: an odd answer at the start of a broadcast is not the end, a
+ * broadcast-long retry every 15 seconds, each with a status read of the endpoint other features share, helps no one.
  */
 const UNSUPPORTED_TRIES = 3
 const UNSUPPORTED_MS = 60_000
+/** A stream read that found the room live with nothing this can save; see `UNSUPPORTED_TRIES`. */
+const unsavable = (error: unknown): boolean => error instanceof UnsupportedStreamError || error instanceof NoStreamAddressError ||
+  (error instanceof StreamUnplayableError && error.reason === 'restricted')
 
 export interface RecorderDeps {
   /** The room's stream at this quality, with every codec allowed: nothing is decoded here. */
@@ -518,7 +522,7 @@ export class Recorder {
       // `offline`: the stream read itself said the room has no broadcast, which is the room's own answer (see below).
       try { source = await unlessStopped(this.deps.playInfo(roomId, asked), signal); unsupported = 0 } catch (error) {
         problem = text(error); offline = error instanceof StreamOfflineError
-        if (!(error instanceof UnsupportedStreamError || error instanceof NoStreamAddressError)) unsupported = 0
+        if (!unsavable(error)) unsupported = 0
         else if (unsupported++ === 0) unsupportedSince = this.now()
       }
       if (signal.aborted || session.failure !== undefined) return

@@ -118,6 +118,9 @@ export class RoomConnection {
   restart(delay = 0, manual = false): boolean {
     if (this.stopped) return false
     if (manual && this.refusedWait && this.retryAt > Date.now()) { this.announceRetry(); return false }
+    // Dropping the socket is a drop like any other: one that stayed up for `STABLE_MS` was a real connection, and the
+    // refusals counted before it no longer lengthen the next wait.
+    this.settle()
     this.attempt = 0
     if (!manual) this.refusals = 0
     this.teardown()

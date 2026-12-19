@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite'
 import * as fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { prepareRecords, recordsToStage, requestRecordsFolder, stageRecords, storageUsage } from '../src/main/storage'
+import { prepareRecords, recordsToStage, requestRecordsFolder, stageRecords, startRecords, storageUsage } from '../src/main/storage'
 
 const made: string[] = []
 afterEach(() => { for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true }) })
@@ -166,6 +166,30 @@ test('asked back to the default place while the drive is away: nothing is settle
   // The drive is back: the records move as asked.
   expect(prepareRecords(data)).toEqual({ file: join(data, 'history.sqlite') })
   expect(parts(data)).toEqual(ALL); expect(parts(chosen)).toEqual([])
+})
+
+test('the start asks a folder that is gone once, not again to place the records after deciding there is nothing to copy', () => {
+  const data = folder(), chosen = folder()
+  db(data)
+  let asked = 0
+  // A network share that is gone answers each question only after its timeout.
+  const gone = { ...fs, mkdirSync: ((path: fs.PathLike, options?: fs.MakeDirectoryOptions) => {
+    if (String(path) === chosen) { asked++; throw new Error('ETIMEDOUT') }
+    return fs.mkdirSync(path, options)
+  }) as typeof fs.mkdirSync } as typeof fs
+  // A move to it is waiting: the records stay where they are.
+  requestRecordsFolder(data, chosen, prepareRecords(data))
+  const toGone = startRecords(data, gone)
+  expect('place' in toGone && toGone.place).toMatchObject({ file: join(data, 'history.sqlite'), pending: chosen })
+  expect(asked).toBe(1)
+  // Back: the copy goes ahead, and it is what the copying is handed.
+  expect(startRecords(data)).toEqual({ stage: { from: data, to: chosen } })
+  expect(prepareRecords(data)).toEqual({ file: join(chosen, 'history.sqlite') })
+  // A move away from it: this run saves beside the records, after one question.
+  requestRecordsFolder(data, undefined, prepareRecords(data)); asked = 0
+  const fromGone = startRecords(data, gone)
+  expect('place' in fromGone && fromGone.place).toMatchObject({ file: join(data, 'history-offline.sqlite'), pending: data })
+  expect(asked).toBe(1)
 })
 
 test('when the records moved but the new place could not be noted, this run still uses them where they are', () => {

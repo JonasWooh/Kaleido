@@ -96,6 +96,21 @@ export async function resolveRoom(input: string, background = false, options: { 
   }
 }
 
+/** room_init's answer for a room number the site does not have (checked 2026-12-19: 「房间不存在」, 「直播间不存在」 for 0). */
+export const NO_SUCH_ROOM = 60004
+
+/**
+ * The real room number of one typed in (a short one, say), for a list kept by room number. Throws only when the site
+ * answered that there is no such room; undefined when it cannot be told now: offline, refused, or the site's own error
+ * (HTTP 5xx, -500 and the like), which say nothing about the room.
+ */
+export function canonicalRoomId(roomId: number): Promise<number | undefined> {
+  return resolveRoom(String(roomId)).then(info => info.roomId, error => {
+    if (error instanceof BiliApiError && error.code === NO_SUCH_ROOM) throw new Error('没有找到直播间')
+    return undefined
+  })
+}
+
 export async function getDanmuConf(roomId: number): Promise<DanmuConf> {
   const query = await signWbi({ id: roomId, type: 0, web_location: '444.8' })
   const data = await biliData<DanmuInfo>(`${LIVE_API}/xlive/web-room/v1/index/getDanmuInfo?${query}`)

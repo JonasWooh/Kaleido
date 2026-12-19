@@ -10,7 +10,7 @@
 .dynamics-trigger[aria-expanded='true'] { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
 .dynamics-trigger[data-unread] { color: var(--accent); }
 .dynamics-count, .community-tab-count { min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--brand); color: var(--accent-fg); font: 600 10px/16px var(--font-num); font-variant-numeric: tabular-nums; text-align: center; animation: badge-pop 220ms var(--ease-spring); }
-.dynamics-count { position: absolute; top: -4px; right: -5px; box-shadow: 0 0 0 2px var(--topbar-solid, var(--surface-1)); pointer-events: none; }
+.dynamics-count { position: absolute; top: -4px; right: -5px; box-shadow: 0 0 0 2px var(--surface-1); pointer-events: none; }
 @keyframes badge-pop { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: none; } }
 /* Three tools per favorite: edit, 动态提醒, remove. They fit the card's height. */
 .favorite-dynamics[aria-pressed='false'] { color: var(--text-3); }
@@ -27,7 +27,9 @@
 .dynamic-status { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
 .dynamic-status > small, .dynamic-status > span { flex: 1; min-width: 0; color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
 .dynamic-paused, .dynamic-failed { padding: 8px 10px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger-text) !important; line-height: 1.5; }
-.dynamic-authors { display: flex; gap: 8px; padding: 4px 2px 10px; overflow-x: auto; scrollbar-width: thin; }
+/* A scroller clips at the outer edge of its padding: 4px at the top and sides holds the selected ring and the focus
+   outline, both 4px past an avatar. The negative margin keeps the avatars where they were. */
+.dynamic-authors { display: flex; gap: 8px; margin: 0 -2px; padding: 4px 4px 10px; overflow-x: auto; scrollbar-width: thin; }
 .dynamic-author { position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; min-height: 40px; padding: 0; border: 0; border-radius: 50%; background: var(--control-hover); color: var(--text-2); font-weight: 600; transition: box-shadow var(--dur-fast) var(--ease-out), opacity var(--dur-fast), filter var(--dur-fast); }
 .dynamic-author img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .dynamic-author[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--surface-1), 0 0 0 4px var(--accent); }
@@ -40,9 +42,9 @@
 .dynamic-filters button { position: relative; z-index: 1; flex: 1; min-width: 0; min-height: 28px; padding: 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font-size: 12px; transition: color var(--dur-fast); }
 .dynamic-filters button:hover:not(:disabled) { background: transparent; color: var(--text); }
 .dynamic-filters button[aria-pressed='true'] { color: var(--accent); }
-/* Four equal filters, 3px padding and gaps: one background slides to the chosen one. */
-.dynamic-filters-marker { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 15px) / 4); border-radius: var(--radius-sm); background: var(--surface-1); box-shadow: var(--shadow-sm);
-  transform: translateX(calc(var(--at, 0) * (100% + 3px))); transition: transform 220ms var(--ease-out); }
+/* Four equal filters, 4px padding and gaps: one background slides to the chosen one. */
+.dynamic-filters-marker { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 20px) / 4); border-radius: var(--radius-sm); background: var(--surface-1); box-shadow: var(--shadow-sm);
+  transform: translateX(calc(var(--at, 0) * (100% + 4px))); transition: transform 220ms var(--ease-out); }
 .dynamic-top { height: 1px; margin-top: -1px; }
 .dynamic-list { display: flex; flex-direction: column; gap: 10px; }
 .dynamic-end { height: 1px; }
@@ -89,7 +91,9 @@
 .dynamic-video img, .dynamic-video-empty { display: block; width: 100%; height: 100%; object-fit: cover; }
 .dynamic-video-play { position: absolute; left: 10px; bottom: 10px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: rgb(0 0 0 / 55%); color: #fff; }
 .dynamic-video small { position: absolute; right: 8px; bottom: 8px; padding: 1px 6px; border-radius: var(--radius-2xs); background: rgb(0 0 0 / 60%); color: #fff; font: 400 11px/18px var(--font-num); font-variant-numeric: tabular-nums; }
-.dynamic-video.is-live small { left: 8px; right: auto; top: 8px; bottom: auto; background: color-mix(in srgb, var(--room-live) 85%, #000); }
+/* On the cover, like the duration: white on the fixed dark tint in every scheme. The theme's live green is pale in the
+   dark scheme and white on it read at about 2:1. */
+.dynamic-video.is-live small { left: 8px; right: auto; top: 8px; bottom: auto; }
 /* A 直播推荐 cover is a button (it opens the room here), drawn like the video link: no button frame or press shrink. */
 button.dynamic-video { width: 100%; min-height: 0; padding: 0; border: 0; }
 button.dynamic-video:hover:not(:disabled) { background: var(--surface-3); }
@@ -99,7 +103,7 @@ button.dynamic-video:active:not(:disabled) { transform: none; }
 .dynamic-missing { margin: 0; color: var(--text-3); font-size: 12px; }
 .dynamic-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 -6px -4px; }
 .dynamic-actions-end { display: inline-flex; align-items: center; gap: 12px; margin-left: auto; padding-right: 6px; }
-.dynamic-actions a, .dynamic-live { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; padding: 0; border: 0; background: transparent; color: var(--text-3); font-size: 12px; text-decoration: none; }
+.dynamic-actions a, .dynamic-live { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0; border: 0; background: transparent; color: var(--text-3); font-size: 12px; text-decoration: none; }
 .dynamic-actions a:hover { color: var(--accent); }
 .dynamic-live { color: var(--accent); font-weight: 600; }
 /* Like and comments: quiet until hovered; a like turns the accent colour with a small pop. */
@@ -182,7 +186,7 @@ button.dynamic-video:active:not(:disabled) { transform: none; }
 .reply-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 28px 0; color: var(--text-3); font-size: 13px; }
 .reply-loading, .reply-done, .reply-login-hint { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 14px 0 4px; color: var(--text-3); font-size: 12px; }
 .reply-login-hint { flex-wrap: wrap; }
-.reply-login-hint button { min-height: 24px; padding: 0 4px; border: 0; background: transparent; color: var(--accent); font-size: 12px; }
+.reply-login-hint button { min-height: 22px; padding: 0 4px; border: 0; background: transparent; color: var(--accent); font-size: 12px; }
 .reply-end { height: 1px; }
 .reply-skeleton .reply-main i { display: block; height: 10px; border-radius: var(--radius-2xs); background: linear-gradient(90deg, var(--surface-3) 30%, color-mix(in srgb, var(--text-3) 14%, var(--surface-3)) 50%, var(--surface-3) 70%) 0 0 / 300% 100%;
   animation: skeleton-sheen 1.4s linear infinite; }

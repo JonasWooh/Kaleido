@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict')
 const { until } = require('../support/ui.cjs')
+const { withDebugger } = require('../support/hover.cjs')
 // The words agreed with the user (src/shared/payments.ts).
 const PAYMENT_UNLOCK = { title: '启用付款功能？', points: { length: 4 }, confirm: '启用付款功能' }
 // Starts as a new install does: the account has not switched payments on.
@@ -11,6 +12,13 @@ exports.run = async context => {
   await join()
   await ui.evaluate('new Promise(resolve => setTimeout(resolve, 950))')
   assert.deepEqual(data.catalogReads, [], 'mounting a visible room does not request payment catalogs')
+  // A locked emoticon greys its picture only. The words on it say what unlocks it; the button's disabled fade took them
+  // to 1.9:1 in the light schemes.
+  await ui.click('.room-slot .emoticon-toggle'); await ui.wait('document.querySelector(".emoticon-picker:not([hidden]) .emoticon-item.locked .emoticon-lock")')
+  assert.deepEqual(await ui.evaluate(`(()=>{const d=document.documentElement.dataset,was={theme:d.theme,palette:d.palette};Object.assign(d,{theme:'light',palette:'pink'})
+    try{const item=document.querySelector('.emoticon-item.locked'),o=el=>getComputedStyle(el).opacity;return [item.disabled,o(item),o(item.querySelector('.emoticon-lock')),o(item.querySelector('img'))]}
+    finally{for(const key of ['theme','palette'])if(was[key]===undefined)delete d[key];else d[key]=was[key]}})()`), [true, '1', '1', '0.4'])
+  await ui.click('.room-slot .emoticon-toggle'); await ui.wait(`document.querySelector('.room-slot .emoticon-toggle').getAttribute('aria-expanded')==='false'`)
 
   // Locked: grey, with a lock, and nothing reads the wallet or the gift list, not even on hover.
   await ui.wait('document.querySelector(".action-sc[data-locked]") && document.querySelector(".action-gift[data-locked]")')
@@ -101,6 +109,28 @@ exports.run = async context => {
   assert.equal(reads, 3)
   assert.equal(data.postCount, 1, 'reading never submits another order')
   assert.equal(ledger.snapshot().entries[0].orderId, 'local-order')
+  await ui.click('.floating-close'); await ui.wait('!document.querySelector(".floating-panel")')
+  // Under the pointer 待核实 keeps its amber and the chosen card its accent edge (the cards' hover rule replaced both with
+  // grey); the pointer's tint is laid over them. The copy button is a row's 26 px tool, not 24 × 30.
+  data.ledgerRead = () => ({ ...snapshot, entries: [{ ...snapshot.entries[0], id: 'unknown-entry', orderId: 'unknown-order', state: 'unknown', verdict: undefined }, ...snapshot.entries] })
+  await openLedger(); await ui.wait('document.querySelector(".ledger-card-unknown")')
+  await withDebugger(context.win.webContents, ui, async () => {
+    const send = (method, params) => context.win.webContents.debugger.sendCommand(method, params)
+    const look = selector => ui.evaluate(`(()=>{const s=getComputedStyle(document.querySelector(${JSON.stringify(selector)}));return {fill:s.backgroundColor,edge:s.borderTopColor,tint:s.backgroundImage!=='none'}})()`)
+    const hovered = async selector => {
+      const { root } = await send('DOM.getDocument', { depth: 0 })
+      const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector })
+      await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] })
+      try { await ui.frames(); return await look(selector) } finally { await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] }) }
+    }
+    const unknownCard = '.ledger-card-unknown', chosen = '.ledger-cards button.ledger-card[aria-pressed=true]'
+    assert.deepEqual(await hovered(unknownCard), { ...await look(unknownCard), tint: true }, '待核实 keeps its fill and edge under the pointer')
+    await ui.click('.ledger-cards button.ledger-card:not(.ledger-card-unknown)'); await ui.wait(`document.querySelector('${chosen}')`)
+    assert.deepEqual(await hovered(chosen), { ...await look(chosen), tint: true }, 'the chosen card keeps its accent edge under the pointer')
+  })
+  await ui.click('.ledger-row-main'); await ui.wait('document.querySelector(".ledger-detail [aria-label=复制订单号]")')
+  assert.deepEqual(await ui.evaluate('(()=>{const b=document.querySelector(".ledger-detail [aria-label=复制订单号]");return [b.offsetWidth,b.offsetHeight]})()'), [26, 26])
+  delete data.ledgerRead
   await ui.click('.floating-close'); await ui.wait('!document.querySelector(".floating-panel")')
 
   await ui.evaluate(`(() => {
@@ -195,6 +225,11 @@ exports.run = async context => {
 
   await ui.click('.action-gift'); await ui.wait('document.querySelector(".gift-card.gift-guard")')
   assert.equal(await ui.evaluate('document.querySelector(".revenue-target.is-payee b").textContent'), room.anchorName)
+  // The ring that flashes round 赠送对象 on opening (8 px) is drawn whole: nothing between it and the panel's edge clips it.
+  assert.deepEqual(await ui.evaluate(`(()=>{const pill=document.querySelector('.revenue-target.is-payee'),r=pill.getBoundingClientRect(),out=[]
+    for(let el=pill.parentElement;el&&el!==document.body;el=el.parentElement){const s=getComputedStyle(el);if(s.overflowX==='visible'&&s.overflowY==='visible')continue
+      const b=el.getBoundingClientRect();if(r.left-8<b.left||r.top-8<b.top||r.right+8>b.right||r.bottom+8>b.bottom)out.push(el.tagName.toLowerCase()+'.'+el.className)}
+    return out})()`), [], 'the payee ring has room')
   assert.deepEqual(await ui.evaluate('(()=>{const p=document.querySelector(".floating-panel").getBoundingClientRect(),b=document.querySelector(".action-gift").getBoundingClientRect();return {above:p.bottom<=b.top,overlaps:p.left<=b.right&&p.right>=b.left}})()'), { above: true, overlaps: true })
   // A card with sub-options: they appear under the grid once it is chosen, the card's own gift first. The one chosen
   // is what is priced and reviewed; one that is not unlocked cannot be chosen.

@@ -14,6 +14,7 @@ import { useSwapIn } from './useSwapIn'
 import { LiveDiscovery } from './LiveDiscovery'
 import { useOpeningRooms } from './useOpeningRooms'
 import { favoriteLookups, mergeDirectoryStatuses, type DirectoryStatus } from './favoriteLookups'
+import { pinnedRow } from './directoryPin'
 
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e)
 
@@ -34,8 +35,7 @@ function useDirectoryScroll(anchor:RefObject<HTMLElement|null>,row?:RefObject<HT
     if(!scroller)return
     const read=()=>{
       const scrolled=scroller.scrollTop>4
-      // The row sticks one pixel past the edge (see `.directory-modes`), so being above the edge means it is pinned.
-      const pinned=!!row?.current&&row.current.getBoundingClientRect().top<scroller.getBoundingClientRect().top+scroller.clientTop
+      const pinned=!!row?.current&&pinnedRow(row.current.getBoundingClientRect().top,scroller.getBoundingClientRect().top+scroller.clientTop,scroller.scrollTop)
       setState(current=>current.scrolled===scrolled&&current.pinned===pinned?current:{scrolled,pinned})
     }
     read()

@@ -30,6 +30,11 @@ const STAT_STEP_MS = 1500
 /** At most this many cards per request from the renderer. */
 const STAT_BATCH = 30
 const RESOLVE_RETRY_MS = 10 * 60_000
+/**
+ * After a "not logged in" that the login check did not confirm, the next round waits at least this long: a feed that
+ * keeps saying it costs a round and a login check every five minutes, not every interval.
+ */
+const LOGIN_DOUBT_MS = 5 * 60_000
 const REFRESH_MS = 10_000
 const AUTHOR_MS = 5 * 60_000
 /** A follow-state sighting older than this no longer counts. */
@@ -44,8 +49,11 @@ export interface DynamicsMonitorDeps {
   uid: () => number
   /** Resolves once the login state at startup is known. */
   ensureChecked?: () => Promise<void>
-  /** Bilibili answered "not logged in" (-101): the session may have expired, so the login is checked again. */
-  loginRejected?: () => void
+  /**
+   * Bilibili answered "not logged in" (-101): the session may have expired, so the login is checked again. Settles once
+   * that check has answered; an expired login has reached {@link DynamicsMonitor.accountChanged} by then.
+   */
+  loginRejected?: () => Promise<void> | void
   /** Favorite room → streamer uid, one room at a time: for whatever the batch lookup did not answer. */
   resolveUid: (roomId: number) => Promise<number>
   /** Many favorite rooms → uids in one request (at most 20 rooms); rooms it leaves out go to `resolveUid`. */
@@ -387,7 +395,8 @@ export class DynamicsMonitor {
     return { uid, check }
   }
 
-  private failed(error: unknown, check: () => boolean): void {
+  /** `round`: the feed round that failed, if it was one (see `confirmLogin`). */
+  private failed(error: unknown, check: () => boolean, round?: number): void {
     if (!check()) return
     const code = error instanceof BiliApiError ? error.code : undefined
     // The pause and the login prompt say what happened instead.
@@ -400,11 +409,33 @@ export class DynamicsMonitor {
       this.log(`B 站限制了查询 [${code}]，${minutes} 分钟后重试`)
     } else if (code === -101) {
       this.loginRequired = true
-      this.log('登录已失效，暂停动态查询')
-      this.deps.loginRejected?.()
+      this.log('查询回复未登录，暂停动态查询并确认登录状态')
+      this.confirmLogin(error, round)
     } else this.log(`查询失败，下一轮重试：${error instanceof Error ? error.message : String(error)}`)
     this.publish()
     if (this.paused() || this.loginRequired) this.schedule()
+  }
+
+  /**
+   * A "not logged in" here is only a hint: the login check (`loginRejected`) decides. An expired login reaches
+   * `accountChanged` before the check settles, which clears `loginRequired`. When the same account is still logged in
+   * after it (nav said so, now or within the last half minute, or could not be asked), the refusal counts as a failed
+   * round instead: the tab lists again and says the check failed, and the next round comes after `LOGIN_DOUBT_MS` at
+   * the earliest. Before, the tab asked for a login the top bar did not, and nothing polled again until a restart.
+   */
+  private confirmLogin(error: unknown, round?: number): void {
+    const rejected = this.deps.loginRejected
+    if (!rejected) return
+    const generation = this.generation, uid = this.deps.uid()
+    void (async () => {
+      try { await rejected() } catch { /* not answered: the login stands as far as is known */ }
+      if (generation !== this.generation || !this.loginRequired || this.disposed || !this.settings.enabled || !uid || this.deps.uid() !== uid) return
+      this.loginRequired = false
+      if (round !== undefined) this.failure = { at: this.now(), message: failureText(error), round }
+      this.log('登录状态未失效，稍后再查动态')
+      this.publish()
+      this.schedule(Math.max(LOGIN_DOUBT_MS, this.settings.pollSeconds * 1000))
+    })()
   }
 
   private succeeded(): void { this.pauseLevel = 0; this.pausedUntil = undefined }
@@ -670,7 +701,7 @@ export class DynamicsMonitor {
       }
     } catch (error) {
       if (check()) this.roundFailed(id, error)
-      this.failed(error, check)
+      this.failed(error, check, id)
     }
   }
 

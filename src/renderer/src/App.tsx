@@ -738,7 +738,7 @@ export default function App() {
             ) : unconfirmed ? (
               <>
                 <span className="account-hint">登录状态未确认</span>
-                <button type="button" className="account-retry" disabled={rechecking} onClick={recheckLogin} title="重新检查登录状态" aria-label="重试">
+                <button type="button" className="account-retry" disabled={rechecking} onClick={recheckLogin} title="重新检查登录状态" aria-label="重新检查登录状态">
                   <RefreshCw size={16} aria-hidden /><span>重试</span>
                 </button>
                 {/* The check may keep failing for a reason other than the network: logging in again replaces the stored login. */}

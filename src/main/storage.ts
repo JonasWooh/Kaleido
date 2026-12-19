@@ -56,8 +56,19 @@ function writeLocation(userData: string, location: Location, fs: Fs): void {
     throw error
   }
 }
-function usable(folder: string, fs: Fs): boolean {
-  try { fs.mkdirSync(folder, { recursive: true }); fs.accessSync(folder, nodeFs.constants.W_OK); return true } catch { return false }
+/**
+ * What the start found of each folder it asked about, by folder. A drive that is slow to answer (a network share that is
+ * gone answers only after its timeout) holds the start each time it is asked: `startRecords` asks it once.
+ */
+type Probes = Map<string, boolean>
+
+function usable(folder: string, fs: Fs, probes?: Probes): boolean {
+  const key = resolve(folder).toLowerCase(), known = probes?.get(key)
+  if (known !== undefined) return known
+  let ok: boolean
+  try { fs.mkdirSync(folder, { recursive: true }); fs.accessSync(folder, nodeFs.constants.W_OK); ok = true } catch { ok = false }
+  probes?.set(key, ok)
+  return ok
 }
 
 // Until the staged main file is published, the original WAL and SHM still sit beside the retired main file.
@@ -125,12 +136,12 @@ function moveRecords(from: string, to: string, fs: Fs, staged?: Staged): void {
  * Whatever goes wrong, the app starts with a usable database and says what happened; it never overwrites a database
  * that is already in the chosen folder, and never opens an empty one where the user expects their records without saying so.
  */
-export function prepareRecords(userData: string, fs: Fs = nodeFs, staged?: Staged): RecordsPlace {
+export function prepareRecords(userData: string, fs: Fs = nodeFs, staged?: Staged, probes?: Probes): RecordsPlace {
   const location = readLocation(userData, fs)
   const from = location.applied ?? userData, to = location.directory ?? userData
   const at = (folder: string): string => join(folder, RECORDS_FILE)
   const offline = join(userData, OFFLINE_FILE)
-  const reachable = (folder: string): boolean => same(folder, userData) || usable(folder, fs)
+  const reachable = (folder: string): boolean => same(folder, userData) || usable(folder, fs, probes)
   /** The records are reached: whatever earlier runs saved without them goes back in. */
   const reached = (file: string, ...older: string[]): RecordsPlace => {
     const absorb = [...older, offline].filter(left => !same(left, file) && fs.existsSync(left))
@@ -154,7 +165,7 @@ export function prepareRecords(userData: string, fs: Fs = nodeFs, staged?: Stage
   const fallback = (problem: string): RecordsPlace => fs.existsSync(at(from))
     ? { ...reached(at(from)), pending: to, problem: problem + '。记录仍保存在原位置。' }
     : { file: offline, pending: to, problem: problem + '。本次记录暂存在默认位置，下次启动会重试迁移。' }
-  if (!usable(to, fs)) return fallback(`记录文件夹「${to}」无法写入`)
+  if (!usable(to, fs, probes)) return fallback(`记录文件夹「${to}」无法写入`)
   try {
     if (fs.existsSync(at(from)) && fs.existsSync(at(to))) {
       return { ...reached(at(from)), pending: to, problem: `「${to}」中已有记录文件（${RECORDS_FILE}），未覆盖；请移走该文件或更换目录。` }
@@ -179,23 +190,35 @@ export function prepareRecords(userData: string, fs: Fs = nodeFs, staged?: Stage
  * reachable, the records where they were and nothing in the way. A move an earlier run left half done is not one of
  * them; `prepareRecords` finishes it as before. Reads a small file and looks for a few others.
  */
-export function recordsToStage(userData: string, fs: Fs = nodeFs): { from: string; to: string } | undefined {
+export function recordsToStage(userData: string, fs: Fs = nodeFs, probes?: Probes): { from: string; to: string } | undefined {
   const location = readLocation(userData, fs)
   const from = location.applied ?? userData, to = location.directory ?? userData
   if (same(from, to)) return undefined
   const source = join(from, RECORDS_FILE), target = join(to, RECORDS_FILE)
-  if (!(same(from, userData) || usable(from, fs)) || !usable(to, fs)) return undefined
+  if (!(same(from, userData) || usable(from, fs, probes)) || !usable(to, fs, probes)) return undefined
   if (!fs.existsSync(source) || fs.existsSync(target) || fs.existsSync(source + '.moving') || fs.existsSync(target + '.moving')) return undefined
   return { from, to }
 }
 
 /**
+ * Where the start finds the records, before anything opens them: a move to copy ahead (`stage`, for `stageRecords`),
+ * or the place this run uses now. Asks each folder once for both: with a move pending to or from a network share that
+ * is gone, asking `recordsToStage` and then `prepareRecords` held the start for two of its timeouts.
+ */
+export function startRecords(userData: string, fs: Fs = nodeFs): { stage: { from: string; to: string } } | { place: RecordsPlace } {
+  const probes: Probes = new Map()
+  const stage = recordsToStage(userData, fs, probes)
+  return stage ? { stage } : { place: prepareRecords(userData, fs, undefined, probes) }
+}
+
+/**
  * The copying part of such a move, off the main thread (a large database on a slow drive takes a while, and the window
  * is up meanwhile). Nothing is renamed or removed here: `prepareRecords(…, staged)` publishes the copies as before, so a
- * run that ends in the middle leaves the records where they were. Never rejects.
+ * run that ends in the middle leaves the records where they were. `move`: what `startRecords` just found, so the
+ * folders are not asked again. Never rejects.
  */
-export async function stageRecords(userData: string, fs: Fs = nodeFs, copyFile: (from: string, to: string) => Promise<void> = nodeFs.promises.copyFile): Promise<Staged | undefined> {
-  const move = recordsToStage(userData, fs)
+export async function stageRecords(userData: string, fs: Fs = nodeFs, copyFile: (from: string, to: string) => Promise<void> = nodeFs.promises.copyFile,
+  move = recordsToStage(userData, fs)): Promise<Staged | undefined> {
   if (!move) return undefined
   const source = join(move.from, RECORDS_FILE), stage = join(move.to, STAGED_RECORDS)
   try {

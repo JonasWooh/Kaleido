@@ -104,9 +104,50 @@ describe('quiet surfaces', () => {
     const css = readdirSync(DIR).filter(name => name.endsWith('.css')).map(name => readFileSync(join(DIR, name), 'utf8')).join('\n')
     const forced = [...css.matchAll(/@media \(forced-colors: active\) \{([\s\S]*?)\r?\n\}/g)].map(match => match[1]).join('\n')
     for (const state of ['.pop-menu-switch.is-on', ".settings-toggle input[type='checkbox']:checked", ".menu-switch input[type='checkbox']:checked",
-      ".entry-setting input[type='checkbox']:checked", '.segmented > i', "[aria-pressed='true']"]) expect(forced).toContain(state)
+      ".entry-setting input[type='checkbox']:checked", '.segmented > i', "[aria-pressed='true']",
+      // The hover forms: the components' own hover rules outrank the plain state (tests/integration/history.cjs measures).
+      ".segmented button[aria-pressed='true']:hover:not(:disabled)", ".settings-nav [role='tab'][aria-selected='true']:hover:not(:disabled)"]) expect(forced).toContain(state)
     expect(forced).toMatch(/background: Highlight/)
     expect(forced).toMatch(/outline: 2px solid Highlight/)
+  })
+
+  test('every custom property a rule reads is set somewhere', () => {
+    // `.composer-summary.warn` read a --warning no sheet had ever set, so the folded composer's warnings were the grey of
+    // its fallback; a fallback does not make a misspelt name right. Set by tokens.css and the other sheets, or here: the
+    // properties components write on an element, each with the file that writes it.
+    const RUNTIME: Record<string, string> = {
+      '--at': 'Segmented.tsx', '--count': 'Segmented.tsx', '--n': 'PopMenu.tsx', '--i': 'GiftTicker.tsx', '--cols': 'DynamicCard.tsx',
+      '--bubble': 'ChatItem.tsx', '--bubble-dark-image': 'ChatItem.tsx', '--bubble-dark-slice': 'ChatItem.tsx', '--bubble-dark-width': 'ChatItem.tsx',
+      '--bubble-dark-background': 'ChatItem.tsx', '--bubble-light-image': 'ChatItem.tsx', '--bubble-light-slice': 'ChatItem.tsx',
+      '--bubble-light-width': 'ChatItem.tsx', '--bubble-light-background': 'ChatItem.tsx',
+      '--self-bubble-bg': 'RoomColumn.tsx', '--self-bubble-fg': 'RoomColumn.tsx', '--chat-font': 'RoomColumn.tsx', '--picker-room': 'DanmakuInput.tsx',
+      '--medal-accent': 'CommunityPanel.tsx', '--tail': 'FollowEgg.tsx', '--toast-life': 'toasts.tsx',
+      '--chip-ratio': 'SuperChatBoard.tsx', '--chip-fill': 'SuperChatBoard.tsx', '--chip-rest': 'SuperChatBoard.tsx', '--chip-duration': 'SuperChatBoard.tsx', '--chip-delay': 'SuperChatBoard.tsx',
+      '--ov-bg': 'OverlayApp.tsx', '--ov-font': 'OverlayApp.tsx', '--ov-fade': 'OverlayApp.tsx', '--ov-start': 'OverlayApp.tsx',
+      '--fill': 'PictureDanmaku.tsx', '--picture-danmaku-start': 'PictureDanmaku.tsx', '--picture-danmaku-opacity': 'PictureDanmaku.tsx',
+      '--player-h': 'PlayerSurfaceInDom.tsx', '--player-backdrop': 'PlayerSurfaceInDom.tsx', '--player-position': 'PlayerSurfaceInDom.tsx',
+    }
+    // Read by a sheet another change is taking care of; the entry goes when that is done (a stale one fails below).
+    const PENDING: Record<string, string> = {}
+    const source = join(DIR, '..')
+    const sheets = readdirSync(DIR).filter(name => name.endsWith('.css')).map(name => [name, readFileSync(join(DIR, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')])
+    const set = new Set(sheets.flatMap(([, css]) => [...css.matchAll(/(--[\w-]+)\s*:/g)].map(match => match[1])))
+    const read = new Map<string, string>()
+    for (const [name, css] of sheets) for (const match of css.matchAll(/var\(\s*(--[\w-]+)/g)) if (!read.has(match[1])) read.set(match[1], name)
+    // Components read them too, in inline styles.
+    for (const name of readdirSync(source).filter(file => /\.tsx?$/.test(file))) {
+      for (const match of readFileSync(join(source, name), 'utf8').matchAll(/var\(\s*(--[\w-]+)/g)) if (!read.has(match[1])) read.set(match[1], name)
+    }
+    const unset = [...read].filter(([name]) => !set.has(name) && !(name in RUNTIME) && !(name in PENDING)).map(([name, file]) => `${file}: ${name}`)
+    expect(unset).toEqual([])
+    // Each component named still writes its property (`--bubble-${mode}-image` writes both schemes' names), and each
+    // entry is still read: a stale one would let a misspelt name through.
+    const writes = (file: string, name: string): boolean => {
+      const text = readFileSync(join(source, file), 'utf8')
+      return [name, name.replace(/-(dark|light)-/, '-${mode}-')].some(form => new RegExp(`['"\`]${form.replace(/[$]/g, '\\$&').replace(/[{}]/g, '\\$&')}['"\`]`).test(text))
+    }
+    expect(Object.entries(RUNTIME).filter(([name, file]) => !writes(file, name) || !read.has(name)).map(([name, file]) => `${file}: ${name}`)).toEqual([])
+    expect(Object.keys(PENDING).filter(name => set.has(name) || !read.has(name))).toEqual([])
   })
 
   test('plain buttons and chips are a fill without an outline', () => {

@@ -1,4 +1,4 @@
-import { type CSSProperties, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { type CSSProperties, memo, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { OverlayVideoPosition } from '@shared/overlay'
 import type { LiveStatus } from '@shared/types'
 import type { PlayerVariant } from '@shared/player'
@@ -6,6 +6,16 @@ import { PlayerChrome } from './PlayerChrome'
 import { playerRoom, registerPlayerSurface, subscribePlayerRoom, type SurfaceHandle } from './playerRegistry'
 import { usePlayerTransfer } from './usePlayerTransfer'
 import { watchPlayerFullscreen } from './playerFullscreen'
+import { playerHeight, useSharedPreference } from './playerPreferences'
+
+/**
+ * A column's surface showing a notice instead of its picture keeps the picture's height (integrations.css). Its own
+ * component, so the height is read when it changes and not each time the room's state does (twice a second).
+ */
+const PlayerHold = memo(function PlayerHold() {
+  const height = useSharedPreference(playerHeight)
+  return <span className="player-surface-hold" aria-hidden style={{ '--player-h': `${height}px` } as CSSProperties}><span/></span>
+})
 
 /**
  * A place a room's picture can be shown. It registers with the registry, which moves the room's one player into this
@@ -61,6 +71,7 @@ export function PlayerSurfaceInDom({ roomId, variant = 'column', liveStatus, onF
   // Refused at the limit, nothing plays anywhere: the reason and 播放 here too, not 正在…播放.
   const elsewhere = variant !== 'popout' && shownBy !== undefined && !(room?.error && !view?.surfaceId)
   return <div ref={root} className={`player-surface variant-${variant} is-in-dom${active ? ' is-active' : ''}`} data-room-id={roomId}>
+    {variant === 'column' && (elsewhere || !view?.surfaceId) && <PlayerHold/>}
     {elsewhere ? <div className="player-placeholder">
       <span>{shownBy === 'overlay' ? '正在置顶弹幕窗播放' : '正在小窗播放'}</span>
       <button type="button" disabled={transfer.busy} onClick={() => void transfer.run('收回画面',
