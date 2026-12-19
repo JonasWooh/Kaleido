@@ -1,12 +1,19 @@
 # Kaleido 1.3.6
 
-上一版为 [1.3.5](release-1.3.5.md)。
+2026-12-19 从 `main` 上的版本提交 `0271135` 发布 Windows x64 正式版，提供 [GitHub 发布页](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.6) 和 [CNB 国内发布页](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.6)。上一版为 [1.3.5](release-1.3.5.md)。
 
 **Kaleido 1.3.6 修好双击会直接确认永久删除的问题，并处理了一批浅色配色下看不清的文字和按钮。**
 
+**直接下载 Windows x64 版**
+
+| 文件 | GitHub | 国内镜像 | 大小 |
+| --- | --- | --- | ---: |
+| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.6/Kaleido-1.3.6-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.6/Kaleido-1.3.6-win-x64-Setup.exe) | 117.75 MiB |
+| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.6/Kaleido-1.3.6-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.6/Kaleido-1.3.6-win-x64.zip) | 148.28 MiB |
+
 - **首次使用**　运行安装程序，或把 ZIP 完整解压后运行 `Kaleido.exe`。两种方式都直接打开 1.3.6。
 - **已安装 1.2.0 至 1.3.5**　打开「设置 → 关于」，依次点「检查更新」「下载并更新」「立即重启」。已经更新到 1.3.6 的用户无需重复下载。
-- **手动升级**　退出 Kaleido，用安装版覆盖安装，或把 ZIP 解压到新目录。使用 1.1.0 及更早版本，或旧版无法连接 GitHub 时，可用此方式升级。
+- **手动升级**　退出 Kaleido，用上表的安装版覆盖安装，或把 ZIP 解压到新目录。使用 1.1.0 及更早版本，或旧版无法连接 GitHub 时，可用此方式升级。
 
 ## 自 1.3.5 以来的变化
 
@@ -32,3 +39,32 @@
 - 选中的礼物和 SC 档位在鼠标下面不再像没选中。
 - 直播列表里打开、收藏失败的提示，以及评论页里进入直播间失败的提示，改用通知显示，不再出现在看不到的位置。
 - 音量面板的静音按钮按下时，鼠标移上去不再变灰。
+
+## 产物与运行
+
+- 安装版 `Kaleido-1.3.6-win-x64-Setup.exe`（123,471,527 字节）按当前 Windows 用户安装。安装程序未使用 Windows 发布者签名，系统可能显示「未知发布者」。
+- 免安装版 `Kaleido-1.3.6-win-x64.zip`（155,486,072 字节）需完整解压。
+- 应用内更新使用 `Kaleido-1.3.6-code.asar.gz`（2.31 MiB，2,417,631 字节）和签名清单 `Kaleido-1.3.6-update.json`（416 字节）。两份完整包与应用内更新包含同一份程序。
+- 底层指纹为 `1fbf3672e33a8194`，与 1.2.0 至 1.3.5 相同。
+- 更新保存在数据目录的 `updates/1.3.6/` 下。Windows 可能仍显示原安装包的版本号，实际运行版本见「设置 → 关于」。
+
+## SHA-256
+
+~~~text
+80a73812ab47b8710d1e515dc8ed23800eca0356c8a246cb6adc188e8050a131  Kaleido-1.3.6-code.asar.gz
+5308543911baf957792e00f005c76670fa9dc32225a0e1e105a5269c7cbb5752  Kaleido-1.3.6-update.json
+e07e048c4a28c604719fbb6027bbcba1395a09ce4b88f569a0a9502171f56fab  Kaleido-1.3.6-win-x64.zip
+aa45dac167f43fdfc206b527396d62de2a0c0b9a40d38c0e88121fd77e562d73  Kaleido-1.3.6-win-x64-Setup.exe
+~~~
+
+## 检查与边界
+
+- 在 `224fcb6` 上运行 `bun run release check` 通过：工作区干净、已推送，全量检查用时 491.36 秒，包含类型检查、1160 项逻辑测试和全部后台集成场景。底层指纹 `1fbf3672e33a8194` 与 1.3.5 相同。付款使用模拟账号和订单，没有实际赠送或扣款。
+- 版本提交只更新 `package.json`、README 和发行记录，`bun run release version` 通过。签名私钥在仓库外，与 `src/main/update-key.ts` 的公钥配对（打包时只核对，未打印）。
+- `bun run package` 生成四份产物并写下打包记录（提交 `0271135`、工作区干净）。`bun run release sums 1.3.6` 通过：四份产物来自同一次打包。源码映射存在 `dist/Kaleido-1.3.6-sourcemaps/`，没有打进包，也没有上传。
+- `bun run release smoke` 通过：用同版本 Electron 和临时数据目录启动打包后的 `app.asar`，窗口创建后 416 ms 页面就绪，内容安全策略下没有报错，两个后台进程可用，退出时保存了设置。控制台仍有一条 Electron 提示：`console-message` 事件的旧参数写法将来会移除，不影响运行。
+- GitHub 标签 `v1.3.6` 指向 `0271135`。`bun run release mirror 1.3.6` 把五个文件和 `latest.json` 同步到 CNB 并逐个校验。CNB 国内下载页提交为 `97dfe82`，改为 1.3.6 直链（用 CNB 命令行工具自带的凭据助手推送，没有改动 git 设置），和镜像在同一轮里完成。
+- `bun run release verify 1.3.6` 通过。两个来源的四份产物均与校验文件一致。模拟 1.3.5 从 GitHub 和 CNB 分别下载更新用时 0.24 秒和 2.76 秒，签名及压缩前后两层 SHA-256 校验均通过，启动器选中 1.3.6（归档 8,100,274 字节）。不同指纹只收到发布页，1.3.6 不再提示本版更新。
+- 这一版的修正见 [roadmap](roadmap.md) 文末「审查优先清单 17 行」，来自 [审查报告](audit-2026-12-18-fixes-and-frontend.md) 的优先清单。界面的修正由集成场景核对，并对比过浅色配色下主窗口改前改后的离屏截图，没有在真实窗口里人工看过。
+- 监控室的三处（抽奖胶囊的位置、全屏后的控制条、矮格子的状态说明）只改了样式，没有场景核对。小窗标题栏是系统拖动区域，鼠标从窗口上沿直接进入时可能要再往下移一点才出现，没有核对。登录文件被占用只测了读取抛错，没有用另一个进程真的占住文件。
+- 未运行 Windows 安装向导，没有改动日常安装或真实账号。`bun run test:desktop`（会显示窗口）没有运行；多显示器和不同缩放比例没有测。测试环境没有可用的 WebGPU 显卡，超分和补帧只验证了不可用时回退到原画。
