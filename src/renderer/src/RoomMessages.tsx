@@ -82,7 +82,8 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
       {readingSaved && !stuck && <span role="note"><History size={12} aria-hidden/>正在看本地记录 · {momentLabel(readingSaved.minute * 60_000, Date.now())}</span>}
     </div>
     {/* Out of the Tab order, but it can hold focus: 「回到最新」 hands the keyboard to the list it scrolled (below). */}
-    <ul className="event-list" ref={listRef} tabIndex={-1} data-following={stuck || undefined} data-repeating={repeating || undefined} onContextMenu={event => {
+    {/* `data-following` is written by useRoomTimeline (setFollowing), in step with the scrolling and not with the render. */}
+    <ul className="event-list" ref={listRef} tabIndex={-1} data-repeating={repeating || undefined} onContextMenu={event => {
       const row = (event.target as HTMLElement).closest<HTMLElement>('[data-event-id]')
       const found = row && findEvent(row.dataset.eventId ?? '')
       if (!found) return
@@ -103,7 +104,9 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
     </ul>
     <MessageActions list={listRef} find={findEvent} selfUid={selfUid} onRepeat={repeat} />
 
-    {jump.mounted && (
+    {/* Placed from the list's own end: whatever stands below the list (the composer, open or folded, one line or
+        several, with or without a notice) is as tall as it is. */}
+    {jump.mounted && <div className="jump-anchor">
       <button
         type="button"
         className={`jump-latest${jump.closing ? ' is-leaving' : ''}`}
@@ -119,6 +122,6 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
         <ArrowDown size={14} aria-hidden />
         {jumpLabel.current}
       </button>
-    )}
+    </div>}
   </>
 })

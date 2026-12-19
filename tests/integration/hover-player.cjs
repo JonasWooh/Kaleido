@@ -14,6 +14,13 @@ module.exports = async ({ ui, win, shift }) => {
     await ui.wait(`document.querySelector('${column} .live-player.phase-playing .live-player-bar .shift-back')`)
     await audit.check('picture in a column', `${column} .live-player`)
     if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'hover-player-shift-back')
+    // What the bar opens. Both are inside the bar in the page and drawn in the scheme's colours, so the bar's white
+    // icons and the picture's brighter accent must not reach them (in the light schemes they did until 2026-12-19).
+    for (const [label, trigger, panel] of [['more menu over a picture', '.player-more-trigger', '.player-more-panel'], ['volume panel over a picture', '.player-volume-trigger', '.player-volume-panel']]) {
+      await ui.click(`${column} ${trigger}`); await ui.wait(`document.querySelector('${column} ${panel}:popover-open')`)
+      await audit.check(label, `${column} ${panel}:popover-open`)
+      await ui.evaluate(`document.querySelector('${column} ${panel}:popover-open').hidePopover();void 0`); await ui.wait(`!document.querySelector('${column} ${panel}:popover-open')`)
+    }
 
     await ui.click(`${column} .focus-toggle`)
     await ui.wait(`document.querySelector('${column}.is-focused .variant-focus .live-player-bar') && !document.documentElement.classList.contains('focus-morphing')`)

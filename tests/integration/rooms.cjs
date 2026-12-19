@@ -574,7 +574,24 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")')
   send('room:events', [{ roomId: 456, events: [said('hl', 9, '这句有关注词')] }])
   await ui.wait(`document.querySelector('${column} [data-event-id=hl].ev-highlight .text-mark')?.textContent==="关注词"`)
-  const menu = async id => { await ui.frames(); await ui.evaluate(`document.querySelector('[data-event-id=${id}]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:300}));void 0`); await ui.wait('document.querySelector(".message-menu:popover-open")') }
+  // A highlight is seen on rows that paint over their own background too: an SC card, a danmaku in a bubble colour.
+  // (The tint and bar lay under them; only the class said the row was highlighted.)
+  send('room:events', [{ roomId: 456, events: [{ ...said('hl-bubble', 77, '气泡里的关注词'), bubble: { color: '#3355aa' } },
+    { roomId: 456, id: 'hl-sc', ts: Date.now() - 120000, kind: 'superchat', uid: 77, uname: '观众77', text: 'SC 里的关注词', price: 30, seconds: 60, endsAt: Date.now() - 60000 }] }])
+  await ui.wait(`document.querySelector('${column} .event-list [data-event-id=hl-sc].ev-highlight') && document.querySelector('${column} [data-event-id=hl-bubble].ev-highlight')`)
+  const ring = id => ui.evaluate(`(()=>{const s=getComputedStyle(document.querySelector('${column} .event-list [data-event-id=${id}]'));return [s.outlineStyle,s.outlineWidth,s.outlineOffset]})()`)
+  assert.deepEqual(await ring('hl-sc'), ['solid', '2px', '-2px'], 'a highlighted SC card is marked')
+  assert.deepEqual(await ring('hl-bubble'), ['solid', '2px', '-2px'], 'a highlighted danmaku in a bubble is marked')
+  assert.equal((await ring('hl'))[0], 'none', 'a plain highlighted row keeps its tint and bar alone')
+  const menuAt = async (id, clientX, clientY) => { await ui.frames(); await ui.evaluate(`document.querySelector('[data-event-id=${id}]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:${clientX},clientY:${clientY}}));void 0`); await ui.wait('document.querySelector(".message-menu:popover-open")') }
+  const menu = id => menuAt(id, 300, 300)
+  // Opened near the window's lower right corner, the menu opens up and to the left and stays whole. (It was measured
+  // before it was open, at no size, so it always opened down and right and its last items were outside the window.)
+  const corner = await ui.evaluate('({x:innerWidth-20,y:innerHeight-20})')
+  await menuAt('hl', corner.x, corner.y); await ui.settled('.message-menu')
+  assert.deepEqual(await ui.evaluate('(()=>{const m=document.querySelector(".message-menu").getBoundingClientRect(),last=[...document.querySelectorAll(".message-menu button")].at(-1).getBoundingClientRect();return [m.height>100,m.right<=innerWidth,last.bottom<=innerHeight,m.left>=0,m.top>=0]})()'),
+    [true, true, true, true, true], 'a menu opened near the window\'s corner is inside the window')
+  await ui.evaluate('document.querySelector(".message-menu").hidePopover();void 0'); await ui.wait('!document.querySelector(".message-menu")')
   await menu('hl'); await ui.button('.message-menu', '屏蔽此人'); await ui.wait('!document.querySelector("[data-event-id=hl]")')
   await ui.evaluate('window.firstUndo=document.querySelector(".toast-action");void 0')
   const giftsHiddenNow = () => ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftHiddenRooms.includes(456)')
@@ -764,6 +781,9 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   const ended = (id, price, minutes) => ({ roomId: 456, id, ts: Date.now() - minutes * 60000, kind: 'superchat', uid: 500, uname: '观众', price, seconds: 60, endsAt: Date.now() - minutes * 60000 + 60000, text: id })
   send('room:events', [{ roomId: 456, events: [ended('sort-dear', 500, 30), ended('sort-recent', 30, 5)] }])
   await ui.click(`${column} .sc-history-toggle`); await ui.wait(`document.querySelector('${column} .sc-sort')`)
+  // Its label and switch stand at the panel's right, a gap between them. (The row once lost its rule to a clean-up.)
+  assert.deepEqual(await ui.evaluate(`(()=>{const row=document.querySelector('${column} .sc-sort-row'),s=getComputedStyle(row),a=row.firstElementChild.getBoundingClientRect(),b=row.lastElementChild.getBoundingClientRect();return [s.justifyContent,Math.round(b.left-a.right),Math.round(row.getBoundingClientRect().right-b.right)]})()`),
+    ['flex-end', 6, 10], 'the SC history sort row is laid out')
   const order = `[...document.querySelectorAll('${column} .sc-history-list [data-event-id^=sort-]')].map(e=>e.dataset.eventId).join()`
   assert.equal(await ui.evaluate(order), 'sort-dear,sort-recent')
   await ui.click(`${column} .sc-sort button:nth-of-type(2)`); await ui.wait(`${order}==='sort-recent,sort-dear'`)
@@ -801,6 +821,11 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     await ui.wait('!document.querySelector(".favorite-removal")')
     assert.deepEqual(await storedFavorites(), withOpened)
     await ui.pointerClick(removeOpened)
+    // A press in the first half second after the question comes up does not answer it (ConfirmActions.tsx).
+    await ui.pointerClick('.favorite-removal .danger')
+    await ui.frames()
+    assert.equal(await ui.evaluate('!!document.querySelector(".favorite-removal")'), true, 'a press right after the question appears does not confirm')
+    await new Promise(resolve => setTimeout(resolve, 550))
     await ui.pointerClick('.favorite-removal .danger')
   } finally { emulation.detach() }
   await ui.wait('document.querySelectorAll(".following-card").length===30 && !document.querySelector(".favorite-removal")')
@@ -898,7 +923,9 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     await pressCard('收藏3'); await until(() => gates.has(98003), 'the third room is asked for')
     assert.equal(await savedRooms(), saved(98001, 98002, 98003), 'its place is kept from the press on')
     gates.get(98003).reject(Error('房间不存在'))
-    await ui.wait('document.querySelector(".community-panel .community-error")?.textContent.includes("收藏3 打开失败：房间不存在")')
+    // In a toast, in sight wherever the card is: it used to be said under the last card of the list.
+    await ui.wait('[...document.querySelectorAll(".toast-error")].some(t => t.textContent.includes("收藏3 打开失败：房间不存在"))')
+    assert.equal(await ui.evaluate('!!document.querySelector(".community-panel .community-error")'), false)
     await ui.wait('!document.querySelector(".room-placeholder")')
     assert.equal(await savedRooms(), saved(98001, 98002))
     assert.equal(await ui.evaluate(`${card('收藏3')}.textContent.includes("打开中")`), false)

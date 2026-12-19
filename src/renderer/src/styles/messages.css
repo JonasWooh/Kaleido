@@ -34,7 +34,9 @@
 .event-list > [data-event-id] { content-visibility: auto; contain-intrinsic-block-size: auto 44px; }
 /* Skip distant chunks as a whole. While following, the paint boundary on the chunk lets Chromium also skip
    nearby rows that are outside the list at theme capture. When paging back, leave those neighbours laid out:
-   scroll anchoring needs their real heights as new pages are inserted above the row being read. */
+   scroll anchoring needs their real heights as new pages are inserted above the row being read. `data-following`
+   is taken off before the list first moves up, not when the pause shows (useRoomTimeline, setFollowing): a
+   neighbour that grew to its real height with the list already inside it would push the rows on screen down. */
 .event-chunk { display: flow-root; content-visibility: auto; contain-intrinsic-block-size: auto 820px; }
 .event-chunk-rows { display: flow-root; margin: 0; padding: 0; list-style: none; }
 .event-list[data-following] > .event-chunk:not(:last-child) > .event-chunk-rows {
@@ -192,12 +194,12 @@
   font-weight: 600;
   line-height: 1;
 }
-.tag-admin { background: color-mix(in srgb, var(--gold) 22%, transparent); color: var(--gold); }
+.tag-admin { background: color-mix(in srgb, var(--gold) 22%, transparent); color: var(--gold-text); }
 
 /* Guard-level accents (the official bubble art, when present, sits behind the whole message). */
-.ev-danmaku.guard-3 .uname { color: var(--guard-3); }
-.ev-danmaku.guard-2 .uname { color: var(--guard-2); }
-.ev-danmaku.guard-1 .uname { color: var(--guard-1); }
+.ev-danmaku.guard-3 .uname { color: var(--guard-3-text); }
+.ev-danmaku.guard-2 .uname { color: var(--guard-2-text); }
+.ev-danmaku.guard-1 .uname { color: var(--guard-1-text); }
 .ev-danmaku.has-bubble,
 .ev-danmaku.has-color-bubble { margin: 4px 4px; padding: 8px 12px; }
 .ev-danmaku.has-bubble { border-style: solid; border-width: 0; border-radius: 0; border-image-source: var(--bubble-dark-image); border-image-slice: var(--bubble-dark-slice); border-image-width: var(--bubble-dark-width); background: var(--bubble-dark-background); }

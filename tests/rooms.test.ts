@@ -463,6 +463,12 @@ test('a column reopened on a connection a reservation kept takes what it just re
     expect(fallback).toMatchObject({ anchorName: '主播', title: '新标题' })
     expect(fallback.titleUnavailable).toBeUndefined()
     expect(manager.info(4321)!.titleUnavailable).toBeUndefined()
+    // 刷新 under risk control reads the fallback as well: the name and avatar the connection knows stay (index.ts roomRefresh).
+    manager.patchInfo(4321, { anchorFace: 'https://example.invalid/a.png' })
+    manager.patchInfo(4321, { roomId: 4321, shortId: 0, anchorUid: 789, anchorName: '', title: '新标题', liveStatus: 0 })
+    expect(manager.info(4321)).toMatchObject({ anchorName: '主播', anchorFace: 'https://example.invalid/a.png', liveStatus: 0 })
+    manager.patchInfo(4321, { anchorName: '改名' })
+    expect(manager.info(4321)!.anchorName).toBe('改名')
     await Bun.sleep(0)
     expect(pending.length).toBe(at + 1)
     stop()

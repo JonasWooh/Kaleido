@@ -9,8 +9,21 @@
 const { mkdirSync, writeFileSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 
+// Labels under 3:1 at rest that are left as they are, each with its reason. A selector here is a decision someone made,
+// not a place to put what the check finds: fix the control, or bring the choice to the user first.
+const FAINT_AT_REST = [
+  // The dark scheme's filled buttons: white on its pink (#ff6699) is 2.8:1, as on Bilibili's own buttons. The light
+  // schemes use a near-black label on their fills. Reported to the user on 2026-12-19; theirs to change.
+  ":root:not([data-theme='light']) :is(button.primary, .wall-exit, .listen-toggle.is-labeled[aria-pressed='true'])",
+]
+// Pieces of a label drawn in colours that come with Bilibili's data, not from a scheme: not measured.
+const DATA_COLOURED = [
+  // A medal's level, white on the medal's own colour, as the medal is drawn in every list and message.
+  '.community-medal b',
+]
+
 // Runs in the page. `phase` is 'mark' (tag the controls, measure them at rest) or 'read' (measure the tagged ones again).
-const MEASURE = function (scope, phase) {
+const MEASURE = function (scope, phase, faintAtRest, dataColoured) {
   const root = document.querySelector(scope) || document.body
   // A computed colour is `rgb()` for a plain one and `color(srgb …)` for a color-mix(): reading it as `rgb()` alone
   // took every mixed fill for a transparent one.
@@ -39,12 +52,15 @@ const MEASURE = function (scope, phase) {
   // The opaque colour behind `el`'s content: its own background over its ancestors'.
   const backdrop = el => {
     const layers = []
+    let under = base
     for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
       const colour = parse(getComputedStyle(node).backgroundColor)
       if (colour[3] > 0) layers.push(colour)
       if (colour[3] >= 1) break
+      // A picture is behind this element, not the page: the walk stops here. Going on, it reached the column's own
+      // surface, and white controls over a picture measured 1:1 in the light schemes.
+      if (node.matches('.monitor-wall, .live-player-stage, .player-surface, .overlay, .image-viewer')) { under = [0, 0, 0]; break }
     }
-    let under = el.closest('.monitor-wall, .live-player-stage, .player-surface, .overlay, .image-viewer') ? [0, 0, 0] : base
     for (let i = layers.length - 1; i >= 0; i--) under = over(layers[i], under)
     return under
   }
@@ -61,6 +77,7 @@ const MEASURE = function (scope, phase) {
     // The least readable piece of the label: each run of text and each icon against what is painted behind it.
     let ink = null, inkName = ''
     const consider = (node, what) => {
+      if (node.closest(dataColoured)) return
       const s = getComputedStyle(node); if (s.visibility === 'hidden' || Number(s.opacity) < 0.05) return
       const r = node.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return
       const ground = backdrop(node), colour = parse(s.color); if (colour[3] <= 0) return
@@ -73,7 +90,7 @@ const MEASURE = function (scope, phase) {
     const edge = parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== 'none' ? over(parse(style.borderTopColor), fill) : null
     // Everything a hover rule usually changes, on the control and one level of what is inside it.
     const look = node => { const s = getComputedStyle(node); return [s.backgroundColor, s.backgroundImage, s.color, s.borderTopColor, s.boxShadow, s.opacity, s.transform, s.filter, s.textDecorationLine, s.outlineColor, s.translate, s.scale].join('|') }
-    return { name: name(el), fill, behind, ink, inkName, opacity: Number(style.opacity), own: parse(style.backgroundColor)[3],
+    return { name: name(el), fill, behind, ink, inkName, faint: el.matches(faintAtRest), opacity: Number(style.opacity), own: parse(style.backgroundColor)[3],
       shows: contrast(fill, behind), edge: edge ? contrast(edge, behind) : 1, chroma: Math.max(...fill) - Math.min(...fill),
       look: [el, ...el.children].map(look).join('#') }
   }
@@ -129,7 +146,7 @@ const OFF_HEIGHT = function (scope, allowed) {
   return [...new Set(out)]
 }
 
-const run = (ui, scope, phase) => ui.evaluate(`(${MEASURE.toString()})(${JSON.stringify(scope)},${JSON.stringify(phase)})`)
+const run = (ui, scope, phase) => ui.evaluate(`(${MEASURE.toString()})(${[scope, phase, FAINT_AT_REST.join(','), DATA_COLOURED.join(',')].map(value => JSON.stringify(value)).join(',')})`)
 
 /** Thresholds. 3:1 is the least a label or an icon needs to be made out (WCAG 1.4.11 for controls). */
 const READABLE = 3
@@ -152,10 +169,17 @@ exports.hoverProblems = async (contents, ui, scope = 'body', whileHovered) => {
   const ratio = value => value.toFixed(1) + ':1'
   rest.forEach((before, index) => {
     const after = hover[index]; if (!after) return
-    // The label: hard to make out with the pointer on it, and worse than at rest (a label that is faint at rest too,
-    // such as a switched-off toggle, is that state's own matter).
+    // The label at rest. Until 2026-12-19 only "worse under the pointer" was asked, so what could not be read to begin
+    // with always passed: a dark copy icon on its dark plate, a captain's name at 2.6:1 on white.
+    if (before.ink !== null && before.ink < READABLE && !before.faint)
+      problems.push(`${before.name}: 「${before.inkName}」 is ${ratio(before.ink)} at rest`)
+    // The label: hard to make out with the pointer on it, and worse than at rest.
     if (after.ink !== null && before.ink !== null && after.ink < READABLE && after.ink < before.ink - 0.2)
       problems.push(`${before.name}: 「${after.inkName}」 drops to ${ratio(after.ink)} on hover (${ratio(before.ink)} at rest)`)
+    // A tinted body (a chosen card or chip: the accent at 14–26%) that turns to a plain grey: under the pointer the
+    // chosen one looks like the others. Too pale for the rule below, which asks for a strong colour.
+    else if (before.shows >= 1.05 && before.chroma >= 15 && after.chroma < 8)
+      problems.push(`${before.name}: its tint goes away on hover, so it stops looking chosen`)
     // A coloured fill that turns grey: the pointer makes the one emphasised button look like the plain ones.
     else if (before.chroma >= 60 && after.chroma < before.chroma * 0.5)
       problems.push(`${before.name}: its coloured fill goes away on hover`)

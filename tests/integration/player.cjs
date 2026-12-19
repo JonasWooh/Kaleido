@@ -570,6 +570,15 @@ module.exports = async context => {
   await childPage.wait('document.querySelector(".player-surface.variant-popout .player-source-slot video.player-mirror")')
   await ui.wait(`[...document.querySelectorAll('${slot(201)} .player-placeholder')].some(p=>p.textContent.includes('正在小窗播放'))`)
   assert.equal(context.popoutChild().isVisible(), false, 'the background run never shows the picture window')
+  // In a light scheme the picture window is still a picture on black: the stage fills it (a rule from the native
+  // picture kept 32 px above it for a title bar that never left), the bar waits for the pointer, and its buttons are
+  // white, not the scheme's greys. The same for the button on the black placeholder the column shows meanwhile.
+  const inLight = read => `(()=>{const d=document.documentElement,was=d.dataset.theme;d.dataset.theme='light';try{return(${read})()}finally{if(was===undefined)delete d.dataset.theme;else d.dataset.theme=was}})()`
+  assert.deepEqual(await childPage.evaluate(inLight(`()=>{const bar=document.querySelector('.popout-bar'),stage=document.querySelector('.live-player-stage').getBoundingClientRect()
+    return{fills:Math.round(stage.top)===0&&Math.round(stage.height)===innerHeight,bar:getComputedStyle(bar).opacity,page:getComputedStyle(document.body,'::before').backgroundColor,
+      buttons:[...bar.querySelectorAll('.icon-btn')].map(button=>getComputedStyle(button).color)}}`)),
+    { fills: true, bar: '0', page: 'rgb(0, 0, 0)', buttons: ['rgb(255, 255, 255)', 'rgb(255, 255, 255)'] })
+  assert.equal(await ui.evaluate(inLight(`()=>getComputedStyle([...document.querySelectorAll('${slot(201)} .player-placeholder button')].find(button=>button.textContent.includes('收回到这里'))).color`)), 'rgb(255, 255, 255)')
   // Taking it back fails: it stays in the picture window, and says so in the column.
   faults.popoutClose = true
   await ui.button('.player-placeholder', '收回到这里')

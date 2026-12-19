@@ -253,6 +253,11 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsS
   assert.equal(settingsStore.get().historyKeepDays ?? 0, 0, 'nothing is saved before the answer')
   await ui.button('.settings-modal .confirm-actions', '取消')
   await ui.wait(`!${asked} && [...document.querySelectorAll(".settings-modal .modal-actions button")].some(b=>b.textContent==="保存")`)
+  // With the records' folder not connected there is nothing to count, and the limit still reaches it later.
+  data.expiredCount = null
+  await ui.button('.settings-modal .modal-actions', '保存')
+  await ui.wait(`${asked}?.textContent === "早于 30 天的记录会被删除，无法恢复（原记录盘未连接，连接后也会删除）"`)
+  await ui.button('.settings-modal .confirm-actions', '取消'); await ui.wait(`!${asked}`)
   data.expiredCount = 1234
   await ui.button('.settings-modal .modal-actions', '保存')
   await ui.wait(`${asked}?.textContent === "早于 30 天的记录会被删除，无法恢复（现有 1,234 条）"`)
@@ -262,7 +267,21 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsS
   await ui.wait(`${asked}?.textContent.startsWith("早于 90 天")`)
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'keep-all-ask')
   assert.equal(settingsStore.get().historyKeepDays ?? 0, 0)
-  await ui.button('.settings-modal .confirm-actions', '确认保存')
+  // 确认保存 comes up where 保存 was, under the pointer: the second press of a double click on 保存 lands on it and
+  // must not answer. (It once did, and the records were gone before the question could be read.)
+  const buttonAt = point => ui.evaluate(`document.elementFromPoint(${point.x},${point.y})?.closest("button")?.textContent`)
+  const confirmAt = await ui.evaluate('(()=>{const r=[...document.querySelectorAll(".settings-modal .confirm-actions button")].at(-1).getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()')
+  await ui.button('.settings-modal .confirm-actions', '取消'); await ui.wait(`!${asked}`); await ui.frames()
+  assert.equal(await buttonAt(confirmAt), '保存', '保存 is where 确认保存 comes up')
+  win.webContents.sendInputEvent({ type: 'mouseMove', ...confirmAt })
+  for (const clickCount of [1, 2]) for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, ...confirmAt, button: 'left', clickCount })
+  await ui.wait(`${asked}?.textContent.startsWith("早于 90 天")`)
+  await new Promise(resolve => setTimeout(resolve, 300))
+  assert.equal(await buttonAt(confirmAt), '确认保存', 'the question is still open')
+  assert.equal(settingsStore.get().historyKeepDays ?? 0, 0, 'a double click on 保存 does not confirm')
+  // The pointer does confirm once the question has been up long enough to be read.
+  await new Promise(resolve => setTimeout(resolve, 500))
+  await ui.pointerClick('.settings-modal .confirm-actions button:last-child')
   await until(() => settingsStore.get().historyKeepDays === 90, 'saved once confirmed')
   await ui.wait('!document.querySelector(".settings-modal")')
 

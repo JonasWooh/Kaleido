@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { DEFAULT_PALETTE, PALETTES, validPalette } from '../src/shared/palette'
+import { superChatTierColors } from '../src/renderer/src/superChats'
 import { sortSuperChatHistory, type PinnedSuperChat } from '../src/renderer/src/superChats'
 import { normalizeDisplay } from '../src/shared/display'
 import type { SuperChatEvent } from '../src/shared/types'
@@ -38,6 +39,54 @@ test('gift price colors remain readable in dark mode and every light palette', (
         expect(contrast(mix(color, t[behind], 0.92), mix(fill, t[behind], 0.92))).toBeGreaterThanOrEqual(4.5)
       }
     }
+  }
+})
+
+test('gold and the guard colours have a step that reads as text, on each surface and on their own tints', () => {
+  // The fills are 1.8–3:1 on a white surface; they were the colour of the 房管 tag, combo counts, guard names, the
+  // guard card's rank, first place in a ranking and the lottery card's kind in the light schemes until 2026-12-19.
+  const mix = (front: string, back: string, opacity: number): string => '#' + [1, 3, 5].map(at => Math.round(parseInt(front.slice(at, at + 2), 16) * opacity + parseInt(back.slice(at, at + 2), 16) * (1 - opacity)).toString(16).padStart(2, '0')).join('')
+  const dark = block(':root')
+  for (const t of [dark, ...Object.values(tokens).map(light => ({ ...dark, ...light }))]) {
+    for (const name of ['gold', 'guard-1', 'guard-2', 'guard-3']) {
+      const text = t[`--${name}-text`], fill = t[`--${name}`]
+      expect(text, name).toMatch(/^#[0-9a-f]{6}$/)
+      for (const surface of ['--surface-1', '--surface-2', '--surface-3']) {
+        expect(contrast(text, t[surface]), `${name} on ${surface} ${t[surface]}`).toBeGreaterThanOrEqual(4.5)
+        // On a tint of its own fill, in a message list: gold in the 房管 tag (22%) and a gift's price (16%), a guard
+        // colour in its card (14%).
+        if (surface !== '--surface-3') expect(contrast(text, mix(fill, t[surface], name === 'gold' ? 0.22 : 0.14)), `${name} on its tint over ${surface}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  }
+  // Each of these is text: it uses the text step, and no rule goes back to the fill.
+  const styles = readdirSync(new URL('../src/renderer/src/styles/', import.meta.url)).map(name => readFileSync(new URL(`../src/renderer/src/styles/${name}`, import.meta.url), 'utf8')).join('\n')
+  expect(styles.match(/(?<![\w-])color: var\(--(gold|guard-[123])\)/g) ?? []).toEqual([])
+})
+
+test('an SC amount reads on its tier\'s header', () => {
+  // `.sc-price` mixes the tier's price colour with the card's ink; under the brightness filter it had, ¥100 was 1.9:1.
+  const sheet = readFileSync(new URL('../src/renderer/src/styles/gifts-superchat.css', import.meta.url), 'utf8')
+  const share = Number(sheet.match(/\.sc-price \{ color: color-mix\(in srgb, var\(--sc-price\) (\d+)%, #18191c\)/)?.[1]) / 100
+  expect(share).toBeGreaterThan(0)
+  const tiers = [...sheet.matchAll(/--sc-header: (#[0-9a-f]{6});\s*--sc-body: #[0-9a-f]{6};\s*--sc-price: (#[0-9a-f]{6})/g)]
+  expect(tiers.length).toBe(6)
+  const mix = (front: string, back: string, opacity: number): string => '#' + [1, 3, 5].map(at => Math.round(parseInt(front.slice(at, at + 2), 16) * opacity + parseInt(back.slice(at, at + 2), 16) * (1 - opacity)).toString(16).padStart(2, '0')).join('')
+  for (const [, header, price] of tiers) expect(contrast(mix(price, '#18191c', share), header), `${price} on ${header}`).toBeGreaterThanOrEqual(4.5)
+})
+
+test('an SC chip\'s amount reads on the fill that is draining and on what the fill leaves behind', () => {
+  const sheet = readFileSync(new URL('../src/renderer/src/styles/gifts-superchat.css', import.meta.url), 'utf8')
+  const ink = sheet.match(/\.sc-chip \{[^}]*?\n  color: (#[0-9a-f]{6});/)?.[1] ?? ''
+  const share = Number(sheet.match(/\.sc-chip::before \{[^}]*background: color-mix\(in srgb, var\(--chip-fill\) (\d+)%, #fff\)/)?.[1]) / 100
+  expect(ink).toMatch(/^#/); expect(share).toBeGreaterThan(0)
+  const mix = (front: string, back: string, opacity: number): string => '#' + [1, 3, 5].map(at => Math.round(parseInt(front.slice(at, at + 2), 16) * opacity + parseInt(back.slice(at, at + 2), 16) * (1 - opacity)).toString(16).padStart(2, '0')).join('')
+  for (const price of [30, 50, 100, 500, 1000, 2000]) {
+    const { header, body } = superChatTierColors(price), fill = mix(body.toLowerCase(), '#ffffff', share)
+    expect(contrast(ink, fill), `¥${price} on its fill ${fill}`).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(ink, header.toLowerCase()), `¥${price} on its header`).toBeGreaterThanOrEqual(4.5)
+    // The two are told apart, or the chip would not show how much time is left.
+    expect(contrast(fill, header.toLowerCase()), `¥${price} fill against header`).toBeGreaterThanOrEqual(1.3)
   }
 })
 

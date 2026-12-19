@@ -190,20 +190,20 @@
 .lottery-icon img { width: 100%; height: 100%; object-fit: contain; }
 .lottery-pill:has(> .is-new)::after { content: ''; position: absolute; inset: -2px; border: 2px solid var(--gold); border-radius: inherit; pointer-events: none; opacity: 0; animation: lottery-ring 1.3s var(--ease-out) 3; }
 @keyframes lottery-ring { 0% { opacity: 0.9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.18); } }
-.lottery-details { --lottery: var(--gold); position: fixed; inset: 8px 8px auto auto; margin: 0; width: min(264px, calc(100vw - 16px)); max-height: min(320px, calc(100vh - 50px)); overflow: auto; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-lg); pointer-events: auto; }
-.lottery-details.kind-red { --lottery: var(--danger); }
+.lottery-details { --lottery: var(--gold); --lottery-ink: var(--gold-text); position: fixed; inset: 8px 8px auto auto; margin: 0; width: min(264px, calc(100vw - 16px)); max-height: min(320px, calc(100vh - 50px)); overflow: auto; padding: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-lg); pointer-events: auto; }
+.lottery-details.kind-red { --lottery: var(--danger); --lottery-ink: var(--danger-text); }
 .lottery-details:popover-open { animation: fade-up 150ms var(--ease-out); }
 .lottery-details header { display: flex; align-items: center; gap: 10px; padding: 12px 14px 12px; background: color-mix(in srgb, var(--lottery) 10%, transparent); border-bottom: 1px solid var(--border); }
 .lottery-details header .lottery-icon { width: 36px; height: 36px; border-radius: var(--radius); background: color-mix(in srgb, var(--lottery) 18%, var(--surface-1)); color: color-mix(in srgb, var(--lottery) 70%, var(--text)); }
 .lottery-details header > div { min-width: 0; display: grid; gap: 2px; }
-.lottery-details header small { color: color-mix(in srgb, var(--lottery) 60%, var(--text-2)); font-size: 11px; font-weight: 600; }
+.lottery-details header small { color: color-mix(in srgb, var(--lottery-ink) 60%, var(--text-2)); font-size: 11px; font-weight: 600; }
 .lottery-details header strong { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .lottery-details dl { display: grid; gap: 8px; margin: 0; padding: 12px 14px 4px; }
 .lottery-details dl > div { display: grid; grid-template-columns: 4.6em minmax(0, 1fr); align-items: baseline; gap: 8px; }
 .lottery-details dt { color: var(--text-3); font-size: 12px; }
 .lottery-details dd { min-width: 0; margin: 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
 .lottery-details ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-.lottery-countdown { color: color-mix(in srgb, var(--lottery) 65%, var(--text)); font: 600 16px/1.3 var(--font-num); font-variant-numeric: tabular-nums; }
+.lottery-countdown { color: color-mix(in srgb, var(--lottery-ink) 65%, var(--text)); font: 600 16px/1.3 var(--font-num); font-variant-numeric: tabular-nums; }
 .lottery-countdown[data-ended] { color: var(--text-3); font: inherit; }
 .lottery-details > button { display: flex; width: calc(100% - 28px); margin: 10px 14px 0; gap: 6px; font-size: 12px; }
 .lottery-details > p { margin: 8px 14px 12px; color: var(--text-3); font-size: 11px; line-height: 1.6; text-align: center; }
@@ -220,7 +220,7 @@
 .rank-row { display: flex; align-items: center; gap: 6px; padding: 0 2px; border-radius: var(--radius-xs); }
 .rank-row.is-self { background: var(--accent-soft); }
 .rank-place { flex: none; width: 2em; color: var(--text-3); font: 600 11px var(--font-num); font-variant-numeric: tabular-nums; text-align: center; }
-.rank-place.place-1 { color: var(--gold); }
+.rank-place.place-1 { color: var(--gold-text); }
 .rank-place.place-2, .rank-place.place-3 { color: var(--accent); }
 .rank-name { display: block; flex: 1; min-width: 0; height: 22px; min-height: 22px; padding: 0; line-height: 22px; border: 0; background: none; color: var(--text); font-size: 12px; font-weight: 400; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 button.rank-name:hover { color: var(--accent); }
@@ -228,6 +228,9 @@ button.rank-name:hover { color: var(--accent); }
 .rank-own { margin: 4px 2px 0; color: var(--accent); font-size: 11px; }
 /* Highlight rules. */
 .ev-highlight { box-shadow: inset 2px 0 0 var(--gold); background: color-mix(in srgb, var(--gold) 12%, transparent); }
+/* Rows that paint over their own background (an SC card's two blocks, a bubble's artwork or colour, the account's own
+   danmaku) would hide that tint and bar: on them the mark is a line around the row, drawn above what the row holds. */
+:is(.ev-sc, .ev-danmaku:is(.has-bubble, .has-color-bubble, .self)).ev-highlight { outline: 2px solid var(--gold); outline-offset: -2px; }
 .text-mark { padding: 0 1px; border-radius: var(--radius-2xs); background: color-mix(in srgb, var(--gold) 34%, transparent); color: inherit; }
 /* Local history tools. The width is the panel's: set on the scrolling body (.history-tools) it made the body 560 px wide
    inside a 460 px panel that hides overflow, and every tab was cut off on the right. */

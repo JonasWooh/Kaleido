@@ -210,6 +210,66 @@ module.exports = async ({ ui, send, win, url, reads }) => {
   await watchJump()
   await assertFollowing('after gliding back while messages arrived', 'glide-after')
 
+  // Back at the latest message by scrolling, after several chunks' worth of messages arrived while reading: those chunks
+  // were never on screen and stand at a placeholder height, far from their real one (their rows wrap over several
+  // lines). The last chunk is made just taller than the list, so the first few pixels scrolled up reach the chunk above
+  // it. Scrolling up in small steps, each wheel event reaching the page after the list has moved for the one before (a
+  // trackpad), must not move the row being read by more than the scrolling itself. Before 2026-12-19 the list was still
+  // styled as following for as long as the gesture went on, so that chunk took its real height as the list moved into
+  // it and pushed the rows on screen down by the difference at once.
+  const tall = id => ({ ...say(id), text: `消息 ${id} ` + '小时候家里经常都是海鲜很少有我喜欢吃的牛肉鸡肉猪肉'.repeat(4) })
+  const end = await ui.evaluate(`(()=>{const l=document.querySelector('.event-list'),tops=[...l.querySelectorAll('[data-event-id]')].slice(-2).map(row=>row.getBoundingClientRect().top);
+    return {client:l.clientHeight,pitch:tops[1]-tops[0],rows:l.querySelector(':scope > .event-chunk:last-child').querySelectorAll('[data-event-id]').length}})()`)
+  // A chunk holds 25 places of the room's stream: the tall rows end on such a boundary, the short ones after them are the last chunk.
+  const tallRows = 100 + (25 - (end.rows + 100) % 25) % 25, shortRows = Math.floor(end.client / end.pitch) + 1
+  assert(end.pitch > 20 && shortRows <= 25, `the last chunk can be made taller than the list ${JSON.stringify(end)}`)
+  await wheel(240)
+  await ui.wait('document.querySelector(".jump-latest:not(.is-leaving)")')
+  forward([...Array.from({ length: tallRows }, (_, i) => tall(`tall-${i}`)), ...many('last', shortRows)])
+  await ui.wait('document.querySelector(".jump-latest")?.textContent.includes("99+ 条新消息")')
+  for (let i = 0; i < 12 && (await state()).paused; i++) await wheel(-120)
+  await resumed('scrolling down to the end after a long read', `last-${shortRows - 1}`)
+  const above = await ui.evaluate(`(()=>{const l=document.querySelector('.event-list'),last=l.querySelector(':scope > .event-chunk:last-child'),before=last.previousElementSibling;
+    return {rows:last.querySelectorAll('[data-event-id]').length,reach:Math.round(l.getBoundingClientRect().top-last.getBoundingClientRect().top),
+      drawn:before.querySelector('[data-event-id]').checkVisibility({contentVisibilityAuto:true}),height:Math.round(before.getBoundingClientRect().height)}})()`)
+  assert(above.rows === shortRows && above.reach > 0 && above.reach <= 60 && !above.drawn, `the chunk above the last one was never drawn and is a few pixels above the list ${JSON.stringify(above)}`)
+  // From here on, each frame: how far the row near the top of the list has moved on screen since the frame before.
+  await ui.evaluate(`(()=>{const l=document.querySelector('.event-list');let row,top;window.__rowMoves=[];
+    const look=()=>{const box=l.getBoundingClientRect();if(row?.isConnected)window.__rowMoves.push(Math.round(row.getBoundingClientRect().top-top));
+      row=document.elementFromPoint(box.left+box.width/2,box.top+30)?.closest('[data-event-id]')??row;top=row?.getBoundingClientRect().top;
+      window.__rowFrame=requestAnimationFrame(look)};look()})()`)
+  const middle = await center()
+  for (let i = 0; i < 150; i++) { input({ type: 'mouseWheel', ...middle, deltaX: 0, deltaY: 20, canScroll: true, hasPreciseScrollingDeltas: true }); await delay(16) }
+  await settle()
+  const rowMoves = await ui.evaluate('cancelAnimationFrame(window.__rowFrame),window.__rowMoves'), upward = await state()
+  assert(upward.paused && upward.fromEnd > 2000, `the small steps scrolled the list up through the chunks ${JSON.stringify(upward)}`)
+  assert(Math.max(...rowMoves.map(Math.abs)) < 120, `the row being read moves only as far as the wheel scrolls ${JSON.stringify(rowMoves.filter(move => Math.abs(move) >= 120))}`)
+  const grown = await ui.evaluate(`Math.round(document.querySelector('[data-event-id="tall-${tallRows - 1}"]').closest('.event-chunk').getBoundingClientRect().height)`)
+  assert(grown > above.height + 300, `the chunk above took its real height, far from the placeholder (${above.height} → ${grown})`)
+  await ui.pointerClick('.jump-latest:not(.is-leaving)')
+  await resumed('回到最新 after reading up through the chunks', `last-${shortRows - 1}`)
+  // The button has finished leaving.
+  await ui.wait('!document.querySelector(".jump-latest")')
+  await watchJump()
+  await assertFollowing('after reading up through the chunks', 'tall-after')
+
+  // A held gesture's pause stands once the list has moved, not when the fingers stop. On a trackpad a wheel event
+  // reaches the page after the list has moved for the one before it and before that movement's scroll event. The order
+  // is fixed here by hand: the list is moved, the next wheel event is given, and the scroll event follows in the frame.
+  // Before 2026-12-19 each wheel event took the list's position as it found it, the scroll listener saw no movement, and
+  // 「回到最新」 waited until a quarter of a second after the last wheel event.
+  const heldFor = await ui.evaluate(`(async()=>{const l=document.querySelector('.event-list'),wheel=()=>l.dispatchEvent(new WheelEvent('wheel',{deltaY:-20,bubbles:true,cancelable:true}));
+    wheel()
+    for(let frame=1;frame<=10;frame++){l.scrollTop-=20;wheel();await new Promise(resolve=>requestAnimationFrame(resolve));await new Promise(resolve=>setTimeout(resolve));
+      if(document.querySelector('.jump-latest:not(.is-leaving)'))return frame}
+    return null})()`)
+  assert(heldFor !== null && heldFor <= 3, `「回到最新」 shows once the list has moved up, while wheel events keep coming (frame ${heldFor})`)
+  await ui.pointerClick('.jump-latest:not(.is-leaving)')
+  await resumed('回到最新 after a held gesture moved the list', 'tall-after')
+  await ui.wait('!document.querySelector(".jump-latest")')
+  await watchJump()
+  await assertFollowing('after a held gesture moved the list', 'held-after')
+
   // Dragging the column's edge with its picture open, at 125 % scaling (this machine's display). The picture follows
   // 16:9 of the column width, so the list's height changes by fractions of a pixel, often without its rounded
   // clientHeight changing, and the browser snaps the scroll position by a device pixel (0.8 px; in this software-rendered
@@ -242,5 +302,5 @@ module.exports = async ({ ui, send, win, url, reads }) => {
   await ui.evaluate("document.getElementById('test-picture').remove();void 0")
   await ui.click('.room-slot .player-toggle')
   win.webContents.setZoomFactor(1)
-  console.log('PASS: following resumes from the end of a frozen window; nothing but the user pauses it (layout, chunks leaving, late pictures, snapping); 回到最新 lands on time.')
+  console.log('PASS: following resumes from the end of a frozen window; nothing but the user pauses it (layout, chunks leaving, late pictures, snapping); 回到最新 lands on time; scrolling up from the latest message moves no row by more than the scroll.')
 }

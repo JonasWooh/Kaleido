@@ -7,6 +7,12 @@ import type { LedgerOrigin, LedgerVerdict } from '../../shared/ledger'
 import type { PaymentRecorder } from '../ledger'
 import { PAYMENTS_LOCKED, type PaymentConfirmations } from '../../shared/payments'
 
+/**
+ * Refused because the exit question is open (pause()); nothing was sent. Typed so a reserved SC can go back to its
+ * countdown instead of ending, while a manual payment still reads the same message.
+ */
+export class PaymentPaused extends Error { constructor() { super('确认已失效，未发送') } }
+
 interface Session { uid: number; csrf: string }
 interface Prepared {
   quote: RevenueQuote
@@ -70,7 +76,8 @@ export class RevenueService {
 
   private unlocked(uid: number, revision: number): void {
     if (!this.allowed(uid)) throw new Error(PAYMENTS_LOCKED)
-    if (this.paused || this.paymentVersion(uid) !== revision) throw new Error('确认已失效，未发送')
+    if (this.paused) throw new PaymentPaused()
+    if (this.paymentVersion(uid) !== revision) throw new Error('确认已失效，未发送')
   }
 
   /** Discard the old page's quotes and any payment that has yet to leave the app. */

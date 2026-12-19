@@ -35,6 +35,14 @@ export function fillRoomView(room: RoomView, fresh: RoomInfo): RoomView {
   return { ...room, info: changed ? next : info, superChats }
 }
 
+/**
+ * What a 刷新 read replaces. It may come from the fallback lookup too, whose name is empty and which has no avatar: a
+ * name or avatar already shown stays, as in `fillRoomView`. The rest is newer than what the room had, so it replaces it.
+ */
+export function refreshedRoomInfo(info: RoomInfo, fresh: Omit<RoomInfo, 'superChats'>): RoomInfo {
+  return { ...info, ...fresh, anchorName: fresh.anchorName || info.anchorName, ...(fresh.anchorFace || !info.anchorFace ? {} : { anchorFace: info.anchorFace }) }
+}
+
 type Timer = ReturnType<typeof setTimeout>
 
 /**

@@ -243,6 +243,19 @@ test('only rooms on the fallback disk are marked temporary', async () => {
   }
 })
 
+test('a shorter keep-for limit is not counted from the temporary records: the real ones get it once they are back', async () => {
+  const { registerHistoryIpc } = await import('../src/main/data-ipc')
+  for (const temporary of [true, false]) {
+    const asked: unknown[][] = []
+    registerHistoryIpc({ handle: createIpcHandler(async () => {}), mainWindow: () => null, temporary: () => temporary, archive: {} as any,
+      archiveClient: { expiredCount: async (...args: unknown[]) => { asked.push(args); return 3 } } as any, flushRooms: () => {}, ownLimits: () => ({ 7: 90 }) })
+    const count = listeners.get(IPC.historyExpiredCount)!
+    expect(await count(fromMain, 30, null)).toEqual({ ok: true, data: temporary ? null : 3 })
+    expect(await count(fromMain, 30, 42)).toEqual({ ok: true, data: temporary ? null : 3 })
+    expect(asked).toEqual(temporary ? [] : [[30, [7]], [30, [], 42]])
+  }
+})
+
 test('QR credentials remain isolated until verified, even if headers, body or nav arrive after cancellation', async () => {
   const { CookieJar } = await import('../src/main/bili/cookies')
   const { AuthService } = await import('../src/main/bili/auth')
@@ -351,4 +364,39 @@ test.skipIf(process.platform !== 'win32')('a login saved while its file is brief
     expect(read.get('SESSDATA')).toBe('new')
     expect(readdirSync(dir)).toEqual(['session.bin'])
   } finally { if (existsSync(file)) chmodSync(file, 0o666); rmSync(dir, { force: true, recursive: true }) }
+})
+
+// Held at start by antivirus or the indexer: read again, and if it stays held, guest cookies must not replace the login.
+test('a login file held while it is read at start is read again, and kept when it stays unreadable', async () => {
+  const { CookieJar } = await import('../src/main/bili/cookies')
+  const fsp = await import('node:fs/promises'), realRead = fsp.readFile
+  const dir = mkdtempSync(join(tmpdir(), 'kaleido-login-')), file = join(dir, 'session.bin')
+  const crypto = { isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (text: string) => Buffer.from('test:' + text),
+    decryptStringAsync: async (bytes: Buffer) => ({ result: bytes.toString().slice(5), shouldReEncrypt: false }) }
+  const busy = () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+  const warned = spyOn(console, 'warn').mockImplementation(() => {})
+  let held = 0
+  const reading = spyOn(fsp, 'readFile').mockImplementation(((...args: Parameters<typeof realRead>) =>
+    held-- > 0 ? Promise.reject(busy()) : realRead(...args)) as typeof realRead)
+  try {
+    const first = new CookieJar(file, crypto)
+    first.set('SESSDATA', 'old'); await first.save()
+    // Held for two tries: read on the third.
+    held = 2
+    const briefly = new CookieJar(file, crypto); await briefly.load()
+    expect([briefly.get('SESSDATA'), briefly.storageStatus().mode]).toEqual(['old', 'encrypted'])
+    // Held past every try: said so, and the device cookie fetched before connecting does not replace the file.
+    held = Infinity
+    const statuses: string[] = []
+    const stuck = new CookieJar(file, crypto, status => statuses.push(status.mode)); await stuck.load()
+    held = 0
+    expect([stuck.get('SESSDATA'), stuck.storageStatus()]).toEqual([undefined, { mode: 'error', message: '本地登录信息无法读取（原文件已保留），请重新登录。' }])
+    stuck.set('buvid3', 'guest'); await stuck.save()
+    const after = new CookieJar(file, crypto); await after.load()
+    expect([after.get('SESSDATA'), after.get('buvid3'), statuses]).toEqual(['old', undefined, ['error']])
+    // No file at all is an ordinary first start: nothing reported.
+    const fresh = new CookieJar(join(dir, 'none.bin'), crypto); await fresh.load()
+    expect(fresh.storageStatus()).toEqual({ mode: 'unknown' })
+  } finally { reading.mockRestore(); warned.mockRestore(); rmSync(dir, { force: true, recursive: true }) }
 })

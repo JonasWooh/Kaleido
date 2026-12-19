@@ -394,7 +394,10 @@ export class RoomManager {
   patchInfo(roomId: number, patch: Partial<RoomInfo>): void {
     const info = this.rooms.get(roomId)?.info
     if (info && patch.liveStatus !== undefined && patch.liveStatus !== info.liveStatus) this.rooms.get(roomId)?.drainPending()
-    if (info) Object.assign(info, patch)
+    // A 刷新 read through the fallback (room_init) may come without the name or avatar: what is known stays, as in adopt().
+    if (!info) return
+    const { anchorName, anchorFace, ...rest } = patch
+    Object.assign(info, rest, anchorName ? { anchorName } : {}, anchorFace ? { anchorFace } : {})
   }
   private readonly rooms = new Map<number, RoomConnection>()
   private readonly opened = new Set<number>()

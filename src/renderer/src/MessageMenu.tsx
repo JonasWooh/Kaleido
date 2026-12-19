@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import type { RepeatMessage } from './ChatItem'
 import { errorMessage, toast } from './toasts'
 import { eventText } from './messageText'
+import { placeAtPointer } from './ContextMenu'
 
 export interface MessageMenuState {
   x: number; y: number; event: ChatEvent; selection: string
@@ -47,12 +48,9 @@ export function MessageMenu({ state, selfUid, preferences, onClose, onRepeat, on
   ]
   // Keep it inside the window, opening toward the side with room.
   useLayoutEffect(() => {
-    const r = box.current!.getBoundingClientRect()
-    const left = state.x + r.width + 8 > innerWidth ? Math.max(8, state.x - r.width) : state.x
-    const top = state.y + r.height + 8 > innerHeight ? Math.max(8, state.y - r.height) : state.y
-    setPlace({ left, top, transformOrigin: `${left < state.x ? 'right' : 'left'} ${top < state.y ? 'bottom' : 'top'}` })
-    box.current!.showPopover()
-    box.current!.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+    const menu = box.current!
+    setPlace(placeAtPointer(menu, state.x, state.y))
+    menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
   }, [state])
   // The menu holds the message itself, so a followed chat scrolling under it changes nothing. Only the user's own
   // scrolling closes it; pressing elsewhere and Escape are the popover's light dismiss.

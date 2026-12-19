@@ -3,17 +3,28 @@ import { createPortal } from 'react-dom'
 
 export interface ContextMenuItem { label: string; icon: ReactNode; run: () => void; danger?: boolean; disabled?: boolean }
 
+/**
+ * Opens a menu and says where it goes: at the pointer, toward the side with room, inside the window. It is opened
+ * before it is measured: a closed popover has no size, so measured first it always opened down and to the right, and
+ * near the window's lower or right edge its last items were cut off. The size is the laid-out one, which the opening
+ * animation's scale does not change.
+ */
+export function placeAtPointer(menu: HTMLElement, x: number, y: number): CSSProperties {
+  if (!menu.matches(':popover-open')) menu.showPopover()
+  const width = menu.offsetWidth, height = menu.offsetHeight
+  const left = x + width + 8 > innerWidth ? Math.max(8, x - width) : x
+  const top = y + height + 8 > innerHeight ? Math.max(8, y - height) : y
+  return { left, top, transformOrigin: `${left < x ? 'right' : 'left'} ${top < y ? 'bottom' : 'top'}` }
+}
+
 /** A menu at the pointer, kept inside the window. Pressing elsewhere, Escape, scrolling or leaving the window closes it. */
 export function ContextMenu({ x, y, label, items, onClose }: { x: number; y: number; label: string; items: ContextMenuItem[]; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null)
   const [place, setPlace] = useState<CSSProperties>({ left: x, top: y, visibility: 'hidden' })
   useLayoutEffect(() => {
-    const r = box.current!.getBoundingClientRect()
-    const left = x + r.width + 8 > innerWidth ? Math.max(8, x - r.width) : x
-    const top = y + r.height + 8 > innerHeight ? Math.max(8, y - r.height) : y
-    setPlace({ left, top, transformOrigin: `${left < x ? 'right' : 'left'} ${top < y ? 'bottom' : 'top'}` })
-    box.current!.showPopover()
-    box.current!.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+    const menu = box.current!
+    setPlace(placeAtPointer(menu, x, y))
+    menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
   }, [x, y])
   useEffect(() => {
     const close = (): void => onClose()
