@@ -31,6 +31,13 @@ test('the runtime is still the one installed copies run, so a code bundle can up
   expect(runtimeId(root), 'runtime changed: every installed copy would have to reinstall (see RELEASED_RUNTIME)').toBe(RELEASED_RUNTIME)
 })
 
+// The same for the Mac's line of releases (mac-v<version>): its whole packages are made with `bun run package:mac`.
+const RELEASED_MAC_RUNTIME = '77ec3cb26e3761e3'
+
+test('the Mac runtime is still the one installed Mac copies run', () => {
+  expect(runtimeId(root, 'darwin'), 'Mac runtime changed: every installed Mac copy would have to reinstall (see RELEASED_MAC_RUNTIME)').toBe(RELEASED_MAC_RUNTIME)
+})
+
 test('the id is stable for the same inputs and has the shape manifests are checked for', () => {
   expect(runtimeId(root)).toMatch(RUNTIME_ID)
   expect(runtimeId(root)).toBe(runtimeId(root))
