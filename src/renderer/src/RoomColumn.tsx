@@ -36,6 +36,7 @@ import { RevenueCatalogCache, type CachedCatalog } from './revenueCatalog'
 import type { RoomView } from './useRooms'
 import { MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
 import { RoomPlayerView as RoomPlayer } from './roomPlayerLoader'
+import { playerHeight, useSharedPreference } from './playerPreferences'
 import { ErrorBoundary } from './ErrorBoundary'
 import { morphPlayer } from './focusMorph'
 import { AudienceChip } from './AudienceChip'
@@ -43,6 +44,18 @@ import { CONN_TEXT } from './connectionText'
 
 /** Matches the drawer's transition in styles.css. */
 const FOLD_CLOSE_MS = 200
+
+/**
+ * The picture's place while its code loads (only the first picture of a session waits for it): the hold its surface
+ * shows before a picture plays (PlayerSurfaceInDom.tsx), at the height pictures are set to, so the list does not move
+ * once for a 200 px block and again for the picture. Its own component: only it reads that height, and only while shown.
+ */
+const PictureLoading = memo(function PictureLoading() {
+  const height = useSharedPreference(playerHeight)
+  return <div className="player-surface variant-column" aria-busy="true">
+    <span className="player-surface-hold" aria-hidden style={{ '--player-h': `${height}px` } as CSSProperties}><span/></span>
+  </div>
+})
 
 interface Props {
   room: RoomView
@@ -340,7 +353,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         {warning.value && <div className="room-warn" role="status" data-leaving={warning.leaving || undefined}>{warning.value}</div>}
       </header>
 
-      {showPlayer && !leaving && !focused && <Suspense fallback={<div className="live-player-stage" aria-busy="true" />}><RoomPlayer column={{ roomId: info.roomId, liveStatus: status.liveStatus ?? info.liveStatus, title, subtitle: info.title }} /></Suspense>}
+      {showPlayer && !leaving && !focused && <Suspense fallback={<PictureLoading/>}><RoomPlayer column={{ roomId: info.roomId, liveStatus: status.liveStatus ?? info.liveStatus, title, subtitle: info.title }} /></Suspense>}
       <RoomMessages roomId={roomId} fallback={initialRoom} dormant={sleeping || !onScreen} held={sleeping} selfUid={selfUid} preferences={preferences}
         onDisplayChange={onDisplayChange} repeat={repeat} repeating={repeating} onMessageMenu={setMessageMenu}>
       <div className="room-folds" ref={foldsRef} onKeyDown={event => {
@@ -367,7 +380,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
 
       <RoomComposer key={info.roomId} roomId={info.roomId}>{renderComposer}</RoomComposer>
       {revenue && revenue.uid === selfUid && selfUid !== 0 && <RevenuePanel ref={revenuePanel} onSourceChange={setRevenueSource} key={`${selfUid}:${revenue.id}`} room={info} uid={selfUid} profile={selfProfile} initialSource={revenue.source} initialRead={revenue.read} cache={revenueCache} anchor={revenue.anchor} onClose={() => setRevenue(undefined)} />}
-      {messageMenu && <MessageMenu state={messageMenu} selfUid={selfUid} preferences={preferences} onClose={closeMessageMenu} onRepeat={message => void repeat(message)} onUserCard={uid => onUserCard(info.roomId, uid)} onDisplayChange={onDisplayChange}/>}
+      {messageMenu && <MessageMenu state={messageMenu} selfUid={selfUid} preferences={preferences} repeating={repeating} onClose={closeMessageMenu} onRepeat={message => void repeat(message)} onUserCard={uid => onUserCard(info.roomId, uid)} onDisplayChange={onDisplayChange}/>}
     </section>
     <div className={`col-resizer ${dragging ? 'dragging' : ''}`} role="separator" aria-orientation="vertical" tabIndex={0}
       aria-label="调整栏宽" title="拖动调整宽度，双击恢复默认"

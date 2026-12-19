@@ -207,7 +207,10 @@
 @container room-header (max-width: 372px) {
   .room-identity { display: grid; grid-template: 'grip face name name' auto 'grip face sub actions' auto / auto auto minmax(0, 1fr) auto; gap: 0 10px; }
   .room-identity .drag-grip { grid-area: grip; }
-  .room-identity .room-avatar { grid-area: face; }
+  .room-identity .room-avatar { grid-area: face; transition: margin var(--dur) var(--ease-out); }
+  /* A folded grip leaves its column empty, but the grid keeps the 10 px gap after it, and a negative margin cannot make
+     a track narrower than nothing. The avatar takes that gap back itself, as the grip's margin does in the row above. */
+  .room-identity .drag-grip[data-alone] + .room-avatar { margin-left: -10px; }
   .room-heading { display: contents; }
   .room-name-row { grid-area: name; }
   .room-sub { grid-area: sub; }

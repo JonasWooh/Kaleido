@@ -4,7 +4,6 @@
 /* A plain pill like its neighbours in the top bar; the accent says its list is open. */
 .follow-trigger { white-space: nowrap; }
 .follow-trigger[aria-expanded='true'] { color: var(--accent); background: var(--accent-soft); }
-.room-meta .display-filter-trigger { margin-left: 0; }
 .uname.user-link { display: inline; min-height: 0; padding: 0; border: 0; border-radius: var(--radius-2xs); background: transparent; font: inherit; font-weight: 600; line-height: inherit; cursor: pointer; vertical-align: baseline; }
 .uname.user-link:hover:not(:disabled) { color: var(--accent); background: transparent; text-decoration: underline; text-underline-offset: 3px; }
 .community-backdrop { position: fixed; inset: 0; z-index: 12; display: flex; justify-content: flex-end; padding: 14px; background: rgb(6 8 12 / 34%); backdrop-filter: blur(6px); opacity: 1; transition: opacity 180ms var(--ease-out), display 220ms allow-discrete; }
@@ -18,17 +17,17 @@
 .community-heading > .icon-btn { flex-shrink: 0; }
 /* The toolbox panel has no title: its tabs sit in the heading next to the close button. */
 .community-heading.has-tabs { align-items: center; padding: 16px 16px 12px 20px; }
-.community-heading.has-tabs .community-tabs { flex: 1; margin: 0; }
+.community-heading.has-tabs .community-tabs { flex: 1; }
 .community-toolbar { display: flex; align-items: flex-end; gap: 8px; }
 .community-toolbar .community-room-select { flex: 1; min-width: 0; }
 .community-toolbar > .icon-btn { flex-shrink: 0; margin-bottom: 4px; }
-.community-tabs { position: relative; display: flex; gap: 4px; margin: 0 20px 8px; padding: 4px; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface-2); }
+.community-tabs { position: relative; display: flex; gap: 4px; padding: 4px; border: 1px solid transparent; border-radius: var(--radius); background: var(--surface-2); }
 .community-tabs button { position: relative; z-index: 1; flex: 1; min-width: 0; gap: 6px; padding: 8px 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font-size: 12px; white-space: nowrap; transition: color var(--dur-fast); }
 .community-tabs button:hover:not(:disabled) { background: transparent; color: var(--text); }
 .community-tabs button[aria-pressed='true'] { color: var(--accent); }
-/* The pressed tab's background: one element that slides (three equal tabs, 4px padding, 3px gaps). */
-.community-tabs-marker { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 14px) / 3); border-radius: var(--radius-sm); background: var(--surface-1); box-shadow: var(--shadow-sm);
-  transform: translateX(calc(var(--at, 0) * (100% + 3px))); transition: transform 240ms var(--ease-out); }
+/* The pressed tab's background: one element that slides (three equal tabs, 4px padding, 4px gaps). */
+.community-tabs-marker { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 16px) / 3); border-radius: var(--radius-sm); background: var(--surface-1); box-shadow: var(--shadow-sm);
+  transform: translateX(calc(var(--at, 0) * (100% + 4px))); transition: transform 240ms var(--ease-out); }
 .community-body { flex: 1; min-height: 0; padding: 16px 20px 24px; overflow-y: auto; overscroll-behavior: contain; }
 /* The live directory scrolls the whole panel, heading included: its 收藏 / B 站关注 row then takes the heading's place. */
 .community-panel.scrolls-heading { overflow-y: auto; overscroll-behavior: contain; }
@@ -39,7 +38,8 @@
 .scrolls-heading .directory-footer { bottom: 0; }
 .community-search { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); color: var(--text-3); }
 .community-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.community-search input { width: 100%; min-width: 0; border: 0; background: transparent; outline: none; font-size: 12px; }
+/* Its own colour: the box's --text-3 is for the icon, and the typed words inherited it, the grey of the placeholder. */
+.community-search input { width: 100%; min-width: 0; border: 0; background: transparent; color: var(--text); outline: none; font-size: 12px; }
 .community-search input::placeholder { color: var(--text-3); }
 .community-caption { font-size: 11px; line-height: 1.7; color: var(--text-3); margin: 12px 0; }
 .following-list { display: flex; flex-direction: column; gap: 10px; }
@@ -78,8 +78,6 @@
 .directory-footer button svg { transition: transform var(--dur-fast) var(--ease-out); }
 .directory-footer button.is-scrolled { color: var(--accent); animation: fade-in 180ms; }
 .directory-footer button.is-scrolled:hover svg { transform: translateY(-2px); }
-.community-foot-link { display: flex; justify-content: center; align-items: center; gap: 4px; margin-top: 20px; color: var(--text-3); font-size: 11px; text-decoration: none; }
-.community-foot-link:hover { color: var(--accent); }
 .community-empty { display: flex; flex-direction: column; align-items: center; padding: 36px 12px; text-align: center; }
 .community-empty > span { display: grid; place-items: center; width: 62px; height: 62px; border-radius: var(--radius-xl); color: var(--text-3); background: var(--control); transform: rotate(-6deg); }
 .community-empty > span svg { transform: rotate(6deg); }
@@ -108,7 +106,6 @@
 .medal-action { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-3); white-space: nowrap; transition: color var(--dur-fast); }
 .medal-row:hover:not(:disabled) .medal-action, .medal-row:focus-visible .medal-action, .medal-row[aria-pressed='true'] .medal-action { color: var(--accent); }
 .community-more { width: 100%; margin-top: 12px; border-radius: var(--radius); font-size: 11px; }
-.display-setting-section { margin-top: 20px; }
 /* Not the switches: stacked and centred, a switch sat above its own words in the middle of the page. */
 .display-setting-section > label:not(.settings-toggle) { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
 .display-setting-section label small { color: var(--text-3); font-size: 11px; font-weight: 400; }
@@ -123,8 +120,6 @@
 .entry-setting strong { font-size: 13px; font-weight: 400; line-height: 18px; }
 .entry-setting small { font-size: 12px; line-height: 1.5; color: var(--text-3); }
 .entry-setting input { accent-color: var(--accent); width: 17px; height: 17px; }
-.display-setting-actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 20px; }
-.display-setting-actions button { font-size: 12px; }
 .profile-backdrop { justify-content: center; align-items: center; z-index: 14; }
 .profile-panel { width: 390px; max-height: calc(100vh - 28px); transform: translateY(0) scale(1); }
 .community-backdrop[hidden] .profile-panel { transform: translateY(12px) scale(0.98); }
@@ -172,10 +167,18 @@
 .gift-ticker-count:where(:not([data-static-count])) { animation: count-bump 280ms var(--ease-spring); }
 .gift-ticker[data-burst] .gift-ticker-line { transition-property: opacity; }
 .entry-hint-anchor:has(.gift-ticker) .entry-hint { top: 26px; }
-.entry-hint-anchor:has(.lottery-badges) .gift-ticker { right: 96px; }
 /* Lottery: a small official icon with a countdown at the corner of the picture. */
 .lottery-badges { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
-.lottery-badges.placement-chat { top: 3px; }
+/* Without a picture it hangs from the anchor's top edge into the room-folds row above (RoomColumn.tsx): beside 本场排行
+   while that is folded, under the ranking at the foot of its panel while open. Over the list's top right corner it lay on
+   the first row's time and buttons (a click meant for +1 opened Bilibili), the 「正在看本地记录」 note's date and the
+   entry hint. The pills stand side by side there, each 「直播间有新抽奖」 to the left of its own over the row. */
+.lottery-badges.placement-chat { top: auto; bottom: 3px; right: 12px; flex-direction: row-reverse; align-items: center; }
+.lottery-badges.placement-chat .lottery-badge-row { position: relative; }
+.lottery-badges.placement-chat .lottery-popup { position: absolute; top: 50%; right: calc(100% + 6px); transform: translateY(-50%); }
+/* The row and the panel leave the pills their room: the 本场排行 button keeps to its words, the panel adds a foot. */
+.room-folds:has(+ .entry-hint-anchor .lottery-badges) .room-fold-toggle[aria-expanded='false'] { flex: 0 1 auto; }
+.room-folds:has(+ .entry-hint-anchor .lottery-badges) .room-fold-panel { padding-bottom: 36px; }
 .lottery-badge-row { display: flex; align-items: center; gap: 6px; }
 /* One dark pill over the picture or the chat: the countdown (opens Bilibili) and, past a hairline, the ⓘ (details here). */
 .lottery-pill { position: relative; display: inline-flex; align-items: stretch; border-radius: 999px; background: rgb(12 14 20 / 68%); box-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 2px 8px rgb(0 0 0 / 22%); color: #fff; pointer-events: auto; }
@@ -215,7 +218,8 @@
 .rank-tabs button[role='tab'] { min-height: 22px; padding: 0 8px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text-3); font-size: 11px; }
 .rank-tabs button[role='tab']:hover:not(:disabled, [aria-selected='true']) { background: var(--surface-hover); color: var(--text); }
 .rank-tabs button[aria-selected='true'] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.rank-refresh { margin-left: auto; width: 22px; min-height: 22px; }
+/* As tall as the tabs beside it: .icon-btn's own 30 px height stretched the row on the two tabs that have it. */
+.rank-refresh { margin-left: auto; width: 22px; height: 22px; min-height: 22px; }
 .rank-list { margin: 2px 0 0; padding: 0; list-style: none; }
 .rank-row { display: flex; align-items: center; gap: 6px; padding: 0 2px; border-radius: var(--radius-xs); }
 .rank-row.is-self { background: var(--accent-soft); }
@@ -304,13 +308,12 @@ button.rank-name:hover { color: var(--accent); }
 }
 @media (max-width: 1000px) {
   .topbar { gap: 8px; }
-  .follow-trigger { padding: 0 10px; }
+  /* Its icon alone, square like 动态 beside it. As weighty as the bar's common rule (app-shell.css), which it follows. */
+  .topbar .topbar-lists > .follow-trigger { width: var(--bar-control); padding-inline: 0; }
   .follow-trigger > span { display: none; }
   .join-submit-label { display: none; }
   .join-form button { width: 30px; padding: 0; }
-  .history-setting-label { display: none; }
   .layout-chip { max-width: 96px; }
-  .history-setting { width: 30px; padding: 0; justify-content: center; }
 }
 /* The narrowest windows (the app allows 720 px): the words next to icons that say the same (监控室, the layout's name,
    the account name, which is the chip's title) give way, so the top bar never runs past the window and the menus opened
@@ -320,6 +323,8 @@ button.rank-name:hover { color: var(--accent); }
   .topbar { gap: 6px; padding-inline: 8px; }
   .account { gap: 4px; }
   .wall-trigger > span, .layout-chip-label, .account-name { display: none; }
+  /* 登录状态未确认 too: at 720 px it put the bar some 55 px past the window. 重试 keeps its title. */
+  .account-hint { display: none; }
   .join-form { min-width: 132px; }
   /* Their popovers hang from the bar's right edge rather than from their chip: the 400 px 布局 menu under a chip about
      400 px from the left ran out of the window on the left. */
@@ -341,9 +346,9 @@ button.rank-name:hover { color: var(--accent); }
 .discovery-tabs > button { position: relative; z-index: 1; gap: 4px; min-height: 26px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font-size: 12px; }
 .discovery-tabs > button:hover:not(:disabled) { background: transparent; color: var(--text); }
 .discovery-tabs > button[aria-pressed='true'] { color: var(--accent); font-weight: 600; }
-/* The pressed tab's background: one element that slides (two equal tabs, 3px padding, 3px gap). */
-.discovery-tabs-marker { position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 9px) / 2); border-radius: var(--radius-sm); background: var(--surface-1); box-shadow: var(--shadow-sm); transition: transform 240ms var(--ease-out); }
-.discovery-tabs[data-tab='area'] .discovery-tabs-marker { transform: translateX(calc(100% + 3px)); }
+/* The pressed tab's background: one element that slides (two equal tabs, 4px padding, 4px gap). */
+.discovery-tabs-marker { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 12px) / 2); border-radius: var(--radius-sm); background: var(--surface-1); box-shadow: var(--shadow-sm); transition: transform 240ms var(--ease-out); }
+.discovery-tabs[data-tab='area'] .discovery-tabs-marker { transform: translateX(calc(100% + 4px)); }
 .discovery-form { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
 .discovery-form .community-search { flex: 1; min-width: 0; margin: 0; }
 .discovery-form > button { flex: none; min-height: 0; padding: 0 16px; border-radius: var(--radius); font-size: 12px; }

@@ -13,7 +13,7 @@ import { RecorderStore, createRecorderService, writableFolder, type FolderIo } f
 import { IPC } from '../src/shared/ipc'
 import type { RecorderSnapshot } from '../src/shared/recorder'
 import { savedQuality, splitLabel, validRecordOptions, validWaitingRooms, MAX_RECORDINGS, clock, fileStamp, megabytes, roomFolderName, safeName, validAutoRooms, type RecorderSettings, type WaitingRecording } from '../src/shared/recorder'
-import { NoStreamAddressError, StreamOfflineError, UnsupportedStreamError, type StreamSource } from '../src/main/bili/stream'
+import { NoStreamAddressError, StreamOfflineError, StreamUnplayableError, UnsupportedStreamError, type StreamSource } from '../src/main/bili/stream'
 import { tagBytes, type FlvTag } from '../src/main/flv-tags'
 import { LiveTap } from '../src/main/live-tap'
 import { stitchLive } from '../src/main/live-stitch'
@@ -2053,6 +2053,36 @@ test('a live room whose streams cannot be saved is given up after a minute of su
     stream.push(liveFlv(0, 2, BIG))
     await until(() => state(3)?.phase === 'recording', 'recorded after four odd answers')
     expect(reads.get(3)).toBe(5)
+    await recorder.stopAll(); await w.recorder.stopAll()
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a live room closed to viewers (a password, locked by the site) is given up the same way, with no status read per try', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-restricted-'))
+  try {
+    const w = world(dir, { autoRooms: [6] }), reads = new Map<number, number>()
+    w.deps.playInfo = async roomId => {
+      reads.set(roomId, (reads.get(roomId) ?? 0) + 1)
+      throw new StreamUnplayableError('restricted', roomId === 5 ? '直播间已加密' : '直播间已锁定')
+    }
+    let clock = 1_000_000_000_000
+    const recorder = new Recorder({ ...w.deps, now: () => clock, wait: async (ms, signal) => { clock += ms; if (!signal.aborted) await pause(5) } })
+    const state = (roomId: number) => recorder.list().find(item => item.roomId === roomId)
+    // By hand: an error after a minute, at the eighth read, instead of 连接中 for the whole broadcast. The one status
+    // read is the one that named the folder: each try used to read it again.
+    w.live.set(5, 1)
+    recorder.start(5)
+    await until(() => state(5)?.phase === 'error', 'given up')
+    expect([state(5)?.message, reads.get(5), w.asked.rooms]).toEqual(['直播间已加密', 8, 1])
+    // From the automatic list: the same, with no status read beyond the look that found it live, and not started again
+    // during this broadcast.
+    w.live.set(6, 1)
+    await recorder.tick()
+    const looked = w.asked.rooms
+    await until(() => state(6)?.phase === 'error', 'the listed room is given up')
+    expect([state(6)?.message, reads.get(6), w.asked.rooms]).toEqual(['直播间已锁定', 8, looked])
+    await recorder.tick(); await pause(30)
+    expect([state(6)?.phase, reads.get(6)]).toEqual(['error', 8])
     await recorder.stopAll(); await w.recorder.stopAll()
   } finally { await rm(dir, { recursive: true, force: true }) }
 })

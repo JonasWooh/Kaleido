@@ -106,6 +106,9 @@
 .floating-title { flex: 1; min-width: 0; }
 .floating-title h2 { margin: 0; font-size: 16px; }
 .floating-title p { margin: 2px 0 0; overflow: hidden; color: var(--text-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+/* The payee pill (revenue.css) shortens its own name and rings once on opening: the line's clip cut that ring off on
+   the left, top and bottom. The head's padding has room for it. */
+.floating-title p:has(> .revenue-target.is-payee) { overflow: visible; }
 .floating-close { flex: none; }
 .floating-body { flex: 1 1 auto; min-height: 0; padding: 14px 16px 16px; overflow-y: auto; overscroll-behavior: contain; text-align: left; }
 

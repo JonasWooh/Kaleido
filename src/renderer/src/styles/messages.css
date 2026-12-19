@@ -50,9 +50,15 @@
 /* A row names its fill once, in --row-fill, and paints it: the plate under its copy and +1 buttons paints the same
    (.message-actions below). */
 .ev:hover { --row-fill: var(--surface-hover); background: var(--row-fill); }
+/* Rows tinted in a colour of their own keep it under the pointer, a step deeper, instead of the plain rows' grey: a
+   guard card (its level's colour, gifts-superchat.css) and a highlighted row (gold, community.css). They name it as
+   their fill, so the plate takes it too. At the plain hover's weight and before the rows that name a fill of their own
+   (the account's own danmaku, bubbles), so those keep theirs as before. */
+.ev-guard:hover { --row-fill: color-mix(in srgb, var(--guard-color) 20%, transparent); }
+.ev-highlight:hover { --row-fill: color-mix(in srgb, var(--gold) 18%, transparent); }
 .ev-line { flex: 1; min-width: 0; line-height: 22px; }
 .ev-line > * { vertical-align: middle; }
-/* Time and actions participate in layout, after the message's final text line. */
+/* The time takes room after the message's last text line; the buttons beside it do not (.message-actions below). */
 .ev-time {
   flex-shrink: 0;
   align-self: flex-end;
@@ -107,8 +113,10 @@
 /* Copied: the check mark and its text say so, at the row's full text colour. A green of the scheme's could not be
    seen on a green bubble. */
 .message-actions button.is-done { color: inherit; }
-/* Overlay the loader: inserting/removing it in the flow moves the reading anchor on every page. */
-.history-skeleton { position: absolute; top: 0; left: 6px; right: 6px; z-index: 1; pointer-events: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 14px; background: var(--surface-1); }
+/* Overlay the loader: inserting/removing it in the flow moves the reading anchor on every page. No `top`: it starts where
+   it stands, under the 「加载更早记录」 row (which reads 「正在加载…」 meanwhile), at any list padding. With `top: 0` it
+   covered that row since the row moved into the list. */
+.history-skeleton { position: absolute; left: 6px; right: 6px; z-index: 1; pointer-events: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 14px; background: var(--surface-1); }
 .history-skeleton > span, .skeleton {
   display: block;
   height: 12px;
@@ -120,7 +128,7 @@
 .history-skeleton > span:nth-child(1) { width: 72%; }
 .history-skeleton > span:nth-child(2) { width: 48%; }
 .history-skeleton > span:nth-child(3) { width: 61%; }
-/* Local records and rankings share one row and one panel below it. */
+/* Under the room's header: one row with 本场排行, and the panel it opens below that row. */
 .room-folds { flex: none; margin: 0 12px; border-bottom: 1px solid var(--border); color: var(--text-3); font-size: 11px; }
 .room-fold-bar { display: flex; gap: 2px; padding: 2px 0; }
 .room-fold-toggle { flex: 1 1 0; display: flex; justify-content: flex-start; align-items: center; gap: 4px; min-width: 0; min-height: 26px; padding: 2px 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); font-size: 12px; white-space: nowrap; }
@@ -131,7 +139,6 @@
 .room-fold-toggle > span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
 .room-fold-toggle .chevron { flex: none; margin-left: auto; transition: transform var(--dur-fast) var(--ease-out); }
 .room-fold-toggle[aria-expanded='false'] > .chevron { transform: none; }
-.room-fold-flag { flex: none; color: var(--text-3); font-size: 11px; font-weight: 400; }
 .room-fold-drawer { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 200ms var(--ease-out); }
 .room-fold-drawer[data-open] { grid-template-rows: 1fr; }
 .room-fold-clip { min-height: 0; overflow: hidden; }
@@ -187,14 +194,16 @@
   font-variant-numeric: tabular-nums; white-space: nowrap; transition: top var(--dur-fast); animation: fade-in 160ms var(--ease-out); }
 .history-reading.is-low > span { top: 40px; }
 .history-reading svg { flex: none; color: var(--text-3); }
-.history-setting { white-space: nowrap; }
 .settings-modal h3 { margin: 12px 0; font-size: 14px; }
 .settings-toggle { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 13px; }
 /* What a switch does, after its name: a step down from the name, as in the rows with their note underneath. */
 .settings-toggle small { color: var(--text-3); font-size: 12px; font-weight: 400; }
+/* The gap is community.css's (1000 px and 760 px steps). */
 @media (max-width: 980px) {
-  .topbar { gap: 10px; padding-inline: 12px; }
-  .account-hint { display: none; }
+  .topbar { padding-inline: 12px; }
+  /* The anonymous note gives way. 登录状态未确认 stays down to 760 px (community.css): without it the bar keeps a 重试
+     that does not say what it retries. */
+  .account-hint:not(:has(+ .account-retry)) { display: none; }
   .account-name { max-width: 70px; }
   .account { gap: 6px; }
   .join-form { min-width: 160px; }
@@ -256,6 +265,13 @@
 :is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .text,
 :is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .sep { color: var(--self-bubble-fg); }
 :is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .uname { color: var(--self-bubble-fg) !important; }
+/* The 房管 tag too, outlined in that colour: its gold is picked for the theme's surfaces, and on a bubble of any colour
+   it was about 1.4:1 (gold on a pale bubble in the dark theme, dark gold on a dark bubble in the light schemes). */
+:is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .tag-admin {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--self-bubble-fg) 45%, transparent);
+  color: var(--self-bubble-fg);
+}
 /* The time is drawn on the bubble too, in the column and on the focus preview's plate, which is the bubble's colour. */
 :is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .ev-time { color: color-mix(in srgb, var(--self-bubble-fg) 75%, transparent); }
 

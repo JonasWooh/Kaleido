@@ -9,6 +9,17 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   const gift = (id, extra = {}) => ({ roomId: 456, id, ts: Date.now(), kind: 'gift', uid: 5, uname: '送礼的观众', action: '投喂', giftName: '小花花', num: 1, coinType: 'gold', totalCoin: 100, paidGold: 100, comboId: id, ...extra })
   await join()
   assert.equal(await ui.evaluate(columnWidth(456)), 500, 'a single room starts at the default column width')
+  // Alone in a narrow column, where the header is a grid (under about 400 px), the avatar still starts at the header's
+  // edge, as in a wide one. (The folded grip's column kept the 10 px gap after it.)
+  {
+    const slotStyle = await ui.evaluate('document.querySelector(".room-slot").getAttribute("style")')
+    await ui.evaluate('(()=>{const slot=document.querySelector(".room-slot");slot.style.flex="0 0 380px";slot.style.width="380px"})()')
+    await ui.frames(); await ui.settled(`${column} .room-header`)
+    assert.deepEqual(await ui.evaluate(`(()=>{const row=document.querySelector('${column} .room-identity'),face=row.querySelector('.room-avatar').getBoundingClientRect(),name=row.querySelector('.room-name-row').getBoundingClientRect()
+      return [getComputedStyle(row).display,Math.round(face.left-row.getBoundingClientRect().left),Math.round(name.left-face.right)]})()`), ['grid', 0, 10], 'alone in a narrow column, the avatar is flush with the header')
+    await ui.evaluate(`document.querySelector('.room-slot').setAttribute('style',${JSON.stringify(slotStyle)});void 0`)
+    await ui.frames(); await ui.settled(`${column} .room-header`)
+  }
   const queries = []
   const areaRooms = [456, 457].map((roomId, index) => ({ roomId, name: `分区房间 ${index + 1}`, title: '测试直播', area: '测试分区' }))
   ipcMain.handle('community:discover', (_event, _scope, _intent, query) => {
@@ -23,10 +34,31 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     await ui.click('[aria-label=打开关注直播]'); await ui.button('.directory-modes', '发现')
     await ui.fill('[aria-label=搜索全站直播]', '测试直播'); await ui.button('.discovery-form', '搜索')
     await ui.wait('document.querySelector(".live-discovery .following-card")?.textContent.includes("定位")')
+    // Starring a result answers in a toast: a notice put above the results moved every card under the pointer.
+    {
+      const firstCardTop = 'Math.round(document.querySelector(".live-discovery .following-card").getBoundingClientRect().top)'
+      const before = await ui.evaluate(firstCardTop), kept = await ui.evaluate('localStorage.getItem("favoriteRooms.v1")')
+      await ui.click('.live-discovery .favorite-star')
+      await ui.wait('[...document.querySelectorAll(".toast-ok")].some(t => t.textContent.includes("已收藏"))')
+      assert.equal(await ui.evaluate(firstCardTop), before, 'the results stay where they were')
+      assert.equal(await ui.evaluate('!!document.querySelector(".discovery-notice")'), false)
+      await ui.wait('document.querySelector(".live-discovery .favorite-star").getAttribute("aria-pressed")==="true"')
+      // A saved result's star cannot be pressed again here; the stored list is put back, so the rest starts from the
+      // favorites it had (the drawer reads it when it opens).
+      await ui.evaluate(`${kept === null ? 'localStorage.removeItem("favoriteRooms.v1")' : `localStorage.setItem("favoriteRooms.v1",${JSON.stringify(kept)})`};void 0`)
+    }
     await ui.click('.live-discovery .following-card'); await ui.wait('!document.querySelector(".live-discovery .following-card").disabled')
     assert.deepEqual(data.joins, [456], 'locating a discovered room keeps its existing connection')
+    // A sliding marker covers its pressed tab exactly: the tab rows went to 4 px padding and gaps, their markers stayed
+    // at 3 px (a pixel too big on three sides, drifting from tab to tab).
+    const markerOn = (marker, pressed) => ui.evaluate(`(()=>{const m=document.querySelector('${marker}').getBoundingClientRect(),b=document.querySelector('${pressed}').getBoundingClientRect();return ['left','top','right','bottom'].filter(k=>Math.abs(m[k]-b[k])>0.5)})()`)
+    await ui.settled('.community-tabs'); await ui.settled('.discovery-tabs')
+    assert.deepEqual(await markerOn('.community-tabs-marker', '.community-tabs button[aria-pressed=true]'), [], 'the panel tabs\' marker')
+    assert.deepEqual(await markerOn('.discovery-tabs-marker', '.discovery-tabs > button[aria-pressed=true]'), [], 'the 搜索 marker')
     await ui.button('.live-discovery .discovery-options', '分区')
     await ui.wait('document.querySelectorAll("[aria-label=一级直播分区] button").length === 1')
+    await ui.settled('.discovery-tabs')
+    assert.deepEqual(await markerOn('.discovery-tabs-marker', '.discovery-tabs > button[aria-pressed=true]'), [], 'the 分区 marker')
     await ui.button('[aria-label=一级直播分区]', '测试分区')
     await ui.wait('document.querySelector(".live-discovery .following-card")?.textContent.includes("分区房间 1")')
     await ui.button('.discovery-pagination', '下一页')
@@ -107,6 +139,31 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal((await memory()).roomCount, 1); assert.equal((await memory()).currentMessages, 1)
   await join(457); assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=remove-layout],[data-event-id=remove-sc]")'), false)
   await require('../room-strip-integration.cjs')({ ui, win, join })
+  // The room strip's chips keep their state under the pointer: the chip of a column in view keeps its accent, and a
+  // chip being dragged (under the pointer all the while) stays solid over the chips it passes. The plain hover fill
+  // replaced both, and the dragged chip's name showed its neighbour's through it.
+  const tone = value => ui.evaluate(`(()=>{const probe=document.createElement('i');probe.style.color=${JSON.stringify(value)};document.body.append(probe);const c=getComputedStyle(probe).color;probe.remove();return c})()`)
+  const centre = selector => ui.evaluate(`(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)
+  {
+    const rowStyle = await ui.evaluate('document.querySelector(".rooms").getAttribute("style")')
+    await ui.evaluate('(()=>{const rooms=document.querySelector(".rooms");rooms.style.width="520px";rooms.scrollLeft=0})()')
+    await ui.wait('document.querySelector(".room-chip.is-visible") && document.querySelector(".room-chip:not(.is-visible)")')
+    await ui.settled('.room-strip-fold')
+    const chipLook = selector => ui.evaluate(`(()=>{const s=getComputedStyle(document.querySelector('${selector}'));return [s.backgroundColor,s.color]})()`)
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...await centre('.room-chip.is-visible') })
+    await ui.wait('document.querySelector(".room-chip.is-visible:hover")'); await ui.settled('.room-strip')
+    assert.deepEqual(await chipLook('.room-chip.is-visible'), [await tone('var(--accent-soft)'), await tone('var(--accent)')], 'the chip of a column in view keeps its accent under the pointer')
+    const from = await centre('.room-chip:not(.is-visible)')
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...from }); win.webContents.sendInputEvent({ type: 'mouseDown', ...from, button: 'left', clickCount: 1 })
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: from.x + 20, y: from.y })
+    await ui.wait('document.querySelector(".room-strip.reordering .room-chip.is-dragging")')
+    assert.equal((await chipLook('.room-chip.is-dragging'))[0], await tone('var(--surface-3)'), 'a dragged chip stays solid')
+    win.webContents.sendInputEvent({ type: 'mouseUp', x: from.x + 20, y: from.y, button: 'left', clickCount: 1 })
+    await ui.wait('!document.querySelector(".room-strip.reordering")')
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 })
+    await ui.evaluate(`(()=>{const rooms=document.querySelector('.rooms');${rowStyle === null ? 'rooms.removeAttribute("style")' : `rooms.setAttribute('style',${JSON.stringify(rowStyle)})`};rooms.scrollLeft=0})()`)
+    await ui.wait('!document.querySelector(".room-strip")')
+  }
 
   // Preserve actual rendering checks; tier arithmetic and catalog permutations are covered by logic tests.
   const lines = `document.querySelectorAll('${column} .gift-ticker-line')`
@@ -213,8 +270,34 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.click('[data-settings-tab=appearance]'); await ui.click('[aria-label=浅色]'); await ui.click('[aria-label=丁香紫]')
   await ui.wait('document.documentElement.dataset.palette==="purple"')
   assert.equal(await ui.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--brand").trim()'), '#b49bff')
+  // The track of the update download (设置 → 关于) stands off the dialog it is drawn on, in each scheme. It was the
+  // dialog's own colour, and only the part already downloaded could be seen.
+  const trackContrast = async () => {
+    await ui.wait('!document.documentElement.classList.contains("theme-changing")'); await ui.settled('.settings-modal')
+    return ui.evaluate(`(${modal => {
+      const parse = text => {
+        const rgb = text.match(/^rgba?\(([^)]+)\)$/), srgb = text.match(/^color\(srgb ([^)]+)\)$/)
+        const parts = (rgb ?? srgb)?.[1].split(/[\s,/]+/).filter(Boolean).map(Number)
+        if (!parts) throw Error('unknown colour ' + text)
+        return [...parts.slice(0, 3).map(v => srgb ? v * 255 : v), parts[3] ?? 1]
+      }
+      const over = (top, under) => [0, 1, 2].map(i => top[i] * top[3] + under[i] * (1 - top[3]))
+      const luminance = rgb => rgb.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+      const bar = Object.assign(document.createElement('progress'), { className: 'about-progress', max: 10, value: 1 })
+      modal.append(bar)
+      const ground = over(parse(getComputedStyle(modal).backgroundColor), [0, 0, 0]), track = over(parse(getComputedStyle(bar).backgroundColor), ground)
+      bar.remove()
+      const [light, dark] = [luminance(ground), luminance(track)].sort((a, b) => b - a)
+      return (light + 0.05) / (dark + 0.05)
+    }})(document.querySelector('.settings-modal'))`)
+  }
+  const trackScheme = async name => { const ratio = await trackContrast(); assert.ok(ratio >= 1.15, `${name}: the download track stands off the dialog (${ratio.toFixed(2)}:1)`) }
+  await trackScheme('light purple')
+  await ui.evaluate('document.documentElement.dataset.palette="pink";void 0'); await trackScheme('light pink')
+  await ui.evaluate('document.documentElement.dataset.palette="purple";void 0')
   await ui.click('[aria-label=深色]'); await ui.wait('document.documentElement.dataset.theme==="dark"')
   assert.equal(await ui.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--brand").trim()'), '#ff6699')
+  await trackScheme('dark')
   // Storing the next light palette in dark mode should leave the current theme and hover transitions alone.
   await ui.wait('!document.documentElement.classList.contains("theme-changing")')
   const changes = await ui.evaluate(`(async () => {
@@ -230,6 +313,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.click('[aria-label=浅色]')
   await ui.wait('document.documentElement.dataset.theme==="light" && document.documentElement.dataset.palette==="green"')
   assert.equal(await ui.evaluate('getComputedStyle(document.documentElement).getPropertyValue("--brand").trim()'), '#a3d977')
+  await trackScheme('light green')
   await ui.click('[aria-label=深色]')
   await ui.click('[data-settings-tab=chat]')
   assert.equal(await ui.evaluate('document.querySelector("[aria-label=\\"礼物提示消隐时间（秒）\\"]").value'), '99')
@@ -252,6 +336,11 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.evaluate(`document.querySelector('${column} .room-fold-toggle').click();void 0`)
   await ui.wait(`document.querySelector('${column} .rank-row.is-self .rank-name')?.textContent==="测试账号"`)
   assert.equal(data.rankReads[0], 'online')
+  // The refresh button is as tall as the tabs beside it, so the row is one height with it and without it (本机累计,
+  // below). It was 22 × 30, and the tabs and the list jumped on every switch to and from 本机累计.
+  const rankTabsHeight = () => ui.evaluate(`Math.round(document.querySelector('${column} .rank-tabs').getBoundingClientRect().height)`)
+  assert.deepEqual(await ui.evaluate(`(()=>{const r=document.querySelector('${column} .rank-refresh').getBoundingClientRect();return [r.width,r.height].map(Math.round)})()`), [22, 22], 'the refresh button is 22 × 22')
+  const rankTabsWithRefresh = await rankTabsHeight()
   let failOnline, finishToday
   data.readRank = kind => kind === 'online' ? new Promise((_, reject) => { failOnline = reject })
     : new Promise(resolve => { finishToday = resolve })
@@ -268,6 +357,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal(await ui.evaluate(`document.querySelectorAll('${column} .session-rank .hint').length`), 1, 'unavailable scores leave only the contribution explanation')
   assert.equal(await ui.evaluate(`document.querySelector('${column} .room-fold-toggle[aria-expanded=true]')?.textContent.includes('本场排行')`), true, 'inside interactions keep the panel open')
   await ui.button(`${column} .rank-tabs`, '本机累计'); await ui.wait(`document.querySelector('${column} .rank-value')?.textContent==="¥30"`)
+  assert.equal(await rankTabsHeight(), rankTabsWithRefresh, 'the tabs row keeps its height without the refresh button')
   assert.equal(await ui.evaluate(`document.querySelector('${column} .session-rank .hint').textContent.includes('数据可能不全')`), true)
   await ui.pointerClick(`${column} .danmaku-input textarea`)
   await ui.wait(`!document.querySelector('${column} .room-fold-panel')`)
@@ -565,8 +655,29 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await until(() => data.openedPages.includes(456), 'lottery details open the official page')
   await ui.evaluate('document.querySelector(".lottery-details:popover-open").hidePopover()')
   await ui.wait('document.querySelector(".lottery-details")?.childElementCount === 0')
+  // Without a picture the pill stands in the 本场排行 row above the list: beside the folded button, and at the foot of
+  // the ranking while that is open. Over the list's top right corner it lay on the first row's time and buttons (a press
+  // meant for +1 opened Bilibili), on the entry hint and on the date of the 「正在看本地记录」 note.
+  const lotteryPlace = () => ui.evaluate(`(()=>{const col=document.querySelector('${column}'),box=e=>e.getBoundingClientRect(),apart=(a,b)=>a.right<=b.left+0.5||b.right<=a.left+0.5||a.bottom<=b.top+0.5||b.bottom<=a.top+0.5
+    const shown=[...col.querySelectorAll('.lottery-badges.placement-chat :is(.lottery-pill,.lottery-popup)')].map(box),folds=box(col.querySelector('.room-folds')),list=box(col.querySelector('.event-list'))
+    const toggle=box(col.querySelector('.room-fold-toggle')),panel=col.querySelector('.session-rank'),hit=document.elementFromPoint(list.right-60,list.top+20)
+    return {shown:shown.length,inRow:shown.every(p=>p.top>=folds.top-0.5&&p.bottom<=folds.bottom+0.5&&p.left>=folds.left-0.5&&p.right<=folds.right+0.5),
+      aboveList:shown.every(p=>p.bottom<=list.top+0.5),clear:shown.every(p=>apart(p,toggle)&&(!panel||apart(p,box(panel)))),listTakesCorner:!!hit?.closest('.event-list')}})()`)
+  const placed = shown => ({ shown, inRow: true, aboveList: true, clear: true, listTakesCorner: true })
+  await ui.settled(`${column} .room-folds`)
+  assert.deepEqual(await lotteryPlace(), placed(1), 'the pill stands beside 本场排行, clear of the list')
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'lottery-pill-folded')
+  await ui.click(`${column} .room-fold-toggle`); await ui.wait(`document.querySelector('${column} .session-rank .rank-row')`); await ui.settled(`${column} .room-folds`)
+  assert.deepEqual(await lotteryPlace(), placed(1), 'with the ranking open, the pill stands at the foot of its panel')
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'lottery-pill-rank-open')
+  await ui.click(`${column} .room-fold-toggle`); await ui.wait(`!document.querySelector('${column} .room-fold-panel')`); await ui.settled(`${column} .room-folds`)
+  send('lottery:changed', { roomId: 456, lotteries: [lottery, { ...lottery, kind: 'red', id: 5, title: '人气红包', requirement: undefined }], icon: true, popup: false })
+  await ui.wait(`document.querySelectorAll('${column} .lottery-pill').length===2`)
+  assert.deepEqual(await lotteryPlace(), placed(2), 'two pills stand side by side in that row')
   send('lottery:changed', { roomId: 456, lotteries: [{ ...lottery, id: 78 }], icon: true, popup: true })
   await ui.wait(`document.querySelector('${column} .lottery-popup')`)
+  assert.deepEqual(await lotteryPlace(), placed(2), 'its new-lottery note too')
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'lottery-pill-new')
   send('lottery:changed', { roomId: 456, lotteries: [], icon: true, popup: false })
   await ui.wait(`!document.querySelector('${column} .lottery-badge')`)
 
@@ -583,6 +694,19 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.deepEqual(await ring('hl-sc'), ['solid', '2px', '-2px'], 'a highlighted SC card is marked')
   assert.deepEqual(await ring('hl-bubble'), ['solid', '2px', '-2px'], 'a highlighted danmaku in a bubble is marked')
   assert.equal((await ring('hl'))[0], 'none', 'a plain highlighted row keeps its tint and bar alone')
+  // Under the pointer a highlighted row and a guard card keep their tint, a step deeper. The plain rows' grey replaced it.
+  send('room:events', [{ roomId: 456, events: [{ roomId: 456, ts: Date.now(), id: 'hover-guard', kind: 'guard', uid: 3, uname: '上舰的观众', guardLevel: 2, num: 1, unit: '月' }] }])
+  await ui.wait(`document.querySelector('${column} [data-event-id=hover-guard]')`); await ui.settled(`${column} .event-list`)
+  const hoverTint = async (id, tint) => {
+    const row = `document.querySelector('${column} [data-event-id=${id}]')`
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...await centre(`${column} [data-event-id=${id}]`) })
+    await ui.wait(`${row}.matches(':hover')`); await ui.wait(`${row}.getAnimations().length===0`)
+    const probe = await ui.evaluate(`(()=>{const probe=document.createElement('i');probe.style.background=${JSON.stringify(tint)};document.body.append(probe);const c=getComputedStyle(probe).backgroundColor;probe.remove();return c})()`)
+    return (await ui.evaluate(`getComputedStyle(${row}).backgroundColor`)) === probe
+  }
+  assert.equal(await hoverTint('hl', 'color-mix(in srgb, var(--gold) 18%, transparent)'), true, 'a highlighted row keeps its gold under the pointer')
+  assert.equal(await hoverTint('hover-guard', 'color-mix(in srgb, var(--guard-2) 20%, transparent)'), true, 'a guard card keeps its colour under the pointer')
+  win.webContents.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 })
   const menuAt = async (id, clientX, clientY) => { await ui.frames(); await ui.evaluate(`document.querySelector('[data-event-id=${id}]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:${clientX},clientY:${clientY}}));void 0`); await ui.wait('document.querySelector(".message-menu:popover-open")') }
   const menu = id => menuAt(id, 300, 300)
   // Opened near the window's lower right corner, the menu opens up and to the left and stays whole. (It was measured
@@ -795,6 +919,9 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   const storedFavorites = () => ui.evaluate('JSON.parse(localStorage.getItem("favoriteRooms.v1"))')
   await ui.evaluate(`localStorage.setItem('favoriteRooms.v1',${JSON.stringify(JSON.stringify(withOpened))});void 0`)
   await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===31')
+  // What is typed in the search box is in the text colour, not the placeholder's grey it took from the box's icon.
+  assert.deepEqual(await ui.evaluate('(()=>{const input=document.querySelector(".community-search input");return [getComputedStyle(input).color===getComputedStyle(document.body).color,getComputedStyle(input).color!==getComputedStyle(input,"::placeholder").color]})()'),
+    [true, true], 'typed words in the search box are not the placeholder\'s grey')
   const removeOpened = '[aria-label="移除收藏 正在看的直播间"]'
   await ui.settled('.community-panel')
   await ui.pointerClick(removeOpened)
@@ -968,6 +1095,41 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   } finally { data.joinGate = undefined }
   await pressCard('收藏4'); await pressCard('收藏5')
   await ui.wait(`document.querySelectorAll(".room-slot").length===${shown.length}`)
-  await ui.click('.community-heading .icon-btn')
+  await ui.click('.community-heading .icon-btn'); await ui.wait(drawerClosed)
+  // 加载更早记录 turns into 正在加载… where it stands, and the loading shimmer starts below it. (Since the row moved into
+  // the list the shimmer covered it from the list's top, and the row seemed to vanish when pressed.)
+  {
+    const readBefore = data.historyRead, older = '.room-slot[data-room-id="4599"]'
+    let releaseHistory
+    room.historyBefore = 200
+    data.historyRead = () => new Promise(resolve => { releaseHistory = resolve })
+    try {
+      await join(4599)
+      await ui.button(`${older} .history-more`, '加载更早记录')
+      await ui.wait(`document.querySelector('${older} .history-skeleton')`)
+      assert.deepEqual(await ui.evaluate(`(()=>{const more=document.querySelector('${older} .history-more');return [more.textContent,document.querySelector('${older} .history-skeleton').getBoundingClientRect().top>=more.getBoundingClientRect().bottom-0.5]})()`),
+        ['正在加载…', true], 'the shimmer starts under the row that says it is loading')
+      releaseHistory({ events: [], before: 1, hasMore: false })
+      await ui.wait(`!document.querySelector('${older} .history-skeleton')`)
+      await ui.click(`${older} [aria-label=关闭直播间]`); await ui.wait(`!document.querySelector('${older}')`)
+    } finally { room.historyBefore = 1; data.historyRead = readBefore }
+  }
   await ui.click(`${column} [aria-label=关闭直播间]`); await until(() => !overlay.state().open, 'closing its room closes the overlay')
+  // A window under 1000 px: 直播列表 keeps only its icon, square like 动态 beside it (an older rule for the bar outweighed
+  // its own); under 980 px a login not yet confirmed still says so beside its 重试 (it was hidden with the anonymous note).
+  const bounds = win.getBounds()
+  try {
+    win.setSize(900, bounds.height)
+    await ui.wait('innerWidth<=980 && innerWidth>760')
+    await ui.settled('.topbar')
+    assert.deepEqual(await ui.evaluate('(()=>{const a=document.querySelector(".follow-trigger").getBoundingClientRect(),b=document.querySelector(".dynamics-trigger").getBoundingClientRect();return [a.width,a.height,b.width].map(Math.round)})()'), [36, 36, 36], '直播列表 is a square icon button')
+    send('auth:changed', { loggedIn: false, unconfirmed: true }); await ui.wait('document.querySelector(".account-retry")')
+    await ui.settled('.topbar')
+    assert.deepEqual(await ui.evaluate('(()=>{const hint=document.querySelector(".account-hint"),bar=document.querySelector(".topbar");return [hint?.textContent,hint?.getClientRects().length>0,bar.scrollWidth<=bar.clientWidth]})()'),
+      ['登录状态未确认', true, true], 'the unconfirmed login is named beside 重试, and the bar still fits')
+  } finally {
+    send('auth:changed', { loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } })
+    win.setBounds(bounds)
+  }
+  await ui.wait('document.querySelector(".account-chip") && innerWidth>1000')
 }

@@ -21,6 +21,18 @@ module.exports = async ({ ui, win, shift }) => {
       await audit.check(label, `${column} ${panel}:popover-open`)
       await ui.evaluate(`document.querySelector('${column} ${panel}:popover-open').hidePopover();void 0`); await ui.wait(`!document.querySelector('${column} ${panel}:popover-open')`)
     }
+    // Folded away in the more menu: the diagnostics' own buttons and its line choice are there only once it is opened,
+    // so the walk never measured them (2026-12-19: 28 px, between two steps of the scale).
+    const more = `${column} .player-more-panel:popover-open`
+    await ui.click(`${column} .player-more-trigger`); await ui.wait(`document.querySelector('${more} .player-diagnostics > summary')`)
+    await ui.click(`${more} .player-diagnostics > summary`); await ui.wait(`document.querySelector('${more} .player-diagnostics[open] .player-diagnostics-copy')`)
+    await audit.check('playback diagnostics over a picture', more)
+    await ui.click(`${more} .player-diagnostics > summary`)
+    await ui.evaluate(`document.querySelector('${more}').hidePopover();void 0`); await ui.wait(`!document.querySelector('${more}')`)
+    // Stopped by hand: what the stage says and its 播放, which are there only while nothing plays.
+    await ui.click(`${column} .live-player-bar [aria-label="暂停直播画面"]`); await ui.wait(`document.querySelector('${column} .live-player.phase-paused .live-player-overlay button')`)
+    await audit.check('stopped picture in a column', `${column} .live-player`)
+    await ui.click(`${column} .live-player-overlay button`); await ui.wait(`document.querySelector('${column} .live-player.phase-playing .live-player-bar .shift-back')`)
 
     await ui.click(`${column} .focus-toggle`)
     await ui.wait(`document.querySelector('${column}.is-focused .variant-focus .live-player-bar') && !document.documentElement.classList.contains('focus-morphing')`)

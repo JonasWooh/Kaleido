@@ -192,13 +192,14 @@ export class AuthService {
   /**
    * Something was refused as "not logged in" (-101): the session may have expired elsewhere, so nav is asked again and
    * its answer reaches every window and service. Once per {@link AUTH_RECHECK_MS} while the last answer stands, so a
-   * fast 独轮车 refused on every send does not add a nav request per send.
+   * fast 独轮车 refused on every send does not add a nav request per send. Resolves once that answer is in (an expiry has
+   * been announced by then) or at once when nav is not asked; never rejects.
    */
-  recheck(): void {
+  recheck(): Promise<void> {
     const cookie = this.jar.get('SESSDATA') || ''
-    if (this.disposed || !cookie) return
-    if (this.recent?.cookie === cookie && Date.now() - this.recent.at < AUTH_RECHECK_MS) return
-    this.status(true).catch(() => {})
+    if (this.disposed || !cookie) return Promise.resolve()
+    if (this.recent?.cookie === cookie && Date.now() - this.recent.at < AUTH_RECHECK_MS) return Promise.resolve()
+    return this.status(true).then(() => {}, () => {})
   }
 
   private async readStatus(generation: number, cookie: string): Promise<AuthStatus> {

@@ -641,6 +641,49 @@ test('a manual refresh outside the refusal wait keeps the count of refusals', as
   } finally { manager.dispose(); random.mockRestore(); jest.useRealTimers() }
 })
 
+test('a manual refresh of a connection that stayed up starts the refusal waits over; one just made keeps them', async () => {
+  const { BiliApiError } = await import('../src/main/bili/http')
+  jest.useFakeTimers()
+  const random = spyOn(Math, 'random').mockReturnValue(0.5)
+  const statuses: RoomStatus[] = []
+  const manager = new RoomManager({ ensureChecked: async () => {}, uid: 0 } as any, { get: () => 'buvid' } as any, () => {}, status => statuses.push(status))
+  const messages = () => statuses.flatMap(status => status.message ? [status.message] : [])
+  const settle = async () => { await Promise.resolve(); await Promise.resolve() }
+  const refuse = async () => {
+    await settle()
+    pending.at(-1)!.reject(new BiliApiError(-352, '触发风控 [-352]，请稍后重试或先登录', { brief: '触发风控 [-352]' }))
+    await settle()
+  }
+  /** The wait runs out, the token comes, the socket is welcomed and stays up this long. */
+  const connect = async (waitMs: number, stayMs: number) => {
+    jest.advanceTimersByTime(waitMs)
+    await settle()
+    pending.at(-1)!.resolve({ address: 'wss://example.invalid', key: 'stays' })
+    await settle()
+    const ws = sockets.at(-1)!
+    ws.signal('live')
+    jest.advanceTimersByTime(stayMs)
+    ws.signal('heartbeat')
+  }
+  try {
+    manager.join({ ...roomInfo, roomId: 4407 })
+    await refuse()
+    jest.advanceTimersByTime(120_000)
+    await refuse()
+    expect(messages().at(-1)).toBe('触发风控 [-352]，4 分钟后重试')
+    // Connected, and refreshed before it settled: the two refusals still count.
+    await connect(240_000, 5_000)
+    expect(manager.restart(4407)).toBe(true)
+    await refuse()
+    expect(messages().at(-1)).toBe('触发风控 [-352]，8 分钟后重试')
+    // Connected and up for a while (the picture got stuck an hour in): 刷新 starts the waits over, as a drop would.
+    await connect(480_000, 60_000)
+    expect(manager.restart(4407)).toBe(true)
+    await refuse()
+    expect(messages().at(-1)).toBe('触发风控 [-352]，2 分钟后重试')
+  } finally { manager.dispose(); random.mockRestore(); jest.useRealTimers() }
+})
+
 test('a missing device id is asked for alongside the token and its failure does not hold the connection', async () => {
   let asked = 0, buvid = ''
   const auth = { ensureChecked: async () => {}, uid: 0, ensureBuvid: () => { asked++; return Promise.reject(new Error('fetch failed')) } }

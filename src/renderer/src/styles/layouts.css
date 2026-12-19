@@ -15,7 +15,8 @@
 .layout-apply kbd { grid-row: 1 / span 2; grid-column: 2; color: var(--text-3); font-size: 11px; }
 .layout-badge { padding: 0 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 600; }
 .layout-tools { display: flex; flex: none; align-items: center; gap: 2px; }
-.layout-tools .icon-btn { width: 28px; height: 28px; }
+/* A tool in a row: 26 (docs/ui-scale.md). Without the min-height, .icon-btn's 30 made it 28 × 30. */
+.layout-tools .icon-btn { width: 26px; height: 26px; min-height: 26px; }
 .layout-rename { display: flex; flex: 1; gap: 4px; padding: 2px; }
 .layout-rename input, .layout-save input { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); }
 .layout-rename button { min-height: 30px; padding: 0 10px; font-size: 12px; }

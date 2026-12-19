@@ -38,8 +38,13 @@ interface Room {
   error?: string
   /** The next report asks the main process to start the room if it has no session (a surface appeared, or 播放). */
   activate: boolean
-  /** What the main process was last told; nothing while it knows no surface of this room. */
+  /** What the main process was last told, so the same is not sent twice; cleared to send it again (after a refusal). */
   told?: string
+  /**
+   * A surface of the room was sent to the main process and not taken back. Not `told`: a refused room's surface stays
+   * there with its reason while `told` is cleared, and the last of its surfaces going must still be said.
+   */
+  attached: boolean
   snapshot: RoomSnapshot
 }
 
@@ -128,7 +133,7 @@ function ensure(roomId: number): Room {
   container.className = 'player-source'
   container.dataset.roomId = String(roomId)
   park().append(container)
-  room = { roomId, container, surfaces: new Map(), activate: false, snapshot: { roomId, container } }
+  room = { roomId, container, surfaces: new Map(), activate: false, attached: false, snapshot: { roomId, container } }
   rooms.set(roomId, room)
   return room
 }
@@ -180,9 +185,9 @@ function report(room: Room): void {
   if (!rooms.has(room.roomId)) return
   if (!room.surfaces.size) {
     pending.delete(room.roomId)
-    const told = room.told !== undefined
-    room.told = undefined; room.activate = false
-    if (told) void window.api.player.detach(specId(room.roomId)).catch(() => {})
+    const attached = room.attached
+    room.told = undefined; room.activate = false; room.attached = false
+    if (attached) void window.api.player.detach(specId(room.roomId)).catch(() => {})
     // The main process ends the session a moment later, unless a surface comes back; without a session there is nothing to wait for.
     if (!room.view?.surfaceId) remove(room)
     return
@@ -195,6 +200,7 @@ function report(room: Room): void {
   const signature = JSON.stringify(spec)
   if (!room.activate && signature === room.told) return
   room.told = signature
+  room.attached = true
   pending.set(room.roomId, { ...spec, activate: room.activate || pending.get(room.roomId)?.activate })
   room.activate = false
   if (!flushing) { flushing = true; queueMicrotask(flush) }
@@ -280,6 +286,18 @@ export function subscribePlayerRoom(roomId: number, listener: () => void): () =>
   return () => { listeners.delete(listener); if (!listeners.size) roomListeners.delete(roomId) }
 }
 export const playerRoom = (roomId: number): RoomSnapshot | undefined => rooms.get(roomId)?.snapshot
+
+/**
+ * The 播放 key bringing back a room the 暂停 key stopped (mediaKeys.ts), while `held` says nothing else has played or
+ * closed it since. Not in 单画面 while another room plays: that room was chosen after the pause, and starting this one
+ * would stop it. Asked of the main process at the press, the one place that knows the mode and what plays.
+ */
+export async function resumeFromKey(roomId: number, held: () => boolean): Promise<void> {
+  if (!held()) return
+  const playback = await window.api.player.playbackState()
+  if (!held() || (playback.mode === 'single' && playback.rooms.some(room => room.roomId !== roomId && room.playing))) return
+  await window.api.player.command({ roomId, action: 'play', resume: true })
+}
 
 /** For the test probe only (playerProbe.ts). */
 export function inspectPlayerRooms() {

@@ -32,15 +32,14 @@ import { createRoomReconciler, keptRooms } from './room-reconcile'
 import { CookieJar } from './bili/cookies'
 import { DanmakuSender, unconfirmedAsResult } from './bili/danmaku'
 import { CommunityService, communityGateway } from './bili/community'
-import { BiliApiError, USER_AGENT, initHttp } from './bili/http'
-import { RISK_CODES } from './reconnect'
+import { USER_AGENT, initHttp } from './bili/http'
 import { getPlayInfo } from './bili/stream'
 import { roomBatchPausedUntil } from './bili/room-base'
 import { createRecorderService } from './recorder/service'
 import { createRecordingAwake } from './recording-awake'
 import { takesPlace } from '../shared/recorder'
 import { getRoomLotteries } from './bili/lottery'
-import { getRecentDanmaku, parseRoomInput, resolveRoom, roomsBaseInfo } from './bili/room'
+import { canonicalRoomId, getRecentDanmaku, parseRoomInput, resolveRoom, roomsBaseInfo } from './bili/room'
 import { LiveDiscoveryService, liveSearchUrl } from './bili/live-discovery'
 import { LotteryService } from './lottery'
 import { SessionRankService } from './session-rank'
@@ -66,7 +65,7 @@ import { OverlayService } from './overlay'
 import { createOverlayWindow } from './overlay-window'
 import { PopoutService } from './popout'
 import { chooseUserData } from './user-data'
-import { DISK_CACHE_BYTES, OFFLINE_FILE, prepareRecords, recordsToStage, requestRecordsFolder, stageRecords, storageUsage, type RecordsPlace } from './storage'
+import { DISK_CACHE_BYTES, OFFLINE_FILE, prepareRecords, requestRecordsFolder, stageRecords, startRecords, storageUsage, type RecordsPlace } from './storage'
 import { createFullSpeed } from './full-speed'
 import { childGone, installDiagnostics, pageDiagnostics } from './diagnostics'
 import { UpdateChecker, type Origin } from './update-check'
@@ -153,9 +152,10 @@ app.whenReady().then(() => {
   // rooms are only opened through one, and saving starts once it is there.
   const userData = app.getPath('userData')
   const recordsStarted = performance.now()
-  const recordsMoving = recordsToStage(userData) !== undefined
+  const recordsStart = startRecords(userData)
+  const recordsMoving = 'stage' in recordsStart
   // Until the copy is done this names no database anything has opened; it is replaced before anything can.
-  let records: RecordsPlace = recordsMoving ? { file: join(userData, OFFLINE_FILE) } : prepareRecords(userData)
+  let records: RecordsPlace = 'place' in recordsStart ? recordsStart.place : { file: join(userData, OFFLINE_FILE) }
   let recordsSettled = !recordsMoving
   const reportRecords = (): void => {
     const recordsMs = Math.round(performance.now() - recordsStarted)
@@ -165,7 +165,7 @@ app.whenReady().then(() => {
   // Created before the move below so its `place` never depends on when the copy settles; the worker starts at the
   // first request, and every request waits for `sessionReady`.
   const archiveClient = new ArchiveClient(records.file, undefined, records.absorb)
-  const recordsReady = !recordsMoving ? Promise.resolve() : stageRecords(userData).then(staged => {
+  const recordsReady = !('stage' in recordsStart) ? Promise.resolve() : stageRecords(userData, undefined, undefined, recordsStart.stage).then(staged => {
     records = prepareRecords(userData, undefined, staged)
     archiveClient.place(records.file, records.absorb)
   }).catch((error: unknown) => {
@@ -298,11 +298,7 @@ app.whenReady().then(() => {
     pictured: roomId => playerView.showsRoom(roomId),
     // Asked only once a request or a session runs, after `rooms` below is made.
     openRoom: roomId => rooms.info(roomId),
-    canonical: roomId => resolveRoom(String(roomId)).then(info => info.roomId, error => {
-      // B 站 answered and there is no such room; anything else (offline, refused) cannot tell.
-      if (error instanceof BiliApiError && !RISK_CODES.has(error.code)) throw new Error('没有找到直播间')
-      return undefined
-    }) })
+    canonical: canonicalRoomId })
   const rooms = new RoomManager(
     auth,
     jar,

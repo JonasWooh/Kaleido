@@ -5,7 +5,9 @@
 .ledger-card span { color: var(--text-2); font-size: 12px; }
 .ledger-card b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .ledger-card small { color: var(--text-3); font-size: 12px; }
-button.ledger-card:hover:not(:disabled) { border-color: var(--border-strong); background: color-mix(in srgb, var(--text) 5%, var(--surface-2)); }
+/* The pointer's tint is base.css's layer over the card's own fill. This rule used to replace the fill and the edge, so
+   待核实 turned from amber to grey and the chosen card lost its accent edge under the pointer. */
+button.ledger-card:hover:not(:disabled, [aria-pressed='true'], .ledger-card-unknown) { border-color: var(--border-strong); }
 button.ledger-card[aria-pressed='true'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .ledger-card-unknown { border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: var(--warn-soft); }
 .ledger-card-unknown b, .ledger-card-unknown span { color: var(--warn-text); }
@@ -41,7 +43,8 @@ button.ledger-card[aria-pressed='true'] { border-color: var(--accent); box-shado
 .ledger-detail dl { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4px 12px; margin: 8px 0 0; }
 .ledger-detail dt { color: var(--text-3); }
 .ledger-detail dd { display: flex; align-items: center; gap: 4px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
-.ledger-detail dd .icon-btn { width: 24px; height: 24px; }
+/* A tool in a row: 26 (docs/ui-scale.md). Without the min-height, .icon-btn's 30 made it 24 × 30 and the row taller. */
+.ledger-detail dd .icon-btn { width: 26px; height: 26px; min-height: 26px; }
 .ledger-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; color: var(--warn-text); }
 .ledger-verdict button, .ledger-note button { min-height: 28px; padding: 2px 12px; font-size: 12px; }
 .ledger-note { display: flex; gap: 6px; margin-top: 10px; }

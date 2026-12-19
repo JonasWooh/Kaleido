@@ -7,7 +7,7 @@ import { DynamicCard } from './DynamicCard'
 import DynamicDetail from './DynamicDetail'
 import { ThumbnailImage } from './ThumbnailImage'
 import { errorMessage, toast } from './toasts'
-import { useDynamicsState } from './useDynamics'
+import { showListTop, useDynamicsState } from './useDynamics'
 import { usePresence } from './usePresence'
 
 /** Matches `detail-out` in dynamics.css. */
@@ -172,20 +172,29 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
     return () => { active = false; clearTimeout(timer) }
   }, [author, state?.status, uid])
 
-  // Read: the top of the list stays in view for 1.5 s. A kind filter leaves the rest of the list unread, so it waits.
+  // Whether the top of the list is on screen, from one observer: staying there marks what is shown read, and there a
+  // notice needs no toast (useDynamics). Under the comments page it counts as out of view.
   const top = useRef<HTMLDivElement>(null)
-  const pendingUnread = author === undefined ? state?.unread ?? 0 : selected && !selected.muted ? selected.unread : 0
+  const [topInView, setTopInView] = useState(false)
+  const listed = !!state && state.status !== 'off' && state.status !== 'login-required' && !!uid
   useEffect(() => {
     const el = top.current
-    if (!pendingUnread || filter !== 'all' || !el) return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const observer = new IntersectionObserver(([entry]) => {
-      clearTimeout(timer)
-      if (entry.isIntersecting) timer = setTimeout(() => { void window.api.dynamics.read(author).catch(() => {}) }, READ_AFTER_MS)
-    })
+    if (!el) return
+    const observer = new IntersectionObserver(entries => setTopInView(entries[entries.length - 1].isIntersecting))
     observer.observe(el)
-    return () => { clearTimeout(timer); observer.disconnect() }
-  }, [pendingUnread, author, filter])
+    return () => { observer.disconnect(); setTopInView(false) }
+  }, [listed])
+  const topVisible = topInView && !detail
+  // Read: the top of the list stays in view for 1.5 s. A kind filter leaves the rest of the list unread, so it waits.
+  const pendingUnread = author === undefined ? state?.unread ?? 0 : selected && !selected.muted ? selected.unread : 0
+  useEffect(() => {
+    if (!topVisible || !pendingUnread || filter !== 'all') return
+    const timer = setTimeout(() => { void window.api.dynamics.read(author).catch(() => {}) }, READ_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [topVisible, pendingUnread, author, filter])
+  // Anything new comes in right there only when nothing narrows the list.
+  const front = topVisible && author === undefined && filter === 'all'
+  useEffect(() => { showListTop(front); return () => showListTop(false) }, [front])
 
   // Opening the tab checks now when the last check is more than a minute old (the main process allows one manual
   // check per 10 seconds), so what is shown is current instead of up to one interval behind.

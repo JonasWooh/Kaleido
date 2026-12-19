@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict')
 const { until } = require('../support/ui.cjs')
+const { withDebugger } = require('../support/hover.cjs')
 exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsStore }) => {
   room.historyBefore = 200; await join()
   await require('../room-timeline-integration.cjs')({ ui, data, send, setHistoryRead: read => { data.historyRead = read } })
@@ -199,6 +200,44 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsS
   data.archivedRooms = [456, 457, 458, 459, 460, 461].map(roomId => ({ roomId, name: '房间' + roomId, count: 1, contentBytes: 20, lastTs: 0 }))
   data.archivedRooms.at(-1).temporary = true
   await ui.click('[aria-label=打开设置]')
+  await ui.click('[data-settings-tab=chat]'); await ui.wait('document.querySelector(".chat-preview")')
+  // The sample of the chat under 阅读 is a card of its own in the light schemes too: its --surface-1 was the dialog's white.
+  assert.deepEqual(await ui.evaluate(`(()=>{const d=document.documentElement.dataset,was={theme:d.theme,palette:d.palette},out={}
+    const lum=value=>{const [r,g,b]=value.match(/[\\d.]+/g).slice(0,3).map(v=>{v/=255;return v<=0.03928?v/12.92:((v+0.055)/1.055)**2.4});return 0.2126*r+0.7152*g+0.0722*b}
+    const fill=selector=>lum(getComputedStyle(document.querySelector(selector)).backgroundColor)
+    try{for(const palette of ['green','pink','purple']){Object.assign(d,{theme:'light',palette});const [a,b]=[fill('.chat-preview'),fill('.settings-modal')].sort((x,y)=>y-x);out[palette]=(a+0.05)/(b+0.05)>=1.05}}
+    finally{for(const key of ['theme','palette'])if(was[key]===undefined)delete d[key];else d[key]=was[key]}
+    return out})()`), { green: true, pink: true, purple: true }, 'the chat sample stands apart from the dialog')
+  // In a Windows contrast theme the chosen category takes the system's Highlight, as a chosen segment does, and both keep
+  // it under the pointer: the marker and the tint behind it are fills the system takes away, and the segment's own hover
+  // rule outranked its contrast-theme colour. The scheme is emulated; a segmented control is put in for the measure.
+  const forced = await withDebugger(win.webContents, ui, async () => {
+    const send = (method, params) => win.webContents.debugger.sendCommand(method, params)
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+    await ui.evaluate(`(()=>{const probe=document.createElement('div');probe.className='segmented';probe.id='forced-probe';probe.style.cssText='--count:2;--at:0'
+      probe.innerHTML='<i></i><button type="button" aria-pressed="true">甲</button><button type="button" aria-pressed="false">乙</button>';document.querySelector('.settings-body').prepend(probe)
+      const system=document.createElement('i');system.id='forced-system';system.style.cssText='position:fixed;forced-color-adjust:none;background:Highlight;color:HighlightText';document.body.append(system)})()`)
+    try {
+      const states = []
+      for (const hover of [[], ['hover']]) {
+        const { root } = await send('DOM.getDocument', { depth: 0 })
+        const nodes = await Promise.all(['.settings-nav [aria-selected=true]', '#forced-probe [aria-pressed=true]'].map(selector => send('DOM.querySelector', { nodeId: root.nodeId, selector })))
+        await Promise.all(nodes.map(({ nodeId }) => send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: hover })))
+        await ui.frames()
+        states.push(await ui.evaluate(`(()=>{const look=selector=>{const s=getComputedStyle(document.querySelector(selector));return [s.backgroundColor,s.color]}
+          return {system:look('#forced-system'),tab:look('.settings-nav [aria-selected=true]'),segment:look('#forced-probe [aria-pressed=true]')[1],marker:getComputedStyle(document.querySelector('.settings-nav-marker')).display}})()`))
+        await Promise.all(nodes.map(({ nodeId }) => send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] })))
+      }
+      return states
+    } finally {
+      await ui.evaluate('document.getElementById("forced-probe")?.remove();document.getElementById("forced-system")?.remove();void 0')
+      await send('Emulation.setEmulatedMedia', { features: [] })
+    }
+  })
+  for (const [index, { system: [highlight, highlightText], tab, segment, marker }] of forced.entries()) {
+    assert.notEqual(highlight, highlightText)
+    assert.deepEqual({ tab, segment, marker }, { tab: [highlight, highlightText], segment: highlightText, marker: 'none' }, index ? 'under the pointer' : 'at rest')
+  }
   await ui.click('[data-settings-tab=storage]')
   // A room's own keep-for limit: lengthening applies at once, a change that removes records is asked about first.
   const keepOf = roomId => `[aria-label="房间 ${roomId} 的保留期限"]`
@@ -249,7 +288,7 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsS
   data.expiredCount = Error('读不到')
   await chooseAll(30); await ui.button('.settings-modal .modal-actions', '保存')
   await ui.wait(`${asked}?.textContent === "早于 30 天的记录会被删除，无法恢复"`)
-  assert.deepEqual(data.expiredCounts.at(-1), [30, null])
+  assert.deepEqual(data.expiredCounts.at(-1), [30])
   assert.equal(settingsStore.get().historyKeepDays ?? 0, 0, 'nothing is saved before the answer')
   await ui.button('.settings-modal .confirm-actions', '取消')
   await ui.wait(`!${asked} && [...document.querySelectorAll(".settings-modal .modal-actions button")].some(b=>b.textContent==="保存")`)

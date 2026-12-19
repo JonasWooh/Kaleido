@@ -4,7 +4,7 @@
 .risk-dictionary input[type=file] { max-width: 100%; }
 
 .lazy-panel-status { position: fixed; right: 24px; bottom: 24px; z-index: 9999; padding: 12px 16px; background: var(--surface-2); color: var(--text); border-radius: var(--radius); }
-.player-surface { position: relative; flex: none; display: grid; place-items: center; overflow: hidden; background: #050505; color: #ccc; min-height: 96px; animation: fade-in var(--dur) var(--ease-out); }
+.player-surface { position: relative; flex: none; display: block; overflow: hidden; background: #050505; color: #ccc; min-height: 96px; animation: fade-in var(--dur) var(--ease-out); }
 .player-surface.variant-focus, .player-surface.variant-popout { width: 100%; height: 100%; min-height: 0; flex: 1; }
 .overlay-video .player-surface .live-player.variant-overlay .live-player-stage { background: transparent; }
 
@@ -15,21 +15,28 @@ html:not(.overlay-page), html:not(.overlay-page) body { background: transparent;
 html:not(.overlay-page) body { isolation: isolate; }
 html:not(.overlay-page) body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background: var(--bg); }
-.focus-player { background: transparent; }
-.player-surface { display: block; }
 .player-surface:not(.is-active) { min-height: 200px; }
+/* A column's surface while its picture is elsewhere (the picture window, the overlay) or not started holds only a
+   notice. It keeps the picture's own height, the user's capped as the stage's is (player.css), and the room the resize
+   grip takes under it (8 px, and the 4 px its line's margin adds above it), so the chat below does not jump when the
+   picture leaves, comes back or starts (PlayerSurfaceInDom.tsx). The hold is the container that 16:9 is reckoned
+   from, as the player is for the stage. */
+.player-surface.variant-column:not(.is-active) { min-height: 0; }
+.player-surface-hold { display: block; container-type: inline-size; }
+.player-surface-hold > span { display: block; height: calc(min(var(--player-h, 200px), 56.25cqw, 70vh) + 12px); }
 .player-surface.is-active { background: transparent; }
-.player-surface .live-player { margin: 0; width: 100%; }
+.player-surface .live-player { width: 100%; }
 /* The black cover fades instead of switching, so the picture is revealed rather than popping in. */
-.player-surface .live-player-stage { height: min(var(--player-h, 200px), 56.25cqw, 70vh); border: 0; border-radius: 0; background: transparent; transition: background-color 240ms var(--ease-out); }
+.player-surface .live-player-stage { background: transparent; transition: background-color 240ms var(--ease-out); }
 .player-surface .live-player:not(.phase-playing) .live-player-stage, .player-surface .audio-only .live-player-stage { background: #000; }
 .player-surface.variant-focus .live-player, .player-surface.variant-popout .live-player { height: 100%; }
 .player-surface.variant-focus .live-player-stage, .player-surface.variant-popout .live-player-stage { height: 100%; }
 .player-hit-area { position: absolute; inset: 0; }
-.player-surface .live-player-stage:fullscreen { width: 100vw; height: 100vh; background: transparent; }
-.player-surface .live-player-stage::backdrop { background: transparent; }
-/* In HTML fullscreen only the controls stay in the upper view; underlying page paint must not cover the video. */
-/* The class is set while a picture is the fullscreen element (playerFullscreen.ts). Not `body:has(…:fullscreen)`: a
+/* Full screen is a picture in its own stage (only the page's own surfaces have the button), on black. */
+.player-surface .live-player-stage:fullscreen { width: 100vw; height: 100vh; background: #000; }
+.player-surface .live-player-stage::backdrop { background: #000; }
+/* The page under a full-screen picture is not drawn: it is covered, and painting it would be work for nothing.
+   The class is set while a picture is the fullscreen element (playerFullscreen.ts). Not `body:has(…:fullscreen)`: a
    `:has()` on the body makes the browser look through the whole page again for every message that arrives. */
 html.player-fullscreen body > #root,
 html.player-fullscreen body > .floating-host { visibility: hidden; }
@@ -66,8 +73,6 @@ html.overlay-picture-root.players-in-dom body::before { content: none; }
 .player-surface.overlay-picture { position: fixed; inset: 0; width: 100%; height: 100%; min-height: 0; background: rgb(0 0 0 / var(--player-backdrop, 0)); animation: none; }
 .overlay-picture .player-mirror { background: transparent; object-position: var(--player-position, center center); }
 .overlay-picture.is-idle .player-source-slot { visibility: hidden; }
-/* Full screen needs no see-through backdrop here: the picture is in the stage itself. */
-.player-surface.is-in-dom .live-player-stage:fullscreen, .player-surface.is-in-dom .live-player-stage::backdrop { background: #000; }
 /* Its window is minimized or hidden, yet this page is never throttled: stop every looping decoration. */
 html.window-hidden *, html.window-hidden *::before, html.window-hidden *::after { animation-play-state: paused !important; }
 .revenue-loading { display: grid; place-items: center; min-height: 180px; color: var(--text-3); }

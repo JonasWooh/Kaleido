@@ -18,8 +18,11 @@ interface Item { label: string; icon: ReactNode; run: () => void; danger?: boole
 const copy = (text: string, what: string): void => { window.api.clipboard.copy(text).then(() => toast(`已复制${what}`, 'ok', { duration: 1400 })).catch(err => toast(`复制失败：${errorMessage(err)}`)) }
 
 /** Everything that can be done with one message, under the right mouse button. */
-export function MessageMenu({ state, selfUid, preferences, onClose, onRepeat, onUserCard, onDisplayChange }: {
-  state: MessageMenuState; selfUid: number; preferences: DisplayPreferences; onClose: () => void
+export function MessageMenu({ state, selfUid, preferences, repeating, onClose, onRepeat, onUserCard, onDisplayChange }: {
+  state: MessageMenuState; selfUid: number; preferences: DisplayPreferences
+  /** A +1 is on its way: until it is done the room takes no other (RoomColumn), so this one is off rather than dropped. */
+  repeating: boolean
+  onClose: () => void
   onRepeat: (message: RepeatMessage) => void; onUserCard: (uid: number) => void; onDisplayChange: Dispatch<SetStateAction<DisplayPreferences>>
 }) {
   const box = useRef<HTMLDivElement>(null)
@@ -33,7 +36,7 @@ export function MessageMenu({ state, selfUid, preferences, onClose, onRepeat, on
   const items: Item[] = [
     ...(selection ? [{ label: '复制选中的文字', icon: <Copy size={14}/>, run: () => copy(selection, '选中的文字') }] : []),
     ...(text ? [{ label: '复制内容', icon: <Copy size={14}/>, run: () => copy(text, '内容') }] : []),
-    ...(event.kind === 'danmaku' && !self ? [{ label: '+1 发送一次', icon: <Repeat2 size={14}/>, disabled: !selfUid || (event.emoteUrl ? !event.emoteId : !text.trim()),
+    ...(event.kind === 'danmaku' && !self ? [{ label: '+1 发送一次', icon: <Repeat2 size={14}/>, disabled: repeating || !selfUid || (event.emoteUrl ? !event.emoteId : !text.trim()),
       run: () => onRepeat(event.emoteUrl ? { text, emoteId: event.emoteId } : { text }) }] : []),
     ...(name ? [{ label: '复制昵称', icon: <Copy size={14}/>, run: () => copy(name, '昵称') }] : []),
     ...(uid > 0 ? [{ label: '查看资料', icon: <UserRound size={14}/>, run: () => onUserCard(uid) }] : []),

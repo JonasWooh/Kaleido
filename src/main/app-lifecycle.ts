@@ -120,6 +120,9 @@ export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageR
     if (!details.isMainFrame || details.isSameDocument) return
     suspendPageSends(reloadReason)
     if (!asking && !closing) resume()
+    // Window full screen is entered and left from the focus stage and the wall, and the page that asked for it is the
+    // one that leaves it. The new page opens on the room strip, which has no way out of it.
+    if (!mainWindow.isDestroyed() && mainWindow.isFullScreen()) mainWindow.setFullScreen(false)
     onPageReplaced()
   })
   mainWindow.webContents.on('did-navigate', () => { streams.dispose() })

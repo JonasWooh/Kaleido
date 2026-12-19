@@ -82,13 +82,11 @@ test('the reason goes with the last surface that showed the refused room', () =>
   expect(published.slice(count).filter(state => state.roomId === 202)).toHaveLength(1)
 })
 
-test("the room's own player passes on the system's 播放 and 暂停 keys, and nothing else", () => {
-  const { service, page, spec, attach, commands } = setup({ pageTrusted: false })
+test("the system's 播放 and 暂停 keys, passed on by the main page: the picture and its sound go and come back together", () => {
+  const { service, page, spec, attach, commands } = setup()
   attach(spec(201))
   const heard = () => service.playbackState().rooms.find(room => room.roomId === 201)?.listening
   expect(heard()).toBe(true)
-  service.command(page as never, { roomId: 201, action: 'volume', value: 0.2 })
-  expect(commands()).toEqual([])
   // 暂停: as the bar's, the stream stops.
   service.command(page as never, { roomId: 201, action: 'pause' })
   expect(commands()).toEqual([{ roomId: 201, action: 'pause' }])
@@ -100,6 +98,15 @@ test("the room's own player passes on the system's 播放 and 暂停 keys, and n
   // Pressed again while it plays: nothing restarts the stream.
   service.command(page as never, { roomId: 201, action: 'play', resume: true })
   expect(commands()).toEqual([{ roomId: 201, action: 'pause' }])
+})
+
+test('a page whose window is no longer one of the app\'s is not heard, even the one that plays the rooms', () => {
+  const { service, page, spec, attach, commands } = setup({ pageTrusted: false })
+  attach(spec(201))
+  service.command(page as never, { roomId: 201, action: 'pause' })
+  service.command(page as never, { roomId: 201, action: 'volume', value: 0.2 })
+  expect(commands()).toEqual([])
+  expect(service.canStream(201)).toBe(true)
 })
 
 test("the bar's own 播放 after its 暂停 still leaves the sound off", () => {

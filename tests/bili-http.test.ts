@@ -2,7 +2,7 @@ import { afterEach, expect, spyOn, test } from 'bun:test'
 import type { CookieJar } from '../src/main/bili/cookies'
 import { BiliApiError, BiliNetworkError, biliData, biliRequest, initHttp } from '../src/main/bili/http'
 import { loginProblem } from '../src/main/bili/auth'
-import { resolveRoom } from '../src/main/bili/room'
+import { canonicalRoomId, resolveRoom } from '../src/main/bili/room'
 import { revenueGateway } from '../src/main/bili/revenue-api'
 import { titleMatches } from '../src/shared/scReservation'
 import { invalidateWbiKey } from '../src/main/bili/wbi'
@@ -128,5 +128,32 @@ test('opening a room after the room_init fallback takes the name and title from 
     const before = asked.length
     await expect(resolveRoom('12', true)).rejects.toBeInstanceOf(BiliApiError)
     expect(asked.slice(before).filter(path => !path.endsWith('/nav'))).toEqual(['/xlive/web-room/v1/index/getInfoByRoom'])
+  } finally { warn.mockRestore() }
+})
+
+test('a room number added to a list is said not to exist only when the site says so, not when it fails or refuses', async () => {
+  const warn = spyOn(console, 'warn').mockImplementation(() => {})
+  let init: () => Response = () => Response.json({ code: 0, data: { room_id: 456, short_id: 12, uid: 789, live_status: 0 } })
+  serve(url => {
+    if (url.pathname.endsWith('/nav')) return Response.json({ code: 0, data: { wbi_img: {
+      img_url: 'https://example.invalid/abcdefghijklmnopqrstuvwxyz012345.png', sub_url: 'https://example.invalid/ABCDEFGHIJKLMNOPQRSTUVWXYZ678901.png' } } })
+    // The signed lookup fails as the fallback does, so the fallback's answer is the one that counts.
+    if (url.pathname.endsWith('/getInfoByRoom')) return init()
+    if (url.pathname.endsWith('/room_init')) return init()
+    return Response.json({ code: -404 })
+  })
+  try {
+    expect(await canonicalRoomId(12)).toBe(456)
+    // The site's answer for a number it does not have (room_init, probed 2026-12-19).
+    init = () => Response.json({ code: 60004, msg: '房间不存在', message: '房间不存在', data: [] })
+    await expect(canonicalRoomId(2147483000)).rejects.toThrow('没有找到直播间')
+    // The site failing or refusing says nothing about the room: kept as typed, looked up again later.
+    for (const failing of [() => new Response('busy', { status: 503 }), () => new Response('', { status: 502 }),
+      () => Response.json({ code: -500, message: '服务器错误' }), () => Response.json({ code: -509, message: '请求过于频繁' }),
+      () => Response.json({ code: -352, message: '-352' }), () => new Response('', { status: 412 }),
+      () => { throw new TypeError('fetch failed') }]) {
+      init = failing
+      expect(await canonicalRoomId(12)).toBeUndefined()
+    }
   } finally { warn.mockRestore() }
 })

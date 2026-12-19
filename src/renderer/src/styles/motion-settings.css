@@ -97,7 +97,9 @@
 .settings-range output { color: var(--accent); font: 600 12px var(--font-num); font-variant-numeric: tabular-nums; }
 /* No side margin: the browser's 2 px on a full-width slider pushed it past the settings column. */
 .settings-range input { grid-column: 1 / -1; width: 100%; margin-inline: 0; }
-.chat-preview { display: grid; gap: 6px; padding: 8px 12px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--surface-1); line-height: 1.55; transition: gap 180ms var(--ease-out), padding 180ms var(--ease-out), font-size 120ms var(--ease-out); }
+/* A card in the dialog: --surface-2 (docs/ui-surface.md). --surface-1 is white in the light schemes, as the dialog is, and
+   the sample lines read as loose text in the settings. */
+.chat-preview { display: grid; gap: 6px; padding: 8px 12px; border: 1px solid transparent; border-radius: var(--radius-sm); background: var(--surface-2); line-height: 1.55; transition: gap 180ms var(--ease-out), padding 180ms var(--ease-out), font-size 120ms var(--ease-out); }
 .chat-preview.is-compact { gap: 1px; padding: 4px 12px; }
 .chat-preview b { color: var(--text-2); font-weight: 600; }
 .chat-preview time { float: right; color: var(--text-3); font: 11px var(--font-num); font-variant-numeric: tabular-nums; }

@@ -110,6 +110,10 @@ module.exports = async ({ win, views, ui, joinFlags, wallOnlyCalls, leaveCalls }
     await inWall([201, 202, 203, 204, 205, 206], 'the wall still lists it')
     await until(() => joinFlags.filter(([id]) => id === 206).length === joinsBefore + 1 && joinFlags.at(-1)?.[1] === true, 'opening the wall connects it again, still wall-only')
     await ui.wait('document.querySelector(\'.wall-tile[data-room-id="206"] .wall-tile-only\') && !document.querySelector(\'.wall-tile[data-room-id="206"] .wall-tile-state\')?.textContent.match(/连接/)')
+    // Its name tag stops short of its two buttons however long the name, so neither covers 仅监控室 at the tag's end.
+    assert.equal(await ui.evaluate(`(()=>{const tile=document.querySelector('.wall-tile[data-room-id="206"]'),name=tile.querySelector('.wall-tile-name').firstChild,was=name.nodeValue
+      name.nodeValue='很长的主播名字'.repeat(12);const only=tile.querySelector('.wall-tile-only').getBoundingClientRect(),actions=tile.querySelector('.wall-tile-actions')
+      const first=actions.firstElementChild.getBoundingClientRect(),count=actions.children.length;name.nodeValue=was;return count===2&&only.right<=first.left})()`), true, 'a wall-only room\'s marks stay clear of its buttons')
 
     // It keeps only its latest messages; given a column, it starts with those and from then on keeps as many as any.
     const said = (prefix, from, count) => Array.from({ length: count }, (_, k) => ({ roomId: 206, id: `${prefix}-${from + k}`, ts: Date.now(), kind: 'danmaku', uid: 10 + k % 30, uname: `观众${10 + k % 30}`, text: `第 ${from + k} 条`, guardLevel: 0, isAdmin: false }))

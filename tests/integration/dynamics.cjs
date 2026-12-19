@@ -1,6 +1,7 @@
 // Favorites' dynamics in the 直播列表 drawer. The main process is a local fixture: states and notices are pushed
 // here as dynamics:changed / dynamics:notice, and the renderer's reads are recorded. Nothing reaches Bilibili.
 const assert = require('node:assert/strict')
+const { setTimeout: delay } = require('node:timers/promises')
 const { until } = require('../support/ui.cjs')
 const { hoverAudit } = require('../support/hover.cjs')
 exports.options = {}
@@ -78,6 +79,9 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   data.dynamics = history; send('dynamics:changed', history)
   await ui.wait('document.querySelectorAll(".dynamic-card").length===32')
   await ui.click('.dynamic-author[aria-label^="收藏甲"]')
+  // The row scrolls sideways, so it clips at its padding: the selected ring and the focus outline reach 4px past an
+  // avatar and need that much room at the top and both sides (the first avatar stays 2px in, where it was).
+  assert.deepEqual(await ui.evaluate('(()=>{const row=document.querySelector(".dynamic-authors"),r=row.getBoundingClientRect(),a=document.querySelector(".dynamic-author[aria-pressed=true]").getBoundingClientRect();return [a.left-r.left,a.top-r.top,parseFloat(getComputedStyle(row).paddingRight),a.left-document.querySelector(".dynamic-filters").getBoundingClientRect().left].map(Math.round)})()'), [4, 4, 4, 2])
   await until(() => data.dynamicsAuthors.includes(789), 'read author with 31 cached posts')
   await ui.wait('document.querySelectorAll(".dynamic-card").length===31')
   await ui.click('.dynamic-status [aria-label="立即检查"]')
@@ -116,6 +120,36 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await ui.wait('document.querySelector(".dynamic-status small")?.textContent.startsWith("上次检查")')
   await ui.frames()
   assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("标签开着时"))'), false)
+  // Only the top of the whole list in view says it: with a filter on, the comments page over the list or the list
+  // scrolled down, the new card may be out of sight and the toast shows.
+  const notice = title => send('dynamics:notice', { items: [{ ...items[0], title }], count: 1, authors: 1, summary: false })
+  const toasted = title => ui.evaluate(`[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes(${JSON.stringify(title)}))`)
+  await ui.button('.dynamic-filters', '视频')
+  notice('筛选时')
+  await until(() => toasted('筛选时'), 'a notice with a filter on shows')
+  await ui.button('.dynamic-filters', '全部')
+  // Under the comments page nothing is marked read either: it waits until the list is back in view.
+  await ui.click('.dynamic-card[data-dynamic-id="105"] .dynamic-action:not(.dynamic-like)')
+  await ui.wait('document.querySelector(".dynamic-detail")')
+  const reads = data.dynamicsReads.length
+  send('dynamics:changed', { ...fresh, unread: 2 })
+  notice('评论页开着')
+  await until(() => toasted('评论页开着'), 'a notice under the comments page shows')
+  await delay(1800)
+  assert.equal(data.dynamicsReads.length, reads, 'nothing is read under the comments page')
+  await ui.click('.dynamic-detail-back'); await ui.wait('!document.querySelector(".dynamic-detail")')
+  await until(() => data.dynamicsReads.length === reads + 1, 'read once the list is back in view', 5000)
+  data.interactions = []
+  // A long list scrolled down: its top is out of view (the observer says so a frame or two later).
+  send('dynamics:changed', { ...fresh, items: [...fresh.items, ...history.items.slice(items.length)] })
+  await ui.wait('document.querySelectorAll(".dynamic-card").length===33')
+  await ui.evaluate('document.querySelector(".community-body").scrollTop=1e6;void 0')
+  await until(async () => { notice('列表滚开时'); await ui.frames(); return toasted('列表滚开时') }, 'a notice with the list scrolled down shows')
+  await ui.evaluate('document.querySelector(".community-body").scrollTop=0;void 0')
+  send('dynamics:changed', fresh)
+  await ui.wait('document.querySelectorAll(".dynamic-card").length===5')
+  await ui.evaluate('document.querySelectorAll(\'.toast-stack[data-position="top-left"] [aria-label="关闭通知"]\').forEach(b=>b.click());void 0')
+  await ui.wait('!document.querySelector(\'.toast-stack[data-position="top-left"] .toast\')')
   await ui.evaluate('delete document.visibilityState;delete document.hasFocus;void 0')
   // Opening the tab checks at once when the last check is old; a running check says so and spins the button.
   const stale = { ...fresh, checkedAt: Date.now() - 5 * 60_000 }
@@ -243,6 +277,27 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await ui.wait('document.querySelector(".reply[data-reply-id=\\"24\\"]")?.closest(".reply-children") && !document.querySelector(".reply-answering")')
   assert.deepEqual(data.interactions.at(-1), ['post', { oid: '5000', type: 1 }, '我也觉得', { root: '2', parent: '2' }])
   assert.equal(await ui.evaluate('document.querySelector(".reply-input textarea").value'), '')
+  // Replied under a thread not read yet: 更多回复 reads its first page (Bilibili lists the oldest first), and the reply
+  // stays after it until the page that holds it comes, then shows once, in its place.
+  const listed = data.replyPage, childPages = data.replyChildren, answering = data.replyPosted
+  const crowded = person(5, '很多回复', { replies: 12, preview: [person(51, '早', { root: '5' })] })
+  data.replyPage = (target, sort, page) => { const result = listed(target, sort, page); return { ...result, items: [...result.items, crowded] } }
+  await ui.button('.reply-sorts', '最热')
+  await ui.wait('document.querySelector(".reply[data-reply-id=\\"5\\"] .reply-thread")')
+  data.replyChildren = (_target, _root, page) => page === 1
+    ? { items: [person(51, '早', { root: '5' }), person(52, '早二', { root: '5' })], total: 13, page, hasMore: true }
+    : { items: [person(53, '晚', { root: '5' }), person(59, '测试账号', { root: '5' })], total: 13, page, hasMore: false }
+  data.replyPosted = (message, reply) => person(59, '测试账号', { text: message, root: reply.root })
+  await ui.click('.reply[data-reply-id="5"] .reply-answer')
+  await ui.fill('.reply-input textarea', '排在最后', 'HTMLTextAreaElement')
+  await ui.button('.reply-composer', '发布')
+  const threadIds = '[...document.querySelectorAll(".reply[data-reply-id=\\"5\\"] .reply-children > .reply")].map(r=>r.dataset.replyId).join()'
+  await ui.wait(`${threadIds}==="51,59"`)
+  await ui.button('.reply[data-reply-id="5"] .reply-thread', '更多回复')
+  await ui.wait(`${threadIds}==="51,52,59" && !document.querySelector(".reply[data-reply-id=\\"5\\"] .reply-thread [role=status]")`)
+  await ui.button('.reply[data-reply-id="5"] .reply-thread', '更多回复')
+  await ui.wait(`${threadIds}==="51,52,53,59" && !document.querySelector(".reply[data-reply-id=\\"5\\"] .reply-thread [role=status]")`)
+  data.replyPage = listed; data.replyChildren = childPages; data.replyPosted = answering
   // Emotes: the panel opens above the composer, a pick goes in at the caret, locked ones are not offered, Esc closes
   // only the panel. A plain comment goes on top of the list, its emote drawn as a picture.
   const pixel = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="gold"/></svg>').toString('base64')
@@ -362,6 +417,34 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await leaveComments()
   await openComments()
   assert.equal(await ui.evaluate('document.querySelector(".reply-input textarea").value'), '')
+  // Typed on while it was being sent, on the same page or on one opened again: once published, what was added stays
+  // (and is the draft kept for next time).
+  const composerValue = 'document.querySelector(".reply-input textarea").value'
+  data.replyPosted = () => new Promise(resolve => { publish = resolve })
+  publish = undefined
+  await ui.fill('.reply-input textarea', '第一句', 'HTMLTextAreaElement')
+  await ui.button('.reply-composer', '发布')
+  await until(() => publish, 'the comment is being sent')
+  await ui.fill('.reply-input textarea', '第一句，第二句还没写完', 'HTMLTextAreaElement')
+  publish(null)
+  await ui.wait('!document.querySelector(".reply-composer .spin")')
+  assert.equal(await ui.evaluate(composerValue), '第一句，第二句还没写完')
+  publish = undefined
+  await ui.fill('.reply-input textarea', '第三句', 'HTMLTextAreaElement')
+  await ui.button('.reply-composer', '发布')
+  await until(() => publish, 'the comment is being sent')
+  await leaveComments()
+  await openComments()
+  await ui.wait(`${composerValue}==="第三句" && document.querySelector(".reply-composer .spin")`)
+  await ui.fill('.reply-input textarea', '第三句，再补一句', 'HTMLTextAreaElement')
+  publish(null)
+  await ui.wait('!document.querySelector(".reply-composer .spin")')
+  assert.equal(await ui.evaluate(composerValue), '第三句，再补一句')
+  data.replyPosted = posted
+  await leaveComments()
+  await openComments()
+  assert.equal(await ui.evaluate(composerValue), '第三句，再补一句')
+  await ui.fill('.reply-input textarea', '', 'HTMLTextAreaElement')
   await leaveComments()
 
   // The author is live: 进入直播间 opens the column and closes the drawer.
@@ -382,6 +465,19 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   assert.equal(await ui.evaluate('document.querySelector(".dynamic-card[data-dynamic-id=\\"108\\"] .dynamic-video").getAttribute("aria-label")'), '打开 乙 的直播间')
   assert.equal(await ui.evaluate('!!document.querySelector(".dynamic-card[data-dynamic-id=\\"107\\"] .dynamic-origin button.dynamic-video.is-live")'), true)
   assert.equal(await ui.evaluate('!!document.querySelector(".dynamic-card a.dynamic-video.is-live")'), false)
+  // 直播推荐 sits on the cover like the duration: readable (4.5:1) over any picture, from white to black, in the dark
+  // scheme and the three light ones.
+  assert.deepEqual(await ui.evaluate(`(()=>{
+    const root=document.documentElement,was=[root.dataset.theme,root.dataset.palette],label=document.querySelector('.dynamic-card[data-dynamic-id="108"] .dynamic-video small')
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=1;const g=canvas.getContext('2d',{willReadFrequently:true})
+    const paint=(...fills)=>{g.clearRect(0,0,1,1);for(const fill of fills){g.fillStyle=fill;g.fillRect(0,0,1,1)}return [...g.getImageData(0,0,1,1).data].slice(0,3)}
+    const luminance=rgb=>rgb.map(v=>{v/=255;return v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4}).reduce((sum,v,i)=>sum+v*[0.2126,0.7152,0.0722][i],0)
+    const ratio=(a,b)=>{const [hi,lo]=[luminance(a),luminance(b)].sort((x,y)=>y-x);return (hi+0.05)/(lo+0.05)}
+    try{return [['dark','pink'],['light','green'],['light','pink'],['light','purple']].map(([theme,palette])=>{
+      root.dataset.theme=theme;root.dataset.palette=palette;const s=getComputedStyle(label)
+      return [theme+'/'+palette,['#fff','#000'].every(under=>ratio(paint(under,s.color),paint(under,s.backgroundColor))>=4.5)]})}
+    finally{for(const [key,value] of [['theme',was[0]],['palette',was[1]]]){if(value===undefined)delete root.dataset[key];else root.dataset[key]=value}}})()`),
+  [['dark/pink', true], ['light/green', true], ['light/pink', true], ['light/purple', true]])
   // Drawn like the video cover: full width, no button frame.
   assert.deepEqual(await ui.evaluate('(()=>{const b=document.querySelector(".dynamic-card[data-dynamic-id=\\"108\\"] .dynamic-video"),s=getComputedStyle(b);return [Math.round(b.getBoundingClientRect().width)===Math.round(b.parentElement.clientWidth-parseFloat(getComputedStyle(b.parentElement).paddingLeft)-parseFloat(getComputedStyle(b.parentElement).paddingRight)),s.borderTopWidth,s.paddingTop]})()'), [true, '0px', '0px'])
   await ui.click('.dynamic-card[data-dynamic-id="107"] .dynamic-origin .dynamic-video')

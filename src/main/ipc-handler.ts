@@ -25,9 +25,10 @@ export const MAIN_WINDOW_ONLY = '此操作只能在主窗口进行'
 export function markIpcPage(contents: WebContents, page: IpcPage): void { pages.set(contents, page) }
 
 /**
- * Every invoke passes here first. The main window's page may call everything; the overlay, the picture window and the
- * legacy picture page only what they use (shared/ipcAccess.ts); anything else (a page no window marked, a frame inside a
- * page, one already gone) nothing. Returns the refusal, after logging it.
+ * Every invoke passes here first. The main window's page may call everything; the overlay only what it uses
+ * (shared/ipcAccess.ts). The picture window and the overlay's picture are documents of the main page and call through
+ * it. Anything else (a page no window marked, a frame inside a page, one already gone) nothing. Returns the refusal,
+ * after logging it.
  */
 export function ipcRefusal(event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>, channel: string): string | undefined {
   const sender = event.sender as WebContents | undefined

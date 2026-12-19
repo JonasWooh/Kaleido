@@ -172,8 +172,10 @@ test('a "not logged in" seen elsewhere asks nav again at most once per interval,
   const clock = spyOn(Date, 'now').mockImplementation(() => now + AUTH_RECHECK_MS + 1)
   try {
     answer = () => Response.json({ code: -101, message: '账号未登录', data: { isLogin: false } })
-    auth.recheck(); auth.recheck() // the second joins the check on its way
-    await until(() => heard.length === 2)
+    const checked = auth.recheck(); auth.recheck() // the second joins the check on its way
+    // Settled only once the expiry has been announced: the dynamics poll that asked can tell the two answers apart.
+    await checked
+    expect(heard.length).toBe(2)
     expect(navCalls()).toBe(2)
     expect(heard[1]).toEqual([{ loggedIn: false }, true])
     expect(requested[1]).toBe(false)

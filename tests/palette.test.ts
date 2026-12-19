@@ -64,6 +64,25 @@ test('gold and the guard colours have a step that reads as text, on each surface
   expect(styles.match(/(?<![\w-])color: var\(--(gold|guard-[123])\)/g) ?? []).toEqual([])
 })
 
+test('the 去 B 站 pill on a gift card shows as a pill before the pointer is on it, and its words read', () => {
+  // It had the card's own --surface-2, so at rest it was a line of small grey words; only hover drew the pill.
+  const sheet = readFileSync(new URL('../src/renderer/src/styles/revenue.css', import.meta.url), 'utf8')
+  const fill = (selector: string): string => sheet.match(new RegExp(`${selector.replace(/[.]/g, '\\.')} \\{[^}]*?background: var\\((--[\\w-]+)\\)`))![1]
+  const card = fill('.gift-card'), pill = fill('.gift-card .gift-official')
+  const over = (value: string, back: string): string => {
+    const rgb = value.match(/^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)%\)$/)
+    if (!rgb) return value
+    const alpha = Number(rgb[4]) / 100
+    return '#' + [1, 2, 3].map((at, i) => Math.round(Number(rgb[at]) * alpha + parseInt(back.slice(1 + i * 2, 3 + i * 2), 16) * (1 - alpha)).toString(16).padStart(2, '0')).join('')
+  }
+  const dark = block(':root')
+  for (const t of [dark, ...Object.values(tokens).map(light => ({ ...dark, ...light }))]) {
+    const ground = t[card], shape = over(t[pill], ground)
+    expect(contrast(shape, ground), `${pill} on ${card} ${ground}`).toBeGreaterThanOrEqual(1.07)
+    expect(contrast(t['--text-2'], shape)).toBeGreaterThanOrEqual(4.5)
+  }
+})
+
 test('an SC amount reads on its tier\'s header', () => {
   // `.sc-price` mixes the tier's price colour with the card's ink; under the brightness filter it had, ¥100 was 1.9:1.
   const sheet = readFileSync(new URL('../src/renderer/src/styles/gifts-superchat.css', import.meta.url), 'utf8')
@@ -213,6 +232,26 @@ describe('warning, success and danger words', () => {
         // White on the plain danger colour was 2.99:1 in the dark theme.
         if (/background:\s*var\(--danger\)/.test(line) && /(?<![-\w])color:\s*#fff\b/.test(line)) found.push(`${name}:${at + 1}`)
       })
+    }
+    expect(found).toEqual([])
+  })
+
+  test('no words take a mix of the fill step, written in place or through a property', () => {
+    // The recorder's 等开播 was `--record-pending: color-mix(in srgb, var(--warn) 70%, var(--text))`, read by `color:`: under
+    // 4.5:1 in the light schemes, and the line-by-line check above cannot see through a property. Words use the -text
+    // step; a mix of the fill is for fills and edges. Only a mix is looked for: a property that is the plain fill in one
+    // state (--phase, --fact in player.css) is overridden for words or colours an icon, which a sheet cannot tell apart.
+    const dir = new URL('../src/renderer/src/styles/', import.meta.url)
+    const sheets = readdirSync(dir).filter(file => file.endsWith('.css')).map(name => [name, readFileSync(new URL(name, dir), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')])
+    const values = new Map<string, string[]>()
+    for (const [, css] of sheets) for (const match of css.matchAll(/(--[\w-]+)\s*:\s*([^;{}]+)/g)) values.set(match[1], [...values.get(match[1]) ?? [], match[2].trim()])
+    const mix = /color-mix\([^;]*var\(--(ok|warn|danger)\s*[,)]/
+    // A mix of the fill, written in place or reached through the properties the value reads (set in several places).
+    const takesFill = (value: string, seen = new Set<string>()): boolean => mix.test(value) || [...value.matchAll(/var\((--[\w-]+)/g)]
+      .some(([, name]) => !seen.has(name) && (values.get(name) ?? []).some(inner => takesFill(inner, new Set(seen).add(name))))
+    const found: string[] = []
+    for (const [name, css] of sheets) for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      for (const declaration of match[2].matchAll(/(?<![-\w])color\s*:\s*([^;]+)/g)) if (takesFill(declaration[1])) found.push(`${name}: ${match[1].trim()} { color: ${declaration[1].trim()} }`)
     }
     expect(found).toEqual([])
   })

@@ -9,6 +9,8 @@ import { toast } from './toasts'
  */
 let current: DynamicsState | undefined
 let badge = 0, watching = false, revision = 0
+/** The top of the whole list is on screen in the 动态 tab: not scrolled away, narrowed by a filter or under comments. */
+let topShown = false
 const listeners = new Set<() => void>()
 const publish = (next: number | DynamicsState): void => {
   revision++
@@ -33,10 +35,13 @@ export function useDynamicsState(): DynamicsState | undefined {
 }
 /** Re-renders only when the number changes. */
 export const useDynamicsUnread = (): number => useSyncExternalStore(subscribe, unread)
+/** Said by the 动态 tab as it changes; a plain flag, read only when a notice comes. */
+export function showListTop(shown: boolean): void { topShown = shown }
 
 /**
  * Used once in App. The main process polls; this follows its state and turns its notices into one toast, except while
- * the 动态 tab is open in a visible, focused window (and a system notification click into opening the 动态 tab).
+ * the top of the 动态 list is in view in a visible, focused window (and a system notification click into opening the
+ * 动态 tab).
  */
 export function useDynamics(openTab: () => void): void {
   const open = useRef(openTab)
@@ -47,9 +52,10 @@ export function useDynamics(openTab: () => void): void {
       if (alive && !(watching && typeof next === 'number')) publish(next)
     })
     const offNotice = window.api.dynamics.onNotice(notice => {
-      // The tab is open in front: the new cards come in with their entrance and the unread marks, said once is enough.
+      // The top of the list is in front: the new cards come in there with their entrance and the unread marks, said once
+      // is enough. With the comments page over it, the list scrolled down or a filter on, the toast still shows.
       // Windows keeps a covered, unfocused window 'visible', so focus decides too: behind another app the toast still shows.
-      if (watching && document.visibilityState === 'visible' && document.hasFocus()) return
+      if (topShown && document.visibilityState === 'visible' && document.hasFocus()) return
       toast(noticeTitle(notice), 'info', { kind: 'dynamic', duration: 7000, action: { label: '查看', run: () => open.current() } })
     })
     const offOpen = window.api.dynamics.onOpen(() => open.current())

@@ -609,10 +609,11 @@ export interface BiliApi {
     /** Asks where to save; resolves with the saved path and row count, or null if cancelled. */
     exportFile(options: HistoryExportOptions): Promise<{ path: string; count: number } | null>
     /**
-     * Records a keep-for limit of `days` would remove now: of one room, or of the rooms that follow the limit for all.
-     * null while the records' folder is not reachable: the limit reaches them later, and they cannot be counted now.
+     * Records a limit of `days` for every room would remove now, of the rooms that follow it (not those with a limit of
+     * their own). null while the records' folder is not reachable: the limit reaches them later, and they cannot be
+     * counted now.
      */
-    expiredCount(days: number, roomId?: number): Promise<number | null>
+    expiredCount(days: number): Promise<number | null>
     onError(listener: (message: string) => void): () => void
   }
   clipboard: { copy(text: string): Promise<void>; read(): Promise<string> }

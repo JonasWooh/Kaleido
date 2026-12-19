@@ -72,12 +72,12 @@ export class ArchiveClient implements AsyncArchive {
   sessions(roomId: number): Promise<HistorySession[]> { return this.rpc('sessions', [roomId]) }
   exportFile(options: HistoryExportOptions, path: string): Promise<number> { return this.rpc('exportFile', [options, path]) }
   /**
-   * How many records a keep-for limit of `days` would remove now: of `roomId`, or of every room but `except`. With
-   * nothing saved yet there is nothing to count, and no worker is started for it.
+   * How many records a keep-for limit of `days` would remove now, of every room but `except`. With nothing saved yet
+   * there is nothing to count, and no worker is started for it.
    */
-  expiredCount(days: number, except: readonly number[] = [], roomId?: number): Promise<number> {
+  expiredCount(days: number, except: readonly number[] = []): Promise<number> {
     if (!this.worker && !existsSync(this.file)) return Promise.resolve(0)
-    return this.rpc('expiredCount', [days, except, roomId])
+    return this.rpc('expiredCount', [days, except])
   }
   private keepDays = 0
   private keepRooms: Record<string, number> = {}

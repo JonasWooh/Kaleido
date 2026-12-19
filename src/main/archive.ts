@@ -254,17 +254,15 @@ export class ArchiveStore {
   }
 
   /**
-   * How many records a keep-for limit of `cutoff` would remove now: of `roomId`, or of every room but `except` (the
+   * How many records a keep-for limit of `cutoff` for every room would remove now: of every room but `except` (the
    * rooms with a limit of their own). Counted in the time indexes, without reading a record.
    */
-  expiredCount(cutoff: number, except: readonly number[] = [], roomId?: number): number {
+  expiredCount(cutoff: number, except: readonly number[] = []): number {
     if (!this.db && !existsSync(this.file)) return 0
-    if (roomId !== undefined) this.checkRoom(roomId)
     const db = this.database()
     const all = db.prepare(`SELECT COUNT(*) AS n FROM events WHERE ${EVENT_TIME} < ?`)
     const room = db.prepare(`SELECT COUNT(*) AS n FROM events WHERE room = ? AND ${EVENT_TIME} < ?`)
     const count = (id?: number): number => Number((id === undefined ? all.get(cutoff) : room.get(id, cutoff))?.n ?? 0)
-    if (roomId !== undefined) return count(roomId)
     const own = [...new Set(except)].filter(id => Number.isSafeInteger(id) && id > 0)
     return Math.max(0, count() - own.reduce((sum, id) => sum + count(id), 0))
   }

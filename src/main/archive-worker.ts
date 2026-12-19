@@ -71,7 +71,7 @@ parentPort!.on('message', async ({ id, method, args, signal }) => {
       case 'rooms': data = store.rooms(); break
       case 'remember': data = store.remember(args[0], args[1]); break
       case 'search': data = store.search(args[0]); break
-      case 'expiredCount': data = store.expiredCount(Date.now() - args[0] * DAY_MS, args[1], args[2]); break
+      case 'expiredCount': data = store.expiredCount(Date.now() - args[0] * DAY_MS, args[1]); break
       case 'mergeWarning': data = store.mergeWarning(); break
       case 'context': data = store.context(args[0], args[1], args[2]); break
       case 'sessions': {

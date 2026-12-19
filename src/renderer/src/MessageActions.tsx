@@ -7,7 +7,7 @@ import { useTransient } from './useTransient'
 
 type Danmaku = Extract<ChatEvent, { kind: 'danmaku' }>
 
-function Buttons({ event, selfUid, onRepeat }: { event: Danmaku; selfUid: number; onRepeat?: (message: RepeatMessage) => void }) {
+function Buttons({ event, selfUid, onRepeat, waiting }: { event: Danmaku; selfUid: number; onRepeat?: (message: RepeatMessage) => void; waiting: boolean }) {
   // The check mark and its text clear themselves; a failure stays until the next attempt.
   const [copyState, setCopyState] = useTransient<'已复制' | '复制失败'>(1500)
   // A sticker's text is only its description; repeating it must resend the sticker itself.
@@ -18,10 +18,12 @@ function Buttons({ event, selfUid, onRepeat }: { event: Danmaku; selfUid: number
     <button type="button" aria-label="复制弹幕" title="复制弹幕内容" className={copyState === '已复制' ? 'is-done' : undefined} onClick={() => {
       void window.api.clipboard.copy(event.text).then(() => setCopyState('已复制')).catch(() => setCopyState('复制失败', true))
     }}>{copyState === '已复制' ? <Check size={14} /> : <Copy size={14} />}<span className="copy-result" role="status">{copyState ?? ''}</span></button>
+    {/* While another +1 is on its way the list dims this one and lets the pointer through (messages.css); the keyboard
+        still reaches it, so it is marked unavailable and says why instead of taking a press that RoomColumn drops. */}
     {onRepeat && !own && <button type="button" aria-label="加一发送相同弹幕"
-      title={!selfUid ? '登录后可 +1 发送' : sticker && !event.emoteId ? '无法识别该表情，不能 +1' : sticker ? '发送一次相同表情' : '发送一次相同弹幕'}
-      disabled={!selfUid || (sticker ? !event.emoteId : !event.text.trim())}
-      onClick={() => onRepeat(sticker ? { text: event.text, emoteId: event.emoteId } : { text: event.text })}>+1</button>}
+      title={!selfUid ? '登录后可 +1 发送' : sticker && !event.emoteId ? '无法识别该表情，不能 +1' : waiting ? '上一条 +1 未完成' : sticker ? '发送一次相同表情' : '发送一次相同弹幕'}
+      disabled={!selfUid || (sticker ? !event.emoteId : !event.text.trim())} aria-disabled={waiting || undefined}
+      onClick={() => { if (!waiting) onRepeat(sticker ? { text: event.text, emoteId: event.emoteId } : { text: event.text }) }}>+1</button>}
   </>
 }
 
@@ -45,8 +47,20 @@ export function MessageActions({ list, find, selfUid, onRepeat }: {
 }) {
   const [items] = useState(() => { const element = document.createElement('span'); element.className = 'message-actions-items'; return element })
   const [target, setTarget] = useState<{ host: HTMLElement; event: Danmaku }>()
+  // A +1 on its way: RoomColumn marks the list (data-repeating) rather than the rows, so no row renders for it. This
+  // follows that one attribute of the list, which changes twice per +1.
+  const [waiting, setWaiting] = useState(false)
   const lookup = useRef(find)
   lookup.current = find
+  useEffect(() => {
+    const element = list.current
+    if (!element) return
+    const mark = (): void => setWaiting(element.hasAttribute('data-repeating'))
+    mark()
+    const marks = new MutationObserver(mark)
+    marks.observe(element, { attributes: true, attributeFilter: ['data-repeating'] })
+    return () => marks.disconnect()
+  }, [list])
   useEffect(() => {
     const element = list.current
     if (!element) return
@@ -85,5 +99,5 @@ export function MessageActions({ list, find, selfUid, onRepeat }: {
     else if (items.parentNode !== target.host) target.host.append(items)
   }, [target, items])
   useEffect(() => () => items.remove(), [items])
-  return target ? createPortal(<Buttons key={target.event.id} event={target.event} selfUid={selfUid} onRepeat={onRepeat} />, items) : null
+  return target ? createPortal(<Buttons key={target.event.id} event={target.event} selfUid={selfUid} onRepeat={onRepeat} waiting={waiting} />, items) : null
 }

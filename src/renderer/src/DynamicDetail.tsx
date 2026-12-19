@@ -7,8 +7,8 @@ import { DynamicCard, relativeTime } from './DynamicCard'
 import { EmoteText } from './EmoteText'
 import { showImages } from './ImageViewer'
 import { knownEmotes, ReplyEmotePicker } from './ReplyEmotePicker'
-import { endSending, isSending, keepDraft, onSendEnd, readDraft, startSending } from './replyDrafts'
-import { type Thread, threadWithReply } from './replyThreads'
+import { afterSent, endSending, isSending, keepDraft, onSendEnd, readDraft, type ReplyDraft, startSending } from './replyDrafts'
+import { type Thread, threadReplies, threadWithPage, threadWithReply } from './replyThreads'
 import { ThumbnailImage } from './ThumbnailImage'
 import { errorMessage, toast } from './toasts'
 
@@ -76,7 +76,7 @@ const ReplyEntry = memo(function ReplyEntry({ reply, thread, now, arriving, onLi
   onOpenThread: (reply: ReplyItem, page?: number) => void
   onCloseThread: (reply: ReplyItem) => void
 }) {
-  const children = thread?.open ? thread.items : reply.preview
+  const children = thread?.open ? threadReplies(thread) : reply.preview
   const remaining = reply.replies - children.length
   return <ReplyRow reply={reply} now={now} arriving={arriving.has(reply.id)} onLike={onLike} onAnswer={onAnswer}>
     {(children.length > 0 || reply.replies > 0) && <div className="reply-thread">
@@ -87,7 +87,7 @@ const ReplyEntry = memo(function ReplyEntry({ reply, thread, now, arriving, onLi
       {thread?.loading ? <span className="reply-thread-more" role="status"><LoaderCircle className="spin" size={12}/>加载中…</span>
         : thread?.open && thread.hasMore ? <button type="button" className="reply-thread-more" onClick={() => onOpenThread(reply, thread.page + 1)}>更多回复</button>
         : !thread?.open && remaining > 0 ? <button type="button" className="reply-thread-more" onClick={() => onOpenThread(reply)}>展开 {reply.replies} 条回复</button>
-        : thread?.open && thread.items.length > 3 ? <button type="button" className="reply-thread-more" onClick={() => onCloseThread(reply)}>收起</button> : null}
+        : thread?.open && children.length > 3 ? <button type="button" className="reply-thread-more" onClick={() => onCloseThread(reply)}>收起</button> : null}
     </div>}
   </ReplyRow>
 })
@@ -126,16 +126,26 @@ export default memo(function DynamicDetail({ item: initial, cached, uid, now, li
   const [error, setError] = useState<string>()
   const [threads, setThreads] = useState<Record<string, Thread>>({})
   const [arriving, setArriving] = useState<ReadonlySet<string>>(() => new Set())
-  const [text, setText] = useState(() => readDraft(initial.id)?.text ?? '')
-  const [answer, setAnswer] = useState<Answer | undefined>(() => readDraft(initial.id)?.answer)
-  useEffect(() => { keepDraft(initial.id, answer ? { text, answer } : { text }) }, [initial.id, text, answer])
-  // A page opened again while its comment is still being sent shows it as sending until that ends.
-  const [posting, setPosting] = useState(() => isSending(initial.id))
-  useEffect(() => onSendEnd(initial.id, sent => {
-    if (sent) { setText(''); setAnswer(undefined) }
-    setPosting(false)
-  }), [initial.id])
+  // Drafts are this account's: another account opening the same dynamic starts empty.
+  const [text, setText] = useState(() => readDraft(uid, initial.id)?.text ?? '')
+  const [answer, setAnswer] = useState<Answer | undefined>(() => readDraft(uid, initial.id)?.answer)
+  const composing = useRef<ReplyDraft>({ text })
+  composing.current = answer ? { text, answer } : { text }
+  useEffect(() => { keepDraft(uid, initial.id, composing.current) }, [uid, initial.id, text, answer])
   const [emoteOpen, setEmoteOpen] = useState(false)
+  // A published comment empties the composer, unless more was typed while it was being sent (that stays, with the
+  // comment it answers).
+  const settleSent = useCallback((sent: ReplyDraft) => {
+    const next = afterSent(composing.current, sent)
+    setText(next.text); setAnswer(next.answer)
+    if (!next.text) setEmoteOpen(false)
+  }, [])
+  // A page opened again while its comment is still being sent shows it as sending until that ends.
+  const [posting, setPosting] = useState(() => isSending(uid, initial.id))
+  useEffect(() => onSendEnd(uid, initial.id, (sent, what) => {
+    if (sent) settleSent(what)
+    setPosting(false)
+  }), [uid, initial.id, settleSent])
   const emoteToggle = useRef<HTMLButtonElement>(null)
   const alive = useRef(true)
   const request = useRef(0)
@@ -208,10 +218,10 @@ export default memo(function DynamicDetail({ item: initial, cached, uid, now, li
     setThreads(current => {
       let changed = false
       const next = Object.fromEntries(Object.entries(current).map(([root, thread]) => {
-        const items = map(thread.items)
-        if (items === thread.items) return [root, thread]
+        const items = map(thread.items), own = thread.own && map(thread.own)
+        if (items === thread.items && own === thread.own) return [root, thread]
         changed = true
-        return [root, { ...thread, items }]
+        return [root, { ...thread, items, own }]
       }))
       return changed ? next : current
     })
@@ -239,15 +249,15 @@ export default memo(function DynamicDetail({ item: initial, cached, uid, now, li
 
   const openThread = useCallback(async (root: ReplyItem, page = 1): Promise<void> => {
     if (!target) return
-    setThreads(current => ({ ...current, [root.id]: { items: current[root.id]?.items ?? [], page: current[root.id]?.page ?? 0, hasMore: current[root.id]?.hasMore ?? true,
-      total: current[root.id]?.total ?? root.replies, open: true, loading: true } }))
+    setThreads(current => {
+      const thread = current[root.id]
+      return { ...current, [root.id]: { items: thread?.items ?? [], ...(thread?.own ? { own: thread.own } : {}), page: thread?.page ?? 0, hasMore: thread?.hasMore ?? true,
+        total: thread?.total ?? root.replies, open: true, loading: true } }
+    })
     try {
       const result = await window.api.replies.children(target, root.id, page)
       if (!alive.current) return
-      setThreads(current => {
-        const before = page === 1 ? [] : current[root.id]?.items ?? []
-        return { ...current, [root.id]: { items: [...before, ...result.items.filter(next => !before.some(item => item.id === next.id))], page, hasMore: result.hasMore, total: result.total || root.replies, open: true, loading: false } }
-      })
+      setThreads(current => ({ ...current, [root.id]: threadWithPage(current[root.id], page, result, root.replies) }))
     } catch (e) {
       if (alive.current) setThreads(current => ({ ...current, [root.id]: { ...current[root.id], loading: false, error: errorMessage(e) } }))
     }
@@ -275,18 +285,18 @@ export default memo(function DynamicDetail({ item: initial, cached, uid, now, li
     if (!uid) { onLogin(); return }
     if (message.length > MAX_REPLY_LENGTH) { toast(`评论最多 ${MAX_REPLY_LENGTH} 字`); return }
     setPosting(true)
-    const replying = answer
-    const draftId = initial.id
-    startSending(draftId)
+    const what = composing.current, replying = answer
+    const account = uid, draftId = initial.id
+    startSending(account, draftId, what)
     try {
       const sent = await window.api.replies.post(target, message, replying ? { root: replying.root, parent: replying.parent } : undefined)
       // Published, also when the page was closed while it was being sent: nothing to bring back next time.
-      endSending(draftId, true)
+      endSending(account, draftId, true)
       toast(replying ? '回复已发布' : '评论已发布', 'ok', { duration: 2400 })
       if (!alive.current) return
       // Bilibili may send the new comment back without its emote pictures; the panel already knows them.
       const created = sent && { ...sent, emotes: { ...knownEmotes(sent.text), ...sent.emotes } }
-      setText(''); setAnswer(undefined); setEmoteOpen(false)
+      settleSent(what)
       if (replying) {
         const root = listing?.items.find(reply => reply.id === replying.root) ?? listing?.pinned.find(reply => reply.id === replying.root)
         if (created) {
@@ -301,7 +311,7 @@ export default memo(function DynamicDetail({ item: initial, cached, uid, now, li
       } else if (sort !== 'new') setSort('new')
       else void load(target, 'new', 1)
     } catch (e) {
-      endSending(draftId, false)
+      endSending(account, draftId, false)
       toast(`发布没有成功：${errorMessage(e)}`)
     } finally { if (alive.current) setPosting(false) }
   }

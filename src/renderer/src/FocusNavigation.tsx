@@ -13,6 +13,7 @@ import { compactCount } from './compactCount'
 import { bubbleTextColor, displayFilter, giftsHidden } from './displayPreferences'
 import { type RoomView, markRoomSeen, unseenMessages, useRoomAudience, useRoomSnapshot } from './useRooms'
 import { errorMessage } from './toasts'
+import { deletedSuperChatIds } from './superChats'
 import { openRoomMenu } from './roomMenu'
 import { Segmented } from './Segmented'
 
@@ -38,6 +39,8 @@ function RoomPreview({ room, face, selfUid, preferences, onUserCard, onFocus }: 
   const shown = useRef(events)
   shown.current = events
   const findEvent = useCallback((id: string) => shown.current.find(item => item.id === id), [])
+  // SCs removed by the room's admins are marked here as in the room's own column.
+  const deleted = useMemo(() => deletedSuperChatIds(snapshot.superChats), [snapshot.superChats])
   const follow = useRef(true)
   const [reading, setReading] = useState(false)
   useLayoutEffect(() => {
@@ -63,13 +66,17 @@ function RoomPreview({ room, face, selfUid, preferences, onUserCard, onFocus }: 
       const user = (e.target as HTMLElement).closest<HTMLElement>('[data-user-uid]')
       if (user) onUserCard(snapshot.info.roomId, Number(user.dataset.userUid))
     }}>
-      <MessageRows older={EMPTY} live={events} fresh={FRESH} selfUid={selfUid} preferences={preferences}/>
+      <MessageRows older={EMPTY} live={events} fresh={FRESH} selfUid={selfUid} preferences={preferences} deleted={deleted}/>
     </ul>
     {/* Read-only: a row can be copied, not repeated. */}
     <MessageActions list={list} find={findEvent} selfUid={selfUid}/>
-    {reading && <button type="button" className="focus-preview-latest" onClick={() => {
+    {reading && <button type="button" className="focus-preview-latest" onClick={click => {
+      // The button goes away, which would drop the focus to the page: the panel takes it back, where its keys work
+      // (as after a press anywhere else in it).
+      const button = click.currentTarget, hadFocus = button.ownerDocument.activeElement === button
       follow.current = true; setReading(false)
       if (list.current) list.current.scrollTop = list.current.scrollHeight
+      if (hadFocus) button.closest<HTMLElement>('.focus-navigation')?.focus({ preventScroll: true })
     }}><ArrowDown size={14}/>回到最新</button>}
   </section>
 }

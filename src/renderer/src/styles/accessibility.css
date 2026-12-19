@@ -19,7 +19,15 @@
   :is(.pop-menu-switch.is-on, .entry-setting input[type='checkbox']:checked, .settings-toggle input[type='checkbox']:checked, .menu-switch input[type='checkbox']:checked) { background: Highlight; box-shadow: none; }
   :is(.pop-menu-switch.is-on, .entry-setting input[type='checkbox']:checked, .settings-toggle input[type='checkbox']:checked, .menu-switch input[type='checkbox']:checked)::after { background: HighlightText; }
   .segmented > i { forced-color-adjust: none; background: Highlight; box-shadow: none; }
-  .segmented button[aria-pressed='true'] { forced-color-adjust: none; color: HighlightText; }
+  /* With the hover form too: composer.css's `.segmented button:hover:not(:disabled)` outranks the plain one, and with
+     forced-color-adjust off its --text stood on Highlight (about 1.3:1) while the pointer stayed on the chosen one. */
+  .segmented button[aria-pressed='true'], .segmented button[aria-pressed='true']:hover:not(:disabled) { forced-color-adjust: none; color: HighlightText; }
   .segmented button[aria-pressed='true'] small { background: transparent; color: HighlightText; }
   [aria-pressed='true']:not(.segmented button):not(:focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
+  /* Settings' chosen category: its marker and the narrow layout's tint are fills the system takes away, which left only
+     the bolder words. The tab itself takes Highlight, in both layouts; the sliding marker has nothing left to show. */
+  .settings-nav-marker { display: none; }
+  .settings-nav [role='tab'][aria-selected='true'], .settings-nav [role='tab'][aria-selected='true']:hover:not(:disabled) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  /* The rank panel's chosen tab is a tint and the accent too (community.css), both taken away. */
+  .rank-tabs button[role='tab'][aria-selected='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }

@@ -322,18 +322,18 @@
   -webkit-box-orient: vertical;
 }
 .gift-card.gift-flagged { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
-/* 大航海: grey like the other unavailable gifts, but a click hands over to the official page. */
-.gift-card.gift-guard img { transition: filter var(--dur) var(--ease-out), opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-spring); }
-.gift-card.gift-guard:hover:not(:disabled) img { filter: grayscale(0.35); opacity: 0.85; }
+/* 大航海: grey like the other unavailable gifts, but a click hands over to the official page. Every 大航海 card is also
+   a .gift-handoff (RevenueDialog.tsx), whose rules below give its picture the transition and the hover. */
 .gift-card.gift-guard .gift-corner { background: var(--surface-2); color: var(--text-3); }
 .gift-card.gift-guard .gift-name { color: var(--text-2); }
 /* Cards that hand over to Bilibili (大航海 and gifts with their own flow): a dashed frame and a small link pill say that
-   a click leaves the app, before the pointer is on them. */
+   a click leaves the app, before the pointer is on them. The pill has the button fill: in the card's own --surface-2,
+   as it had until 2026-12-19, it showed as a pill only under the pointer. */
 .gift-card.gift-handoff { border-style: dashed; border-color: var(--border-strong); }
 .gift-card.gift-handoff img { transition: filter var(--dur) var(--ease-out), opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-spring); }
 .gift-card.gift-handoff:hover:not(:disabled) { border-style: solid; border-color: var(--accent-line); background: var(--accent-soft); }
 .gift-card.gift-handoff:hover:not(:disabled) img { filter: grayscale(0.2); opacity: 0.95; }
-.gift-card .gift-official { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; margin-top: 1px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-size: 11px; line-height: 16px; white-space: nowrap; transition: color var(--dur-fast), background-color var(--dur-fast); }
+.gift-card .gift-official { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; margin-top: 1px; padding: 1px 8px; border-radius: 999px; background: var(--control); color: var(--text-2); font-size: 11px; line-height: 16px; white-space: nowrap; transition: color var(--dur-fast), background-color var(--dur-fast); }
 .gift-card.gift-handoff:hover:not(:disabled) .gift-official { background: var(--surface-1); color: var(--accent); }
 .guard-notice { animation: fade-up 200ms var(--ease-out); }
 /* A card with sub-options says so; once it is chosen they sit in a row under the grid, the card's own gift first. */

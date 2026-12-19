@@ -34,8 +34,11 @@
    the room of three digits always, and the digits are of one width. */
 .interpolation-control > span { min-width: calc(3ch + 1.5em); text-align: right; font-variant-numeric: tabular-nums; }
 .live-player.variant-focus .live-player-bar, .live-player-stage:fullscreen .live-player-bar { flex-wrap: wrap; row-gap: 4px; }
-.room-chip { flex: none; position: relative; gap: 4px; max-width: 170px; min-height: 24px; padding: 1px 8px; border: 1px solid transparent; background: transparent; color: var(--text-2); font-size: 12px; animation: fade-up 200ms var(--ease-out) backwards; transition: background-color var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
-.room-chip:hover:not(:disabled) { background: var(--surface-hover); border-color: transparent; color: var(--text); }
+.room-chip { flex: none; position: relative; gap: 4px; max-width: 170px; min-height: 26px; padding: 1px 8px; border: 1px solid transparent; background: transparent; color: var(--text-2); font-size: 12px; animation: fade-up 200ms var(--ease-out) backwards; transition: background-color var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast), transform var(--dur-fast) var(--ease-out); }
+/* Under the pointer a chip takes the buttons' tint over its own fill (base.css) rather than a fill in its place: the
+   chips on screen keep their accent, and a held chip stays solid while it is dragged over the others (it is under the
+   pointer all the while). */
+.room-chip:not(.is-visible):hover:not(:disabled) { color: var(--text); }
 .room-chip.is-visible { background: var(--accent-soft); color: var(--accent); }
 .room-chip-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .room-chip-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); transition: background-color var(--dur); }
@@ -120,9 +123,11 @@
 .about-actions button, .about-link { font-size: 12px; }
 .about-link { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border: 1px solid transparent; border-radius: 999px; background: var(--control); color: var(--text); text-decoration: none; }
 .about-link:hover { background: var(--control-hover); }
-/* The download of an update: a thin bar under the line that says how far it is. */
-.about-progress { display: block; width: 100%; height: 6px; margin: 8px 0 0; border: 0; border-radius: 999px; overflow: hidden; background: var(--surface-3); appearance: none; }
-.about-progress::-webkit-progress-bar { background: var(--surface-3); }
+/* The download of an update: a thin bar under the line that says how far it is. Its track is the sliders' (player.css):
+   in the dialog's own --surface-3 it could not be told from the dialog, and only the part already downloaded showed. */
+.about-progress { display: block; width: 100%; height: 6px; margin: 8px 0 0; border: 0; border-radius: 999px; overflow: hidden; background: var(--border-strong); appearance: none; }
+/* See-through, so the track's translucent colour is laid on once. */
+.about-progress::-webkit-progress-bar { background: transparent; }
 .about-progress::-webkit-progress-value { border-radius: 999px; background: var(--brand-strong); transition: width 120ms linear; }
 .about-update .about-pending { margin-bottom: 0; }
 .about-notes { margin: 0; padding-left: 20px; color: var(--text-2); font-size: 13px; line-height: 1.7; }
