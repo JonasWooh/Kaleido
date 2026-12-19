@@ -69,10 +69,9 @@
 .ev-danmaku.is-sticker .message-end { align-self: flex-end; margin-left: auto; padding-left: 8px; }
 /* The buttons exist for one row at a time (MessageActions.tsx puts them into that row's .message-actions). They float
    over the text just before the time instead of taking room, so the row's text wraps the same with and without them
-   (tests/integration/chat.cjs checks it). The width stays fixed: the copy button (22px: its icon, the gap to its
-   result text and the padding), the gap, and +1 (20px). */
+   (tests/integration/chat.cjs checks it). The plate is as wide as the buttons it holds: copy alone on the account's
+   own danmaku, copy and +1 on the others. */
 .message-actions { position: absolute; top: 50%; right: 100%; z-index: 1; display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; border-radius: var(--radius-sm); background: var(--surface-3); opacity: 0; pointer-events: none; transform: translateY(-50%); transition: opacity var(--dur-fast); }
-.room-column .message-actions { min-width: 46px; }
 .message-actions-items { display: contents; }
 .ev:hover .message-actions, .ev:focus-within .message-actions { opacity: 1; pointer-events: auto; }
 .message-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; min-width: 20px; padding: 0 2px; min-height: 22px; border: none; background: transparent; color: var(--text-2); font-size: 12px; }
@@ -225,8 +224,9 @@
 :is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .text,
 :is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .sep { color: var(--self-bubble-fg); }
 :is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .uname { color: var(--self-bubble-fg) !important; }
-:is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .ev-time,
-:is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self .message-actions button { color: color-mix(in srgb, var(--self-bubble-fg) 75%, transparent); }
+/* Only what is drawn on the bubble takes its text colour. The copy and +1 buttons sit on their own plate, and so does
+   the time in the focus preview (player.css): a light bubble's dark text could not be seen there. */
+.room-column[data-custom-self-bubble] .ev-danmaku.self .ev-time { color: color-mix(in srgb, var(--self-bubble-fg) 75%, transparent); }
 
 /* 荣耀等级 */
 .badge-wealth { width: 36px; height: 16px; margin-right: 4px; vertical-align: middle; }
