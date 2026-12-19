@@ -221,6 +221,27 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     glide.current = run
     run.frame = requestAnimationFrame(step)
   }
+  /**
+   * Whether the list follows: the ref the listeners read, the state the render reads, and `data-following` on the list,
+   * which the styles read (messages.css): with it, the rows of the chunks just outside the list are skipped, and a chunk
+   * that was never on screen stands at a placeholder height.
+   *
+   * The attribute is written here and not by the render. It goes in the task of the wheel or key that pauses, before
+   * the browser scrolls for it, and the list is laid out there and then: the chunks next to the screen take their real
+   * heights while they are still above it, where the browser's scroll anchoring keeps what is being read in place. Left
+   * for the next render, or for the end of a held gesture, the list would already be moving into such a chunk as it
+   * grows, and the rows on screen would be pushed down by the difference: several hundred pixels at once (2026-12-19).
+   */
+  const setFollowing = (following: boolean): void => {
+    stuckRef.current = following
+    setStuck(following)
+    const el = listRef.current
+    if (!el || el.hasAttribute('data-following') === following) return
+    el.toggleAttribute('data-following', following)
+    // Reading the list's box lays it out now. The baseline moves with it: this was layout, not the user.
+    baseline.current = boxOf(el)
+  }
+  useLayoutEffect(() => { listRef.current?.toggleAttribute('data-following', stuckRef.current) }, [])
   /** An upward wheel or key has frozen the window, but the list has not moved up yet (see holdForGesture). */
   const holdingRef = useRef(false)
   const [holding, setHolding] = useState(false)
@@ -235,8 +256,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   const pauseFollowing = (): void => {
     // A glide under way stops where it is.
     stopGlide()
-    stuckRef.current = false
-    setStuck(false)
+    setFollowing(false)
     holdReading()
   }
   /** The pause of a held gesture stands (the list moved up, or a history page came in). */
@@ -273,8 +293,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   }
   const followLatest = (): void => {
     endHold()
-    stuckRef.current = true
-    setStuck(true)
+    setFollowing(true)
     historyGeneration.current++
     // Read from the ref: the records being cleared elsewhere calls this from a listener set up once (resetHistory).
     seenCount.current = receivedRef.current
@@ -319,8 +338,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       anchor.current = readAnchor(el)
       if (!fromMemory) historyBefore.current = page.before
       const next = fromMemory ? prependBuffered(snapshot, page.events) : prependHistory(snapshot, page.events)
-      stuckRef.current = false
-      setStuck(false)
+      setFollowing(false)
       if (!readingRef.current) readingFrom.current = seenCount.current
       readingRef.current = next
       setReading(next)
@@ -351,8 +369,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       if (generation !== historyGeneration.current) return
       if (!found.hitId) { setHistoryError('这条记录已经不在本地记录里了'); return }
       stopGlide(); endHold()
-      stuckRef.current = false
-      setStuck(false)
+      setFollowing(false)
       if (!readingRef.current) readingFrom.current = seenCount.current
       const next = { events: found.events, historicalCount: found.events.length, lastOrdinal: receivedRef.current - 1 }
       readingRef.current = next
@@ -487,10 +504,14 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     if (!el) return
     // Each scroll is compared with the baseline (where the list stood when last looked at). A scroll whose scrollHeight or
     // clientHeight differs from it came from layout: the rank drawer, SC board or composer folding, a chunk of rows
-    // leaving the top, rows or images reaching their real height. Those never change whether the list follows. The
-    // baseline is looked at again when the user starts a scroll, so a layout shift that has not reached a scroll event
-    // yet is not counted as their movement.
+    // leaving the top, rows or images reaching their real height. Those never change whether the list follows. When the
+    // user starts a scroll, a layout shift that has not reached a scroll event yet is taken into the baseline, so the
+    // scroll that follows is not read as layout. A position that moved with neither size changing is not layout but a
+    // scroll whose event is still to come, and stays for the scroll listener to count: a wheel event reaches the page
+    // after the list has already moved for the one before it (every one of them on a trackpad), so taking the position
+    // in here left nothing for the listener to see, and a held gesture stood for as long as the fingers kept moving.
     const look = (): void => { baseline.current = boxOf(el) }
+    const lookAtLayout = (): void => { if (scrollChange(baseline.current, boxOf(el)) === 'layout') look() }
     look()
     let wheelDirection = 0
     /** The last press was in this list: with nothing focused, the keyboard scrolls it. */
@@ -503,7 +524,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     let pressing = false, autoscroll = false, touching = false
     const onWheel = (event: WheelEvent): void => {
       if (event.ctrlKey || !event.deltaY) return
-      look()
+      lookAtLayout()
       wheelDirection = Math.sign(event.deltaY)
       const actions = scrollActions.current
       if (event.deltaY > 0) {
@@ -525,7 +546,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       pressedHere = event.target instanceof Node && el.contains(event.target)
       pressing = pressedHere
       autoscroll = pressedHere && event.button === 1
-      if (pressedHere) { look(); wheelDirection = 0 }
+      if (pressedHere) { lookAtLayout(); wheelDirection = 0 }
     }
     const onRelease = (): void => { pressing = autoscroll }
     const onBlur = (): void => { pressing = autoscroll = false }
@@ -538,7 +559,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       if (!direction || !(target instanceof Node)) return
       // Keys scroll this list when focus is inside it, or when nothing has focus and it was the last thing pressed.
       if (!el.contains(target) && !(pressedHere && (target === document.body || target === document.documentElement))) return
-      look()
+      lookAtLayout()
       wheelDirection = 0
       const actions = scrollActions.current
       if (direction > 0) { if (!stuckRef.current && atEnd(el)) actions.reachEnd(); return }

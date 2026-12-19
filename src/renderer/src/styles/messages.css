@@ -34,7 +34,9 @@
 .event-list > [data-event-id] { content-visibility: auto; contain-intrinsic-block-size: auto 44px; }
 /* Skip distant chunks as a whole. While following, the paint boundary on the chunk lets Chromium also skip
    nearby rows that are outside the list at theme capture. When paging back, leave those neighbours laid out:
-   scroll anchoring needs their real heights as new pages are inserted above the row being read. */
+   scroll anchoring needs their real heights as new pages are inserted above the row being read. `data-following`
+   is taken off before the list first moves up, not when the pause shows (useRoomTimeline, setFollowing): a
+   neighbour that grew to its real height with the list already inside it would push the rows on screen down. */
 .event-chunk { display: flow-root; content-visibility: auto; contain-intrinsic-block-size: auto 820px; }
 .event-chunk-rows { display: flow-root; margin: 0; padding: 0; list-style: none; }
 .event-list[data-following] > .event-chunk:not(:last-child) > .event-chunk-rows {
