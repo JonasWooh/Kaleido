@@ -103,7 +103,9 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
     </ul>
     <MessageActions list={listRef} find={findEvent} selfUid={selfUid} onRepeat={repeat} />
 
-    {jump.mounted && (
+    {/* Placed from the list's own end: whatever stands below the list (the composer, open or folded, one line or
+        several, with or without a notice) is as tall as it is. */}
+    {jump.mounted && <div className="jump-anchor">
       <button
         type="button"
         className={`jump-latest${jump.closing ? ' is-leaving' : ''}`}
@@ -119,6 +121,6 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
         <ArrowDown size={14} aria-hidden />
         {jumpLabel.current}
       </button>
-    )}
+    </div>}
   </>
 })

@@ -73,9 +73,12 @@ export function registerHistoryIpc({ handle, mainWindow: getMainWindow, archive,
   handle(IPC.historyContext, async (roomId: number, seq: number, around?: number) => (await savedHistory()).context(roomId, seq, around))
   handle(IPC.historySessions, async (roomId: number) => (await savedHistory()).sessions(roomId))
   // Asked before a shorter keep-for limit is saved. What waits in the queue is new, so nothing is saved first.
+  // null: the records are not reachable. The limit still applies to them once they are, so a count of this run's
+  // temporary file would promise far fewer deletions than will happen.
   handle(IPC.historyExpiredCount, (days: unknown, roomId: unknown) => {
     if (!validHistoryKeepDays(days) || !days) throw new Error('无效的保留时间')
     if (roomId != null && (typeof roomId !== 'number' || !Number.isSafeInteger(roomId) || roomId < 1)) throw new Error('无效的房间号')
+    if (temporary()) return null
     return roomId == null ? archiveClient.expiredCount(days, Object.keys(ownLimits?.() ?? {}).map(Number)) : archiveClient.expiredCount(days, [], roomId)
   })
   handle(IPC.historyExport, async (options: HistoryExportOptions) => {

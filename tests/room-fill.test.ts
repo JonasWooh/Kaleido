@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import type { RoomInfo, SuperChatEvent } from '../src/shared/types'
 import type { RoomView } from '../src/renderer/src/useRooms'
-import { fillRoomView, lacksPinned, RoomFiller } from '../src/renderer/src/roomFill'
+import { fillRoomView, lacksPinned, refreshedRoomInfo, RoomFiller } from '../src/renderer/src/roomFill'
 
 const sc = (id: string): SuperChatEvent => ({ kind: 'superchat', id, roomId: 456, ts: Date.now(), uid: 1, uname: 'A', text: 'hi', price: 30, seconds: 60 } as SuperChatEvent)
 const fallback: RoomInfo = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '', title: '', titleUnavailable: true, liveStatus: 1 }
@@ -28,6 +28,18 @@ test('a later read adds the pinned SCs and the missing details, never the live s
   // Nothing new: the same object, so nothing renders again.
   expect(fillRoomView(filled, full)).toBe(filled)
   expect(fillRoomView(room, { ...full, roomId: 1 })).toBe(room)
+})
+
+test('a 刷新 read through the fallback keeps the name and avatar shown; a full one replaces them', () => {
+  const { superChats: _, ...read } = full
+  const shown = { ...read, title: '旧标题', liveStatus: 1 as const }
+  // Under risk control: room_init, and the batch lookup refused too.
+  expect(refreshedRoomInfo(shown, { ...fallback, title: '旧标题', titleUnavailable: false })).toMatchObject({ anchorName: '主播', anchorFace: full.anchorFace,
+    superChatCapability: 'enabled', areaId: 3, title: '旧标题', liveStatus: 1 })
+  // A full read without an avatar does not blank one either; a new name replaces the old one.
+  expect(refreshedRoomInfo(shown, { ...read, anchorName: '改名', anchorFace: undefined, liveStatus: 0 })).toMatchObject({ anchorName: '改名', anchorFace: full.anchorFace, liveStatus: 0 })
+  // Nothing known yet: the fallback's empty name stays empty, and no avatar key appears.
+  expect(refreshedRoomInfo(fallback, fallback)).toEqual(fallback)
 })
 
 function harness() {

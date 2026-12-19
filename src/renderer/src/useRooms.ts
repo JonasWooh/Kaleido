@@ -9,7 +9,7 @@ import type { ChatEvent, RoomEventBatch, RoomInfo, RoomStatus } from '@shared/ty
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { mergeSuperChats, type PinnedSuperChat } from './superChats'
-import { fillRoomView, RoomFiller } from './roomFill'
+import { fillRoomView, refreshedRoomInfo, RoomFiller } from './roomFill'
 import { onRoomEvents } from './roomEvents'
 import { DEFAULT_LIVE_MESSAGE_LIMIT, liveMessageLimit, sampleMessageMemory } from '@shared/messageMemory'
 
@@ -83,7 +83,7 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
       const { superChats = [], ...info } = action.info
       return rooms.map((r) =>
         r.info.roomId === info.roomId
-          ? { ...r, info: { ...r.info, ...info }, status: { ...r.status, liveStatus: info.liveStatus, title: info.title },
+          ? { ...r, info: refreshedRoomInfo(r.info, info), status: { ...r.status, liveStatus: info.liveStatus, title: info.title },
               superChats: mergeSuperChats(r.superChats, superChats) }
           : r,
       )

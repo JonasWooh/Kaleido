@@ -154,7 +154,8 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   latestDraft.current = draft
   const [leaving, setLeaving] = useState(false)
   // A shorter keep-for limit removes records for good once saved, so 保存 asks first, with how many there are now.
-  const [asking, setAsking] = useState<{ days: number; count?: number }>()
+  // count null: the records' folder is not connected, and the limit reaches it once it is.
+  const [asking, setAsking] = useState<{ days: number; count?: number | null }>()
   const countRequest = useRef(0)
   useEffect(() => () => { countRequest.current++ }, [])
   const stopAsking = (): void => { countRequest.current++; setAsking(undefined) }
@@ -448,7 +449,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             <span className="settings-leave-confirm" role="status">有未保存的修改</span>
             <ConfirmActions label="放弃未保存的修改" action="放弃修改" cancel="继续编辑" onCancel={() => setLeaving(false)} onConfirm={() => { if (!busyRef.current) close() }}/>
           </> : asking && section !== 'transfer' ? <>
-            <span className="settings-keep-confirm" role="status">早于 {asking.days} 天的记录会被删除，无法恢复{asking.count === undefined ? '' : `（现有 ${asking.count.toLocaleString('zh-CN')} 条）`}</span>
+            <span className="settings-keep-confirm" role="status">早于 {asking.days} 天的记录会被删除，无法恢复{asking.count === undefined ? '' : asking.count === null ? '（原记录盘未连接，连接后也会删除）' : `（现有 ${asking.count.toLocaleString('zh-CN')} 条）`}</span>
             <ConfirmActions label="缩短记录保留时间" action="确认保存" onCancel={stopAsking} onConfirm={() => void save(true)}/>
           </> : <>
             {!valid && <span className="settings-invalid" role="status">请先修改左侧标记的项目</span>}

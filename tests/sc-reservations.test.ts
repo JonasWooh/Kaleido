@@ -4,6 +4,7 @@ import { normalizeScReservationRequest, parseTitleKeywords, titleMatches, type S
 import type { RevenueQuote, RevenueReceipt, RoomInfo, RoomStatus } from '../src/shared/types'
 import { PAYMENTS_LOCKED, PAYMENTS_LOCKED_RESERVATION } from '../src/shared/payments'
 import { SUPER_CHAT_CLOSED } from '../src/shared/superChatEligibility'
+import { RevenueService } from '../src/main/bili/revenue'
 
 const HOUR = 3600_000
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
@@ -983,5 +984,50 @@ test('a manual payment during preparation discards its quote; new quotes still r
     expect(reads).toBe(2)
     expect(submits).toBe(action === 'available' ? 1 : 0)
     expect(f.latest()[0].phase).toBe(action === 'available' ? 'sent' : 'failed')
+  }
+})
+
+// The real RevenueService refuses while the exit question is open (app-lifecycle.ts pauses both); the stand-in pay above cannot.
+test('the exit question opened during the payment\'s own reads sends it back to waiting; 取消 counts a full countdown again', async () => {
+  for (const [during, answer] of [['quote', 'stay'], ['confirm', 'stay'], ['quote', 'quit'], ['confirm', 'quit']] as const) {
+    let clock = () => 0, walletHold: Promise<void> | undefined, postHold: Promise<void> | undefined
+    const posts: Record<string, string | number>[] = []
+    const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '日常杂谈', liveStatus: 1 } as RoomInfo
+    const revenue = new RevenueService({
+      room: async () => ({ ...room }), wallet: async () => { await walletHold; return { gold: 100_000 } },
+      gifts: async () => ({ gifts: [], tabs: [] }), bag: async () => [], tiers: async () => [{ ...tier }],
+      post: async (_room, _path, form, beforeSend) => { await postHold; beforeSend(); posts.push(form); return { code: 0, message: 'OK', data: { status: 5, order_id: 'o-1' } } },
+    }, async () => ({ uid: 123, csrf: 'csrf' }), () => clock(), undefined, () => true)
+    const f = fixture(payThroughRevenue(revenue))
+    clock = f.now
+    const lifecycle = { pause: () => { f.service.pause(); revenue.pause() }, resume: () => { revenue.resume(); f.service.resume() } }
+    await f.service.create(liveRequest())
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    if (during === 'quote') walletHold = held
+    else postHold = held
+    f.set({ live: 1 }); f.service.observe(456, 1)
+    await f.advance(15_000)
+    expect(f.latest()[0].phase).toBe('checking')
+    lifecycle.pause()
+    walletHold = postHold = undefined
+    release(); await f.advance(0)
+    expect(posts).toHaveLength(0)
+    expect(f.latest()[0]).toMatchObject({ phase: 'countdown', message: '等待退出确认', fireAt: undefined, countdownAt: undefined })
+    // Still asking: seen or not, it does not start.
+    f.service.countdownSeen(); await f.advance(30_000)
+    expect([posts.length, f.latest()[0].countdownAt]).toEqual([0, undefined])
+    if (answer === 'quit') {
+      f.service.dispose(); await f.advance(HOUR)
+      expect(posts).toHaveLength(0)
+      expect(f.latest()[0]).toMatchObject({ phase: 'cancelled', message: '应用已退出，预约已取消' })
+      continue
+    }
+    lifecycle.resume()
+    expect(f.latest()[0]).toMatchObject({ phase: 'countdown', countdownAt: f.now() + 10_000 })
+    await f.advance(9_999); expect(posts).toHaveLength(0)
+    await f.advance(1); expect(posts).toHaveLength(1)
+    expect(f.latest()[0].phase).toBe('sent')
+    await f.advance(HOUR); expect(posts).toHaveLength(1)
   }
 })

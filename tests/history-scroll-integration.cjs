@@ -47,6 +47,11 @@ module.exports = async ({ ui, data, send, win, image }) => {
   send('room:events', [{ roomId: 456, events: [event(2401)] }])
   await ui.wait('document.querySelector(".jump-latest").textContent.includes("1 条新消息")')
   assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=scroll-2401]")'), false, 'live arrivals leave the history window frozen')
+  // The button stands on the list's end, over the list and clear of what is below it. (It was once a fixed distance
+  // from the column's bottom, and lay across the composer's top edge once the composer had grown.)
+  await ui.settled('.room-slot')
+  const jumpPlace = await ui.evaluate('(()=>{const b=document.querySelector(".jump-latest").getBoundingClientRect(),l=document.querySelector(".event-list").getBoundingClientRect();return {above:Math.round(l.bottom-b.bottom),inside:b.top>l.top}})()')
+  assert.deepEqual(jumpPlace, { above: 12, inside: true }, 'the jump button sits just above the list\'s end')
   await ui.click('.jump-latest')
   await ui.wait('document.querySelector("[data-event-id=scroll-2401]") && !document.querySelector(".jump-latest")')
   console.log('PASS: upward history paging preserves variable-height rows through the bounded window.')

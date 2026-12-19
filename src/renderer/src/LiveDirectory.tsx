@@ -87,7 +87,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
   const mutedIds = useMemo(() => new Set(favorites.filter(room => room.dynamics === false).map(room => room.roomId)), [favorites])
   // Avatars found by an earlier opening show at once; the lookups that found them are not made again (favoriteLookups.ts).
   const [statuses,setStatuses]=useState<Record<number,DirectoryStatus|undefined>>(()=>favoriteLookups.faces()),[failures,setFailures]=useState<number[]>([])
-  const [query,setQuery]=useState(''),[loading,setLoading]=useState(false),[error,setError]=useState('')
+  const [query,setQuery]=useState(''),[loading,setLoading]=useState(false),[error,setError]=useState(''),[editorError,setEditorError]=useState(''),[offlineError,setOfflineError]=useState('')
   const [revision,setRevision]=useState(0),[busy,setBusy]=useState(false)
   const [editing,setEditing]=useState<number|null|undefined>(),[input,setInput]=useState(''),[name,setName]=useState('')
   const [removeId,setRemoveId]=useState<number>()
@@ -99,12 +99,12 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
   const openCard=(roomId:number,name:string,fresh:boolean):void=>{
     const work=track(roomId,()=>onAddRoom(roomId))
     if(!work)return
-    setError('')
     work.then(()=>{
       if(!fresh||!alive.current)return
       setLanded(current=>new Set(current).add(roomId))
       setTimeout(()=>{if(alive.current)setLanded(current=>{const next=new Set(current);next.delete(roomId);return next})},700)
-    },e=>{if(alive.current)setError(`${name} 打开失败：${errorText(e)}`)})
+    // A card's own failures are toasts: the card may be thousands of pixels down the list, far from any fixed place.
+    },e=>{if(alive.current)toast(`${name} 打开失败：${errorText(e)}`)})
   }
   const fetchedAt=useRef<Record<number,number>>({}),loadingRef=useRef(false)
   /** What the lookups below need to know of the newest render, without starting again when it changes. */
@@ -120,6 +120,8 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
   // The rooms, not the list: renaming a favorite or switching its 动态提醒 reads nothing again.
   const favoriteKey=mode==='favorites'?favorites.map(f=>f.roomId).join(','):''
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++}},[])
+  // The form says its own failure; one from an earlier opening is not shown again.
+  useEffect(()=>setEditorError(''),[editing])
   useEffect(()=>{
     const current=++generation.current,forced=force.current;force.current=false
     setError('');setFailures([])
@@ -208,7 +210,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     const rooms=[...start?.rooms??[]]
     for(const room of rooms)known.add(room.roomId)
     let page=start?.page??0,hasMore=true,added=0
-    setOfflineBusy(true);setError('')
+    setOfflineBusy(true);setOfflineError('')
     // The switch answers at once; the rooms follow, with 读取中… at the end of the list until they do.
     if(!start)setOffline({rooms:[],page:0,hasMore:true})
     try{
@@ -218,7 +220,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
         page=value.page;hasMore=value.hasMore
         for(const room of value.rooms)if(!known.has(room.roomId)){known.add(room.roomId);rooms.push(room);added++}
       }
-    }catch(e){if(run===offlineRun.current)setError(errorText(e))}
+    }catch(e){if(run===offlineRun.current)setOfflineError(errorText(e))}
     if(run!==offlineRun.current)return
     // What was read before a failed page stays; the button tries that page again.
     setOffline({rooms,page,hasMore});setOfflineBusy(false)
@@ -226,8 +228,8 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
   const commit=(next:FavoriteRoom[])=>{saveFavorites(next);setRemoveId(undefined)}
   const run=async(task:()=>Promise<void>)=>{
     if(lock.current)return
-    lock.current=true;setBusy(true);setError('')
-    try{await task()}catch(e){if(alive.current)setError(errorText(e))}finally{lock.current=false;if(alive.current)setBusy(false)}
+    lock.current=true;setBusy(true);setEditorError('')
+    try{await task()}catch(e){if(alive.current)setEditorError(errorText(e))}finally{lock.current=false;if(alive.current)setBusy(false)}
   }
   const save=()=>run(async()=>{
     if(!input.trim())throw Error('请输入直播间号或链接')
@@ -254,7 +256,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     try{
       if(favorites.length>=100)throw Error('最多收藏 100 个直播间')
       commit([...favorites,{roomId,name:anchorName}])
-    }catch(e){setError(errorText(e))}
+    }catch(e){toast(errorText(e))}
   }
   const removeFavorite=(roomId:number)=>{
     try{
@@ -299,7 +301,10 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     {editing!==undefined && mode==='favorites' && <form className="favorite-editor" onSubmit={e=>{e.preventDefault();void save()}}><div><strong>{editing===null?'添加直播间':'编辑收藏'}</strong><button type="button" className="icon-btn" aria-label="取消编辑收藏" disabled={busy} onClick={()=>setEditing(undefined)}><X size={14}/></button></div>
       <label>直播间号或链接<input aria-label="收藏直播间号或链接" autoFocus value={input} disabled={busy} onChange={e=>setInput(e.target.value)} maxLength={2048}/></label>
       <label>收藏名称<input aria-label="收藏名称" placeholder="留空使用主播昵称" value={name} disabled={busy} onChange={e=>setName(e.target.value)} maxLength={80}/></label>
+      {editorError && <div className="community-error" role="alert">{editorError}</div>}
       <button type="submit" className="primary" disabled={busy||!input.trim()}>{busy?'查询中…':'保存'}</button></form>}
+    {/* A failed read, above the list it would have filled (as 发现 says its own): below it, it was out of sight. */}
+    {error && <div className="community-error" role="alert">{error}</div>}
     {mode==='following' && !uid?<div className="community-empty"><span><Heart size={24}/></span><h3>登录后显示 B 站关注</h3><button type="button" className="primary" onClick={onLogin}><QrCode size={14}/>扫码登录</button></div>:<>
       {mode==='following' && following && <div className="directory-caption"><small>{items.filter(r=>r.liveStatus===1).length} 个直播中，{notLive} 个未开播</small>
         {/* A switch with one fixed label: on means they are listed. (It was a button whose label named the next action.) */}
@@ -342,7 +347,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
         <div className="favorite-tools">{mode==='favorites'?<>
           <button type="button" className="icon-btn" aria-label={`编辑收藏 ${room.name}`} disabled={busy} onClick={()=>{setEditing(room.roomId);setInput(String(room.roomId));setName(room.name)}}><Pencil size={14}/></button>
           <button type="button" className="icon-btn favorite-dynamics" aria-label={`${room.name} 的动态提醒`} aria-pressed={!mutedIds.has(room.roomId)} disabled={busy}
-            title={mutedIds.has(room.roomId)?'动态提醒已关闭，点击开启':'动态提醒已开启，点击关闭'} onClick={()=>{try{toggleDynamics(room.roomId)}catch(e){setError(errorText(e))}}}>{mutedIds.has(room.roomId)?<BellOff size={14}/>:<Bell size={14}/>}</button>
+            title={mutedIds.has(room.roomId)?'动态提醒已关闭，点击开启':'动态提醒已开启，点击关闭'} onClick={()=>{try{toggleDynamics(room.roomId)}catch(e){toast(errorText(e))}}}>{mutedIds.has(room.roomId)?<BellOff size={14}/>:<Bell size={14}/>}</button>
           <button type="button" className="icon-btn danger" aria-label={`移除收藏 ${room.name}`} disabled={busy} title="移除收藏" onClick={()=>setRemoveId(room.roomId)}><Trash2 size={14}/></button>
         </>:<button type="button" className="icon-btn favorite-star" aria-label={`${saved?'取消收藏':'收藏'} ${room.name}`} aria-pressed={saved} disabled={busy}
           onClick={()=>saved?setRemoveId(room.roomId):addFromFollowing(room.roomId,room.name)}><Star size={16}/></button>}</div></article>
@@ -350,8 +355,8 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
       {!visible.length && !loading && !offlineBusy && <div className="directory-empty"><Star size={24}/><h3>{query?'没有匹配的直播间':mode==='favorites'?'暂无收藏':notLive>0&&!offline?'关注的主播都没在直播':'没有关注的直播间'}</h3>{!query && mode==='favorites' && <p>点「添加收藏」输入房间号，或在「B 站关注」里点星标。</p>}
         {!query && mode==='following' && notLive>0 && !offline && <p>打开上面的「显示未开播」查看他们的直播间。</p>}</div>}
       {mode==='following' && offline && (offline.hasMore||offlineBusy) && <button type="button" className="directory-more" disabled={offlineBusy} onClick={()=>void loadOffline(offline)}>{offlineBusy?<><LoaderCircle size={14} className="spin"/>读取中…</>:'加载更多未开播'}</button>}
+      {mode==='following' && offline && offlineError && <div className="community-error" role="alert">{offlineError}</div>}
     </>}
-    {error && <div className="community-error" role="alert">{error}</div>}
     {hold!==undefined && <div aria-hidden style={{height:hold}}/>}
     {visible.length>0 && <DirectoryFooter shown={visible.length} live={visible.filter(room=>room.liveStatus===1).length}/>}
     </>}

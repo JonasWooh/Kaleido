@@ -8,7 +8,7 @@ import {
 } from '../shared/scReservation'
 import type { RevenueCatalog, RevenueQuote, RevenueReceipt, RoomInfo, RoomSendConfig, RoomStatus, ChatEvent, SendDanmakuResult, SuperChatTier } from '../shared/types'
 import { PAYMENTS_LOCKED, PAYMENTS_LOCKED_RESERVATION } from '../shared/payments'
-import type { RevenueService } from './bili/revenue'
+import { PaymentPaused, type RevenueService } from './bili/revenue'
 
 type Timer = ReturnType<typeof setTimeout>
 /** Failed fallback reads back off up to this interval so an outage never turns into a request storm. */
@@ -685,6 +685,12 @@ export class ScReservationService {
     } catch (err) {
       if (err instanceof ReservationPaymentBusy && !task.submitted && this.current(task)) {
         this.waitForPayment(task, true)
+        return
+      }
+      // The exit question opened during the payment's own reads (RevenueService refuses while it is asked): nothing was
+      // sent, so the SC goes back to waiting and counts a full countdown again once the question is answered「取消」.
+      if (err instanceof PaymentPaused && !task.submitted && this.current(task)) {
+        this.awaitCountdown(task, EXIT_PAUSE)
         return
       }
       // The last check before the POST found the countdown out of sight and put it back to waiting (see checkPayment).

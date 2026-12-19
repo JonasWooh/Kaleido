@@ -1,9 +1,11 @@
 import { readFile, rm } from 'node:fs/promises'
 import { safeStorage } from 'electron'
-import { atomicWrite } from '../atomic-file'
+import { atomicWrite, retryWhileHeld } from '../atomic-file'
 import type { SessionStorageStatus } from '../../shared/types'
 
 type Encryption = Pick<typeof safeStorage, 'decryptStringAsync' | 'encryptStringAsync' | 'isAsyncEncryptionAvailable'>
+
+const UNREADABLE = '本地登录信息无法读取（原文件已保留），请重新登录。'
 
 interface StoredSession {
   cookies: Record<string, string>
@@ -38,9 +40,14 @@ export class CookieJar {
     if (this.file) void rm(`${this.file}.tmp`, { force: true }).catch(() => {})
     let raw: Buffer
     try {
-      raw = await readFile(this.file)
-    } catch {
-      return // No stored session yet.
+      // Antivirus or the indexer may hold it for a moment at start; giving up at once would let guest cookies replace the login.
+      raw = await retryWhileHeld(() => readFile(this.file))
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return // No stored session yet.
+      this.preserveUnreadableSession = true
+      this.report({ mode: 'error', message: UNREADABLE })
+      console.warn('[cookies] stored session could not be read; the file is kept', err)
+      return
     }
     let json: string
     let reEncrypt = false
@@ -72,7 +79,7 @@ export class CookieJar {
     } catch (err) {
       this.cookies.clear()
       this.preserveUnreadableSession = true
-      this.report({ mode: 'error', message: '本地登录信息无法读取（原文件已保留），请重新登录。' })
+      this.report({ mode: 'error', message: UNREADABLE })
       if (decryptError) {
         console.warn('[cookies] stored session could not be decrypted (encryption key changed?); please log in again', decryptError)
       } else {

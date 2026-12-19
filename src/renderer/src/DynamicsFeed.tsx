@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom'
 import { DynamicCard } from './DynamicCard'
 import DynamicDetail from './DynamicDetail'
 import { ThumbnailImage } from './ThumbnailImage'
-import { errorMessage } from './toasts'
+import { errorMessage, toast } from './toasts'
 import { useDynamicsState } from './useDynamics'
 import { usePresence } from './usePresence'
 
@@ -237,7 +237,8 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
     if (alive.current) setMessage(result.added ? `又加载了 ${result.added} 条` : result.full ? '最多保留最近 300 条动态' : result.hasMore ? '这几页没有收藏主播的动态，可再试一次' : '没有更早的动态了')
   })
   const openRoom = useCallback((roomId: number) => {
-    onOpenRoom(roomId).then(onClose).catch(e => { if (alive.current) setError(`打开直播间失败：${errorMessage(e)}`) })
+    // A toast: the press is on a card anywhere down the list, or in the comments page, which covers the list.
+    onOpenRoom(roomId).then(onClose).catch(e => { if (alive.current) toast(`打开直播间失败：${errorMessage(e)}`) })
   }, [onOpenRoom, onClose])
   const pick = useCallback((uid: number) => setAuthor(current => current === uid ? undefined : uid), [])
 

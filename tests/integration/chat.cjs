@@ -382,6 +382,14 @@ exports.run = async context => {
     await ui.wait('getComputedStyle(document.querySelector("[data-event-id=own-row] .text")).color === "rgb(23, 24, 28)"')
     assert.equal(await copyColour(), plainColour, 'a custom bubble colour leaves the buttons on their plate as they were')
     await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.removeAttribute('data-custom-self-bubble');c.style.removeProperty('--self-bubble-bg');c.style.removeProperty('--self-bubble-fg')})()`)
+    // Without the message time the buttons still sit on the row's last line. (The line's end then had no height, and
+    // they hung half a plate above the row, over the row before it.)
+    const insideRow = () => ui.evaluate('(()=>{const row=document.querySelector("[data-event-id=own-row]").getBoundingClientRect(),p=document.querySelector("[data-event-id=own-row] .message-actions").getBoundingClientRect();return p.height>0&&p.top>=row.top-0.5&&p.bottom<=row.bottom+0.5})()')
+    assert.equal(await insideRow(), true, 'the buttons are inside their row')
+    await ui.evaluate(`document.querySelector('${column} .room-column').classList.add('hide-message-time');void 0`); await ui.frames()
+    assert.equal(await ui.evaluate('getComputedStyle(document.querySelector("[data-event-id=own-row] .ev-time")).display'), 'none')
+    assert.equal(await insideRow(), true, 'with the time hidden the buttons stay inside their row')
+    await ui.evaluate(`document.querySelector('${column} .room-column').classList.remove('hide-message-time');void 0`)
   } finally { await clock.restore() }
   const beforeRetry = data.sentDanmaku.length
   data.readConfig = () => { throw Error('模拟发送配置读取失败') }

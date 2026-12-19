@@ -3,6 +3,7 @@
 // fill for a faint white one, so in the light schemes it vanished under the pointer. Nothing looked at hover states
 // before: screenshots are taken at rest. See tests/support/hover.cjs for how a hover state is measured.
 // KALEIDO_HOVER_NOTES=1 also prints the controls that do not react to the pointer at all.
+const assert = require('node:assert/strict')
 const { ipcMain } = require('electron')
 const { setTimeout: delay } = require('node:timers/promises')
 const { hoverAudit } = require('../support/hover.cjs')
@@ -27,13 +28,28 @@ exports.run = async ({ ui, win, send, join, reservations, room }) => {
     send('room:events', [{ roomId: 456, events: [
       said('t1', 9, '第一条弹幕'), said('t2', 10, '带粉丝牌的弹幕', { medal: { name: '小粉蝾', level: 23, anchorUid: 789, color: '#5199ee' }, guardLevel: 3 }), said('t3', 123, '我自己发的一条'),
       { roomId: 456, id: 'sc1', ts: now, kind: 'superchat', uid: 4, uname: '氢化氢氧根', text: '一条醒目留言', price: 30, seconds: 600 },
-      { roomId: 456, id: 'sc2', ts: now, kind: 'superchat', uid: 6, uname: '第二位', text: '另一条', price: 100, seconds: 600 }] }])
-    await ui.wait(`document.querySelector('${column} [data-event-id="t3"]')`)
+      { roomId: 456, id: 'sc2', ts: now, kind: 'superchat', uid: 6, uname: '第二位', text: '另一条', price: 100, seconds: 600 },
+      // Most of its time used: the amount stands on what the chip's fill leaves behind.
+      { roomId: 456, id: 'sc3', ts: now - 540_000, kind: 'superchat', uid: 7, uname: '快到时间的', text: '快结束的一条', price: 500, seconds: 600 },
+      // Rows in colours of their own: each guard level's name, a 房管, a bubble colour, a guard card, a combo.
+      said('g1', 11, '总督的弹幕', { guardLevel: 1 }), said('g2', 12, '提督的弹幕', { guardLevel: 2 }), said('adm', 13, '房管的弹幕', { isAdmin: true }),
+      { ...said('bub', 14, '气泡色里的弹幕'), bubble: { color: '#3355aa' } },
+      { roomId: 456, id: 'gd1', ts: now, kind: 'guard', uid: 15, uname: '上舰的观众', guardLevel: 3, num: 1, unit: '月' }] }])
+    await ui.wait(`document.querySelector('${column} [data-event-id="gd1"]')`)
 
     await audit.run(async () => {
       await check('main window')
       // A message row with the pointer on it shows its copy and +1 buttons.
       await ui.hover(`${column} [data-event-id="t1"]`); await ui.frames(); await check('message row', `${column} [data-event-id="t1"]`)
+      // The viewer's own row has the copy button alone, on the same plate; with a pale bubble of their own choosing its
+      // dark text colour once reached that button (2026-12-18), which no walk over other people's rows could see.
+      await ui.hover(`${column} [data-event-id="t3"]`); await ui.frames(); await check('own message row', `${column} [data-event-id="t3"]`)
+      await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.setAttribute('data-custom-self-bubble','');c.style.setProperty('--self-bubble-bg','#b5e61d');c.style.setProperty('--self-bubble-fg','#17181c')})()`)
+      await ui.hover(`${column} [data-event-id="t3"]`); await ui.frames(); await check('own message row (pale bubble)', `${column} [data-event-id="t3"]`)
+      await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.setAttribute('data-custom-self-bubble','');c.style.setProperty('--self-bubble-bg','#1c2030');c.style.setProperty('--self-bubble-fg','#f4f5f7')})()`)
+      await ui.hover(`${column} [data-event-id="t3"]`); await ui.frames(); await check('own message row (dark bubble)', `${column} [data-event-id="t3"]`)
+      await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.removeAttribute('data-custom-self-bubble');c.style.removeProperty('--self-bubble-bg');c.style.removeProperty('--self-bubble-fg')})()`)
+      await ui.hover(`${column} [data-event-id="bub"]`); await ui.frames(); await check('message row in a bubble colour', `${column} [data-event-id="bub"]`)
 
       await ui.click(`${column} .sent-history-toggle`); await ui.wait('document.querySelector(".sent-history-picker:popover-open")'); await check('sent history', '.sent-history-picker')
       await ui.click(`${column} .sent-history-toggle`); await ui.wait('!document.querySelector(".sent-history-picker")')
@@ -114,6 +130,14 @@ exports.run = async ({ ui, win, send, join, reservations, room }) => {
       await ui.click('.wall-exit'); await ui.wait('!document.querySelector(".monitor-wall")')
 
       await ui.click(`${column} .room-header .focus-toggle`); await ui.wait(`document.querySelector('${column}.is-focused') && !document.documentElement.classList.contains('focus-morphing')`); await check('focus mode')
+      // The strip down the left edge brings the navigation's button out at its top. With the pointer on it far below,
+      // what is 20 px in from the edge there is still the page's own (the strip widened over it all the way down, and
+      // took the presses meant for the picture's pause button and the first button of the row below).
+      const low = await ui.evaluate('innerHeight-80')
+      win.webContents.sendInputEvent({ type: 'mouseMove', x: 3, y: low }); await ui.wait('document.querySelector(".focus-navigation-edge:hover")')
+      assert.deepEqual(await ui.evaluate(`({shown:getComputedStyle(document.querySelector('.focus-navigation-trigger')).opacity,below:!!document.elementFromPoint(20,${low}).closest('.focus-navigation-edge'),way:!!document.elementFromPoint(20,90).closest('.focus-navigation-edge')})`),
+        { shown: '1', below: false, way: true })
+      win.webContents.sendInputEvent({ type: 'mouseMove', x: 600, y: 300 }); await ui.wait('!document.querySelector(".focus-navigation-edge:hover")')
       await ui.click('.focus-navigation-toolbar')
       await ui.button('.focus-navigation-tabs', '直播列表')
       await ui.click('.focus-navigation [aria-label="移除收藏 收藏的主播0"]')

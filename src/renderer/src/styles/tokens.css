@@ -25,6 +25,17 @@
   --guard-1: #ff9d2e;
   --guard-2: #b07bff;
   --guard-3: #47a6ff;
+  /* The four above as text. Here they read as they are; the light schemes give a darker step of the same hue, since
+     on a white surface the fills are 1.8–3:1 (tests/palette.test.ts). Fills, rings and tints keep the colours above. */
+  --gold-text: #ffb027;
+  --guard-1-text: #ff9d2e;
+  --guard-2-text: #b07bff;
+  --guard-3-text: #47a6ff;
+
+  /* The scheme's own accent, under names nothing overrides. Controls drawn over a picture take the brighter brand colour
+     as their accent (player.css); a menu or panel that opens from them in the app's colours takes these back. */
+  --theme-accent: var(--accent);
+  --theme-accent-soft: var(--accent-soft);
 
   /* Room states keep the same meaning across accent palettes. */
   --room-offline: #a7adbb;
@@ -106,6 +117,10 @@
   --gift-purple: #7040af;
   --gift-gold: #8b5700;
   --gift-rose: #b82760;
+  --gold-text: #8b5700;
+  --guard-1-text: #9c4d00;
+  --guard-2-text: #6a3fd6;
+  --guard-3-text: #0b5cad;
   --brand: #a3d977;
   --brand-strong: #84c853;
   --brand-hover: #b5e38f;

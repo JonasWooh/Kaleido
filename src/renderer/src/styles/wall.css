@@ -11,7 +11,7 @@
 }
 .monitor-wall[hidden] { display: none; }
 .wall-grid { position: absolute; inset: 0; overflow: hidden; background: transparent; }
-.wall-tile { position: absolute; overflow: hidden; container-type: inline-size; background: #080808; }
+.wall-tile { position: absolute; overflow: hidden; container: wall-tile / size; background: #080808; }
 .wall-tile:has(> .player-surface.is-active) { background: transparent; }
 .wall-tile.is-selected { outline: 1px solid rgb(255 255 255 / 65%); outline-offset: -1px; }
 .wall-tile.is-listening { outline: 2px solid var(--brand); outline-offset: -2px; }
@@ -48,6 +48,9 @@
 .wall-tile .live-player-tag:not(.live-player-buffering, .shift-tag) { display: none; }
 .wall-tile .live-player-tag.shift-tag { top: 40px; pointer-events: none; }
 .wall-tile .live-player-buffering { left: auto; right: 8px; }
+/* The lottery pill is pressed for its details, and the buttons below come up in this same corner with the pointer:
+   the pill stands a row lower, so a press meant for it does not take the room off the wall. */
+.wall-tile .lottery-badges { top: 40px; }
 .wall-tile-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wall-tile-only { flex: none; padding: 0 6px; border-radius: 999px; background: rgb(255 255 255 / 18%); font-size: 11px; line-height: 16px; }
 /* Taking a room off the wall (and giving a wall-only room a column) come with the pointer, like the controls; a resting
@@ -231,14 +234,17 @@
   .wall-tile .listen-toggle.is-labeled { width: 28px; padding: 0; justify-content: center; }
   .wall-tile .listen-label { display: none; }
 }
+/* Not in fullscreen: the picture then fills the screen, while the container asked here is still the tile it came from. */
 @container (max-width: 360px) {
-  .wall-tile .wall-play-control,
-  .wall-tile .wall-focus-control,
-  .wall-tile .player-volume-control,
-  .wall-tile .live-player-buffer,
-  .wall-tile .enhancement-control,
-  .wall-tile .live-player-bar select,
-  .wall-tile .player-secondary { display: none; }
+  .wall-tile .live-player-stage:not(:fullscreen) :is(.wall-play-control, .wall-focus-control, .player-volume-control, .live-player-buffer, .enhancement-control, .live-player-bar select, .player-secondary) { display: none; }
+}
+/* A tile too short for a heading, a note and a button under the room's name (the row under the large picture is about
+   110 px): the note goes, the heading is smaller and keeps to two lines, and what is left starts below the name. */
+@container wall-tile (max-height: 150px) {
+  .wall-tile-state { justify-content: safe center; gap: 6px; padding: 36px 12px 8px; }
+  .wall-tile-state strong { display: -webkit-box; overflow: hidden; font-size: 13px; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .wall-tile-state span { display: none; }
+  .wall-tile-state button { flex: none; min-height: 26px; padding: 2px 10px; }
 }
 
 /* Room columns ⇄ wall as one movement (wallMorph.ts). Parts are named for one transition and sorted by class:
