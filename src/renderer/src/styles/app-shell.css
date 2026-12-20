@@ -52,6 +52,13 @@
 .topbar :is(.dynamics-trigger, .account > .icon-btn) { width: var(--bar-control); height: var(--bar-control); min-height: var(--bar-control); }
 .wall-trigger svg { flex: none; }
 .account-hint { color: var(--text-3); font-size: 12px; }
+/* 登录状态未确认 gives way as the bar narrows, after the address box has: its words end in an ellipsis, then only its icon
+   is left (the words are its title). It used to go at one width (760 px), so a narrower window had nothing to say it,
+   and a little wider (761–815 px) it pushed the QR button past the bar's end. The account area may shrink for it. */
+.account:has(> .account-hint.is-unconfirmed) { min-width: 0; }
+.account-hint.is-unconfirmed { display: inline-flex; align-items: center; gap: 4px; min-width: 16px; overflow: hidden; }
+.account-hint.is-unconfirmed > svg { flex: none; }
+.account-hint.is-unconfirmed > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Logging in or out swaps these in place. */
 .account-chip, .account-hint, .account-hint ~ button { animation: fade-in var(--dur) var(--ease-out); }
 .account-chip {
@@ -87,6 +94,17 @@
 .toast-stack { position: fixed; right: 16px; bottom: 16px; z-index: 30; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: min(380px, calc(100vw - 32px)); pointer-events: none; }
 .toast-stack[data-position^='top'] { top: 16px; bottom: auto; --toast-enter-y: -8px; }
 .toast-stack[data-position$='left'] { left: 16px; right: auto; align-items: flex-start; --toast-exit-x: -12px; }
+/* An open drawer (community.css: 446 px, 14 px in from its edge) keeps every corner's notices off it: they stay in the
+   rest of the window, narrower if they must be, instead of covering its last row and its footer. A sibling selector
+   (the stacks follow the drawer in App.tsx), not :has() on the page, which every new message would make the browser
+   check again. Only where the window leaves a notice 200 px beside the drawer (700 px): narrower, and the smallest
+   window at 125 % is 576 px, the drawer takes nearly all of it, and a notice squeezed into what is left was 84 px wide
+   or nothing at all; there it stays in its corner, over the drawer, for its few seconds. */
+@media (min-width: 700px) {
+  .drawer-backdrop:not([hidden]) ~ .toast-stack { --drawer-clear: calc(min(446px, 100vw - 28px) + 30px); max-width: min(380px, calc(100vw - var(--drawer-clear) - 16px)); }
+  .drawer-backdrop.side-right:not([hidden]) ~ .toast-stack[data-position$='right'] { right: var(--drawer-clear); }
+  .drawer-backdrop.side-left:not([hidden]) ~ .toast-stack[data-position$='left'] { left: var(--drawer-clear); }
+}
 .toast {
   display: flex;
   align-items: flex-start;

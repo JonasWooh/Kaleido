@@ -1,7 +1,8 @@
 /* Who the money goes to. Deliberately the loudest thing in the panel's title bar, so a wrong room is noticed before paying. */
 .revenue-target.is-payee { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; margin-top: 4px; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); animation: payee-ring 900ms var(--ease-out) 120ms; }
 .revenue-target.is-payee b { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.revenue-target.is-payee small { flex: none; font-size: 11px; font-weight: 400; opacity: 0.8; }
+/* Set apart from the name by size and weight alone: faded to 0.8 it read at 3.2–3.8:1 on the pill. */
+.revenue-target.is-payee small { flex: none; font-size: 11px; font-weight: 400; }
 @keyframes payee-ring { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } to { box-shadow: 0 0 0 8px transparent; } }
 .revenue-payee { padding: 1px 8px; border-radius: var(--radius-xs); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .revenue-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; padding: 4px; border-radius: 999px; background: var(--surface-2); }
@@ -288,7 +289,8 @@
 }
 .gift-card:hover:not(:disabled, [aria-pressed='true']) { transform: translateY(-2px); border-color: var(--border-strong); background: var(--surface-2); box-shadow: var(--shadow-md); }
 .gift-card img, .gift-img-placeholder { width: 46px; height: 46px; object-fit: contain; transition: transform var(--dur) var(--ease-spring); }
-.gift-card:hover:not(:disabled) img { transform: scale(1.08); }
+/* The chosen card's picture stays as chosen under the pointer (this rule outweighed that one and took it from 1.1 to 1.08). */
+.gift-card:hover:not(:disabled, [aria-pressed='true']) img { transform: scale(1.08); }
 .gift-card[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-soft); }
 .gift-card[aria-pressed='true'] img { transform: scale(1.1); }
 .gift-name { width: 100%; overflow: hidden; color: var(--text); font-size: 12px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }

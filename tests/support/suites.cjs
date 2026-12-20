@@ -16,6 +16,8 @@ const helpers = [
   [/^scroll-follow-integration$/, ['follow']],
   [/^(text-fit-integration|support\/fit)$/, ['fit']],
   [/^support\/hover$/, ['hover', 'dynamics', 'hoverplayer']],
+  // The look for covered controls runs in every scenario's waits; the hover walk looks at every surface, chat is quick.
+  [/^support\/cover$/, ['chat', 'hover']],
   [/^room-strip-integration$/, ['rooms']],
   [/^(player|overlay-video|reorder|wall-[\w-]+)-integration$/, ['player']],
 ]

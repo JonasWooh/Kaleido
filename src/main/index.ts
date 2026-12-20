@@ -1,6 +1,7 @@
 import { createWindow, loadRenderer } from './app-window'
 import { installApplicationMenu } from './app-menu'
 import { installAppLifecycle } from './app-lifecycle'
+import { replacesPage } from './reconnect'
 import { createIpcHandler, handleWithEvent, markIpcPage } from './ipc-handler'
 import { createPlayerRuntime } from './player-runtime'
 import { registerPreferencesIpc, registerHistoryIpc, registerLedgerIpc } from './data-ipc'
@@ -858,6 +859,7 @@ app.whenReady().then(() => {
     overlay.yieldPicture(info.roomId)
     return popout.open({ roomId: info.roomId, title: info.anchorName || `直播间 ${info.roomId}`, subtitle: info.title, liveStatus: info.liveStatus })
   })
+  handle(IPC.popoutDrag, (roomId: unknown, dx: unknown, dy: unknown, first: unknown) => popout.drag(roomId, dx, dy, first))
   handle(IPC.popoutClose, () => popout.close())
   handle(IPC.overlayState, () => overlay.state())
   handle(IPC.overlayOpen, (roomId: unknown) => {
@@ -890,8 +892,11 @@ app.whenReady().then(() => {
   }
   // Left by any means, it is no longer the page's.
   mainWindow.on('leave-full-screen', () => { fullscreenByPage = false })
-  mainWindow.webContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument) { auth.cancelQr(); dynamicsPush.open = false }
+  const mainContents = mainWindow.webContents
+  // Only a navigation that goes ahead: a file dropped on the window leaves the page, its QR login and its open
+  // dynamics panel as they are.
+  mainContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument && replacesPage(mainContents, details.url)) { auth.cancelQr(); dynamicsPush.open = false }
   })
   mainWindow.webContents.on('render-process-gone', () => auth.cancelQr())
   ;({ relaunch, reopenAfterQuit } = installAppLifecycle({ mainWindow, saveSession: () => { auth.cancelQr(); auth.dispose(); return jar.flush() }, onClosed: () => { auth.cancelQr(); mainWindow = null },

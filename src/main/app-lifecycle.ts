@@ -1,5 +1,6 @@
 import { app, dialog, powerMonitor, type Notification } from 'electron'
 import { installSessionEnd } from './session-end'
+import { replacesPage } from './reconnect'
 import { setReloadGuard, type UiWindow } from './layered-window'
 import { describeActiveWork } from './exit-guard'
 import { withNativeDialog } from './native-dialog'
@@ -119,7 +120,7 @@ export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageR
   // Reloads/crashes never leave a sender running without its visible controls.
   // Reservations too: their countdown (the last chance to cancel) must always be on screen.
   mainWindow.webContents.on('did-start-navigation', (details) => {
-    if (!details.isMainFrame || details.isSameDocument) return
+    if (!details.isMainFrame || details.isSameDocument || !replacesPage(mainWindow.webContents, details.url)) return
     suspendPageSends(reloadReason)
     if (!asking && !closing) resume()
     // Window full screen is entered and left from the focus stage and the wall, and the page that asked for it is the

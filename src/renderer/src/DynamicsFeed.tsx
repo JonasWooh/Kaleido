@@ -166,7 +166,8 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
     setReading(author)
     setError(undefined)
     const timer = setTimeout(() => {
-      window.api.dynamics.author(author).catch(e => { if (active) setError(errorMessage(e)) })
+      // A notice: the avatar pressed is at the top, and below the list (where it was said) is out of sight.
+      window.api.dynamics.author(author).catch(e => { if (active) toast(`读取动态失败：${errorMessage(e)}`) })
         .finally(() => { if (active) setReading(undefined) })
     }, 180)
     return () => { active = false; clearTimeout(timer) }
@@ -235,10 +236,11 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
     return () => observer.disconnect()
   }, [items.length, limit])
 
-  const run = async (kind: 'refresh' | 'more' | 'enable', task: () => Promise<void>): Promise<void> => {
+  /** `failed`: where its failure is said; by default under the list, beside 加载更早的动态 (or under 开启). */
+  const run = async (kind: 'refresh' | 'more' | 'enable', task: () => Promise<void>, failed: (message: string) => void = setError): Promise<void> => {
     if (busy) return
     setBusy(kind); setError(undefined); setMessage(undefined)
-    try { await task() } catch (e) { if (alive.current) setError(errorMessage(e)) }
+    try { await task() } catch (e) { if (alive.current) failed(errorMessage(e)) }
     finally { if (alive.current) setBusy(undefined) }
   }
   const more = () => run('more', async () => {
@@ -283,8 +285,8 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
   const detailAuthor = shownDetail && byUid.get(shownDetail.uid)
   const checking = selected ? reading === selected.uid || busy === 'refresh' : state.checking
   const checkedAt = selected ? selected.checkedAt : state.checkedAt
-  // The last round failed (network, a changed response): said until the next one succeeds. A person's own read says
-  // its failure below the list instead.
+  // The last round failed (network, a changed response): said until the next one succeeds. A person's own read or check
+  // says its failure in a notice instead.
   const failedAt = !selected && !checking ? state.failedAt : undefined
   return <div className="dynamics-feed" ref={root}>
     {detailPresence.mounted && shownDetail && panel && createPortal(<DynamicDetail key={shownDetail.id} item={shownDetail}
@@ -301,7 +303,7 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
           if (author !== undefined) return window.api.dynamics.refresh(author)
           // A failed check is on the status line (it comes with the state); not said a second time below the list.
           await window.api.dynamics.refresh().catch(() => {})
-        })}/>
+        }, message => toast(`检查失败：${message}`))}/>
       <button type="button" className="icon-btn" aria-label="提醒设置" title="提醒设置" onClick={onOpenSettings}><Settings size={16}/></button>
     </div>
     {authors.length > 0 && <div className="dynamic-authors" role="group" aria-label="按主播筛选">

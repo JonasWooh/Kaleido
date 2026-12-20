@@ -53,6 +53,10 @@
 /* The lottery pill is pressed for its details, and the buttons below come up in this same corner with the pointer:
    the pill stands a row lower, so a press meant for it does not take the room off the wall. */
 .wall-tile .lottery-badges { top: 40px; }
+/* In a short tile that row reaches the control bar (under about 98 px with one pill, 130 with two): the bar is above
+   the pills while it shows, so a press meant for 全屏 does not open a lottery, and lets them through once it has gone
+   (it takes no pointer then). */
+.wall-tile .live-player-bar { z-index: 3; }
 .wall-tile-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wall-tile-only { flex: none; padding: 0 6px; border-radius: 999px; background: rgb(255 255 255 / 18%); font-size: 11px; line-height: 16px; }
 /* Taking a room off the wall (and giving a wall-only room a column) come with the pointer, like the controls; a resting
@@ -237,9 +241,11 @@
 .wall-drag-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wall-gesture-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
+/* Neither here nor in the rule below in full screen: the picture then fills the screen, while the container asked is
+   still the tile it came from. */
 @container (max-width: 440px) {
-  .wall-tile .listen-toggle.is-labeled { width: 28px; padding: 0; justify-content: center; }
-  .wall-tile .listen-label { display: none; }
+  .wall-tile .live-player-stage:not(:fullscreen) .listen-toggle.is-labeled { width: 28px; padding: 0; justify-content: center; }
+  .wall-tile .live-player-stage:not(:fullscreen) .listen-label { display: none; }
 }
 /* Not in fullscreen: the picture then fills the screen, while the container asked here is still the tile it came from. */
 @container (max-width: 360px) {
@@ -252,6 +258,12 @@
   .wall-tile-state strong { display: -webkit-box; overflow: hidden; font-size: 13px; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .wall-tile-state span { display: none; }
   .wall-tile-state button { flex: none; min-height: 26px; padding: 2px 10px; }
+}
+/* Shorter still (the smallest tiles are about 90 px): one line of heading and closer spacing. Two lines did not fit
+   under 111 px, and the column squeezed the heading instead, cutting through a line (14 px of a 17.55 px one at 90). */
+@container wall-tile (max-height: 110px) {
+  .wall-tile-state { gap: 4px; padding-bottom: 4px; }
+  .wall-tile-state strong { -webkit-line-clamp: 1; }
 }
 
 /* Room columns ⇄ wall as one movement (wallMorph.ts). Parts are named for one transition and sorted by class:

@@ -102,7 +102,7 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
       {historyLoading && <li className="history-skeleton" aria-hidden><span /><span /><span /></li>}
       <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} preferences={preferences} ordinals={ordinals} deleted={deletedSuperChats} />
     </ul>
-    <MessageActions list={listRef} find={findEvent} selfUid={selfUid} onRepeat={repeat} />
+    <MessageActions list={listRef} find={findEvent} selfUid={selfUid} onRepeat={repeat} waiting={repeating} />
 
     {/* Placed from the list's own end: whatever stands below the list (the composer, open or folded, one line or
         several, with or without a notice) is as tall as it is. */}

@@ -170,6 +170,7 @@ export const IPC = {
   windowFullscreenChanged: 'window:fullscreen-changed',
   popoutState: 'popout:state',
   popoutOpen: 'popout:open',
+  popoutDrag: 'popout:drag',
   popoutClose: 'popout:close',
   popoutChanged: 'popout:changed',
 } as const

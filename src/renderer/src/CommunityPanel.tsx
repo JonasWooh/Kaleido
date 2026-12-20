@@ -8,6 +8,7 @@ import { useSwapIn } from './useSwapIn'
 import type { LiveRoomSnapshot } from '@shared/live'
 import type { LiveStatus } from '@shared/types'
 import { useDynamicsUnread } from './useDynamics'
+import { toast } from './toasts'
 
 const DynamicsFeed = lazy(() => import('./DynamicsFeed'))
 
@@ -38,7 +39,8 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, dynamicPo
   const dynamicsUnread = useDynamicsUnread()
   const [medals, setMedals] = useState<MedalPage>()
   const [roomId, setRoomId] = useState(rooms[0]?.roomId ?? 0)
-  const [loading, setLoading] = useState(false), [error, setError] = useState<string>(), [feedback, setFeedback] = useState('')
+  const [loading, setLoading] = useState(false), [error, setError] = useState<string>(), [moreError, setMoreError] = useState<string>()
+  const [feedback, setFeedback] = useState('')
   const [busy, setBusy] = useState(false), [revision, setRevision] = useState(0)
   const lock = useRef(false), alive = useRef(true), loadGeneration = useRef(0)
   const forceReload = useRef(false), medalContext = useRef(0)
@@ -53,7 +55,7 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, dynamicPo
   useEffect(() => { if (!rooms.some(r => r.roomId === roomId)) setRoomId(rooms[0]?.roomId ?? 0) }, [rooms, roomId])
   useEffect(() => {
     const generation = ++loadGeneration.current
-    setError(undefined); setFeedback('')
+    setError(undefined); setMoreError(undefined); setFeedback('')
     if (tab !== 'medals' || !uid || !roomId) { setLoading(false); return }
     setLoading(true)
     if (tab === 'medals' && medalContext.current!==roomId) { setMedals(undefined);medalContext.current=roomId }
@@ -67,27 +69,31 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, dynamicPo
     return () => { loadGeneration.current++ }
   }, [tab, uid, context, revision])
 
-  const act = async (task: () => Promise<void>) => {
+  const act = async (task: () => Promise<void>, failed: (message: string) => void) => {
     if (lock.current) return
-    const generation=loadGeneration.current
-    lock.current = true; setBusy(true); setError(undefined)
-    try { await task() } catch (e) { if (alive.current && generation===loadGeneration.current) setError(errorText(e)) }
+    lock.current = true; setBusy(true); setError(undefined); setMoreError(undefined)
+    try { await task() } catch (e) { if (alive.current) failed(errorText(e)) }
     finally { lock.current = false; if (alive.current) setBusy(false) }
   }
-  const wear = (medal: FanMedal | null) => act(async () => {
+  // A row anywhere down a long list: the failure is a notice, in sight wherever the row is, and 重试 wears that medal
+  // again (it used to reload the list and leave the medal as it was).
+  const wear = (medal: FanMedal | null): Promise<void> => act(async () => {
     const generation=loadGeneration.current
     const result = await window.api.community.wear(roomId, medal?.id ?? null)
     if (!alive.current || generation!==loadGeneration.current) return
     const items = result.items.map(m => ({ ...m, wearing: m.id === medal?.id }))
     if (medal && !items.some(m => m.id === medal.id)) items.unshift({ ...medal, wearing: true })
     setMedals({ ...result, items }); setFeedback(medal ? `已佩戴「${medal.name}」` : '已摘下粉丝牌')
-  })
-  const more = () => act(async () => {
-    if (!medals?.hasMore) return
+  }, message => toast(`${medal ? '佩戴' : '摘下'}失败：${message}`, 'error', { action: { label: '重试', run: () => void wear(medal) } }))
+  const more = () => {
     const generation=loadGeneration.current
-    const next = await window.api.community.medals(roomId, medals.page + 1)
-    if (alive.current && generation===loadGeneration.current) setMedals({ ...next, items: [...new Map([...medals.items, ...next.items].map(m => [m.id, m])).values()] })
-  })
+    // Said under 加载更多, where the press was; that button is the way to try again.
+    return act(async () => {
+      if (!medals?.hasMore) return
+      const next = await window.api.community.medals(roomId, medals.page + 1)
+      if (alive.current && generation===loadGeneration.current) setMedals({ ...next, items: [...new Map([...medals.items, ...next.items].map(m => [m.id, m])).values()] })
+    }, message => { if (generation===loadGeneration.current) setMoreError(message) })
+  }
   const current = medals?.items.find(m => m.wearing)
   return <CommunityOverlay open={active} title={labels[tab ?? 'following']} side={side} scrollHeading={tab === 'following'} onClose={onClose} header={
     <nav className="community-tabs" aria-label="面板">
@@ -111,17 +117,19 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, dynamicPo
             : <Empty icon={Medal} title="请先打开一个直播间" />}
           {roomId > 0 && <>
             <div className="wearing-medal"><div><small>当前佩戴</small>{current ? <MedalBadge medal={current} /> : <strong>{loading?'加载中…':medals?.hasMore?'不在已加载的列表里':'未佩戴'}</strong>}</div>{current && <button type="button" disabled={busy || loading} onClick={()=>void wear(null)}>摘下</button>}</div>
+            {/* A failed read, above the list it would have filled (as in 直播列表): below a long list it was out of sight. */}
+            {error && <div className="community-error" role="alert"><p>{error}</p><button type="button" disabled={busy || loading} onClick={refresh}>重试</button></div>}
             {loading ? <div className="community-loading" role="status"><LoaderCircle className="spin" size={20} />加载中…</div> : medals?.items.length ? <div className="medal-list">
               {medals.items.map(m => <button type="button" className="medal-row" key={m.id} aria-pressed={m.wearing} disabled={busy || m.wearing} onClick={()=>void wear(m)}>
                 <MedalBadge medal={m} /><span className="medal-anchor">{m.anchorName}</span><span className="medal-action">{m.wearing ? <><Check size={14} />佩戴中</> : '佩戴'}</span>
               </button>)}
             </div> : !error && <Empty icon={Medal} title="暂无粉丝牌" />}
             {medals?.hasMore && <button type="button" className="community-more" disabled={busy} onClick={()=>void more()}>{busy ? '加载中…' : '加载更多'}</button>}
+            {moreError && <div className="community-error" role="alert">{moreError}</div>}
             <p className="community-caption">点击即佩戴，会同步到 B 站账号。</p>
           </>}
         </>}
       </>}
-      {error && <div className="community-error" role="alert"><p>{error}</p>{<button type="button" disabled={busy || loading} onClick={refresh}>重试</button>}</div>}
       {feedback && <div className="community-feedback" role="status"><Check size={14} />{feedback}</div>}
     </div>
   </CommunityOverlay>

@@ -169,16 +169,27 @@
 .entry-hint-anchor:has(.gift-ticker) .entry-hint { top: 26px; }
 /* Lottery: a small official icon with a countdown at the corner of the picture. */
 .lottery-badges { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
-/* Without a picture it hangs from the anchor's top edge into the room-folds row above (RoomColumn.tsx): beside 本场排行
-   while that is folded, under the ranking at the foot of its panel while open. Over the list's top right corner it lay on
-   the first row's time and buttons (a click meant for +1 opened Bilibili), the 「正在看本地记录」 note's date and the
-   entry hint. The pills stand side by side there, each 「直播间有新抽奖」 to the left of its own over the row. */
-.lottery-badges.placement-chat { top: auto; bottom: 3px; right: 12px; flex-direction: row-reverse; align-items: center; }
-.lottery-badges.placement-chat .lottery-badge-row { position: relative; }
-.lottery-badges.placement-chat .lottery-popup { position: absolute; top: 50%; right: calc(100% + 6px); transform: translateY(-50%); }
-/* The row and the panel leave the pills their room: the 本场排行 button keeps to its words, the panel adds a foot. */
-.room-folds:has(+ .entry-hint-anchor .lottery-badges) .room-fold-toggle[aria-expanded='false'] { flex: 0 1 auto; }
-.room-folds:has(+ .entry-hint-anchor .lottery-badges) .room-fold-panel { padding-bottom: 36px; }
+/* Without a picture the pills stand in the 本场排行 row (RoomColumn.tsx), after the button and in the row's own flow, in
+   the order they are read and tabbed to. Over the list's top right corner they lay on the first row's time and buttons (a
+   click meant for +1 opened Bilibili); laid over this row from its right end, three or more covered the button or ran
+   out of the column, and with the ranking open they needed a foot under it that came and went with them. What does not
+   fit beside the button folds into 「+N」 (LotteryBadges.tsx measures); a folded pill keeps its width, unseen. */
+.lottery-badges.placement-chat { position: relative; top: auto; right: auto; flex: 1 1 0; min-width: 0; flex-direction: row; justify-content: flex-end; align-items: center; }
+.lottery-badges.placement-chat > .lottery-badge-row { position: relative; flex: none; white-space: nowrap; }
+.lottery-badges.placement-chat > .is-folded { position: absolute; top: 0; right: 0; width: max-content; visibility: hidden; }
+/* A pill's details opened before it folded stay readable until dismissed. */
+.lottery-badges.placement-chat .lottery-details { visibility: visible; }
+/* The button keeps to its words while the pills are there. */
+.room-fold-bar:has(> .lottery-badges) > .room-fold-toggle { flex: none; }
+/* 「新抽奖」 lies over the pill's own icon and countdown for its six seconds, not beside it: there it covered the next
+   pill or the button. The ⓘ stays in view, and a press on the note still reaches the countdown under it. */
+.lottery-badges.placement-chat .lottery-popup { position: absolute; z-index: 1; inset: 0 26px 0 0; display: grid; place-items: center; overflow: hidden; padding: 0 4px; border-radius: 999px 0 0 999px; background: rgb(12 14 20); box-shadow: none; animation-name: lottery-note; }
+@keyframes lottery-note { 0% { opacity: 0; } 5%, 92% { opacity: 1; } 100% { opacity: 0; } }
+.lottery-more { flex: none; min-width: 26px; min-height: 26px; padding: 0 8px; border: 0; border-radius: 999px; background: rgb(12 14 20 / 68%); box-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 2px 8px rgb(0 0 0 / 22%); color: #fff; font: 600 11px/1 var(--font-num); font-variant-numeric: tabular-nums; pointer-events: auto; }
+.lottery-more:hover:not(:disabled) { border-color: transparent; background: rgb(12 14 20 / 84%); color: #fff; }
+.lottery-more.is-folded { position: absolute; top: 0; right: 0; visibility: hidden; }
+.lottery-more-list { position: fixed; inset: 8px 8px auto auto; margin: 0; padding: 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow-lg); pointer-events: auto; }
+.lottery-more-list:popover-open { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .lottery-badge-row { display: flex; align-items: center; gap: 6px; }
 /* One dark pill over the picture or the chat: the countdown (opens Bilibili) and, past a hairline, the ⓘ (details here). */
 .lottery-pill { position: relative; display: inline-flex; align-items: stretch; border-radius: 999px; background: rgb(12 14 20 / 68%); box-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 2px 8px rgb(0 0 0 / 22%); color: #fff; pointer-events: auto; }
@@ -197,7 +208,7 @@
 .lottery-details.kind-red { --lottery: var(--danger); --lottery-ink: var(--danger-text); }
 .lottery-details:popover-open { animation: fade-up 150ms var(--ease-out); }
 .lottery-details header { display: flex; align-items: center; gap: 10px; padding: 12px 14px 12px; background: color-mix(in srgb, var(--lottery) 10%, transparent); border-bottom: 1px solid var(--border); }
-.lottery-details header .lottery-icon { width: 36px; height: 36px; border-radius: var(--radius); background: color-mix(in srgb, var(--lottery) 18%, var(--surface-1)); color: color-mix(in srgb, var(--lottery) 70%, var(--text)); }
+.lottery-details header .lottery-icon { width: 36px; height: 36px; border-radius: var(--radius); background: color-mix(in srgb, var(--lottery) 18%, var(--surface-1)); color: var(--lottery-ink); }
 .lottery-details header > div { min-width: 0; display: grid; gap: 2px; }
 .lottery-details header small { color: color-mix(in srgb, var(--lottery-ink) 60%, var(--text-2)); font-size: 11px; font-weight: 600; }
 .lottery-details header strong { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -234,7 +245,12 @@ button.rank-name:hover { color: var(--accent); }
 .ev-highlight { box-shadow: inset 2px 0 0 var(--gold); --row-fill: color-mix(in srgb, var(--gold) 12%, transparent); background: var(--row-fill); }
 /* Rows that paint over their own background (an SC card's two blocks, a bubble's artwork or colour, the account's own
    danmaku) would hide that tint and bar: on them the mark is a line around the row, drawn above what the row holds. */
-:is(.ev-sc, .ev-danmaku:is(.has-bubble, .has-color-bubble, .self)).ev-highlight { outline: 2px solid var(--gold); outline-offset: -2px; }
+/* In the text step of gold: the fill was 1.8:1 on the light schemes' pale rows. */
+:is(.ev-sc, .ev-danmaku:is(.has-bubble, .has-color-bubble, .self)).ev-highlight { outline: 2px solid var(--gold-text); outline-offset: -2px; }
+/* No one colour stands out from all of an SC card: its head is pale and its body any tier's colour (gold on a pale head
+   was 1.4–1.7:1, on ¥100's gold body 1.06:1). A second line just outside the card lies on the list's own surface, where
+   it does (9.9:1 dark, 6.1:1 light). It replaces the bar, which the card's blocks covered anyway. */
+.ev-sc.ev-highlight { box-shadow: 0 0 0 2px var(--gold-text); }
 .text-mark { padding: 0 1px; border-radius: var(--radius-2xs); background: color-mix(in srgb, var(--gold) 34%, transparent); color: inherit; }
 /* Local history tools. The width is the panel's: set on the scrolling body (.history-tools) it made the body 560 px wide
    inside a 460 px panel that hides overflow, and every tab was cut off on the right. */
@@ -290,7 +306,7 @@ button.rank-name:hover { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   .gift-ticker, .gift-ticker-count, .lottery-pill::after, .lottery-details:popover-open { animation: none; }
   .gift-ticker-line { transition: none; }
-  .lottery-popup { animation: none; }
+  .lottery-popup, .lottery-badges.placement-chat .lottery-popup { animation: none; }
 }
 .entry-hint { position: absolute; top: 8px; right: 12px; width: min(340px, calc(100% - 24px)); display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: color-mix(in srgb, var(--surface-1) 94%, transparent); box-shadow: var(--shadow-md); backdrop-filter: blur(8px); pointer-events: none; opacity: 1; transform: translateY(0); transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), display 160ms allow-discrete; }
 .entry-hint[hidden] { display: none; opacity: 0; transform: translateY(-6px); }
@@ -323,8 +339,7 @@ button.rank-name:hover { color: var(--accent); }
   .topbar { gap: 6px; padding-inline: 8px; }
   .account { gap: 4px; }
   .wall-trigger > span, .layout-chip-label, .account-name { display: none; }
-  /* 登录状态未确认 too: at 720 px it put the bar some 55 px past the window. 重试 keeps its title. */
-  .account-hint { display: none; }
+  /* 登录状态未确认 stays: it narrows to its icon as needed (app-shell.css). */
   .join-form { min-width: 132px; }
   /* Their popovers hang from the bar's right edge rather than from their chip: the 400 px 布局 menu under a chip about
      400 px from the left ran out of the window on the left. */

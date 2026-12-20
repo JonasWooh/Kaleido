@@ -30,4 +30,9 @@
   .settings-nav [role='tab'][aria-selected='true'], .settings-nav [role='tab'][aria-selected='true']:hover:not(:disabled) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   /* The rank panel's chosen tab is a tint and the accent too (community.css), both taken away. */
   .rank-tabs button[role='tab'][aria-selected='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  /* The same for the line picked in 最近发送 (composer.css, the pointer's tint too), the chosen 表情包 tab (a tint and an
+     accent edge), the room strip's chips of the rooms in view (activity.css) and 预约 while reserved danmaku wait
+     (revenue.css): each was a tint and the accent, and looked like the rest. The pointer's forms keep it. */
+  :is(.sent-history-picker [role='option'][aria-selected='true'], .emoticon-tabs button[aria-selected='true'], .room-chip.is-visible, .reserve-danmaku-trigger.is-active),
+  :is(.sent-history-picker [role='option'][aria-selected='true'], .emoticon-tabs button[aria-selected='true'], .room-chip.is-visible, .reserve-danmaku-trigger.is-active):hover:not(:disabled) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }

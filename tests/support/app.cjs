@@ -145,7 +145,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     // host as the app's does. player-dom.ts is not here: the picture windows it would allow are refused below.
     'player:host': () => ({ hidden: false }),
     'player:playback-state': () => data.playback ?? ({ mode: 'multi-single', limit: 3, rooms: [], revision: 0 }),
-    'assets:get': () => ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
+    // `data.assets`: Bilibili's decorations for a scenario that draws them (the hover walk's bubble picture).
+    'assets:get': () => data.assets ?? ({ wealthMedals: {}, bubbles: {}, guardIcons: {}, rankIcons: {} }),
     'display:update': value => overlay.setDisplay(value),
     // `data.joinGate(id)`: a scenario holds a join open (and decides how it ends) to act while the room is still opening.
     'room:join': async input => { const id = Number(input); data.joins.push(id); await data.joinGate?.(id); data.rooms.add(id); return { ...room, roomId: id } },

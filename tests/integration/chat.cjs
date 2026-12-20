@@ -368,6 +368,29 @@ exports.run = async context => {
     await ui.evaluate(`(()=>{const row=document.querySelector("[data-event-id=repeat]"),p=${JSON.stringify(picture)};row.classList.add('has-bubble');for(const mode of ['dark','light'])for(const key in p)row.style.setProperty('--bubble-'+mode+'-'+key,p[key])})()`)
     await ui.wait('getComputedStyle(document.querySelector("[data-event-id=repeat]")).borderImageSource.startsWith("url(")')
     const pictureRow = await painted('repeat', 6)
+    assert.equal(await ui.evaluate('getComputedStyle(document.querySelector("[data-event-id=repeat] .message-actions")).borderRadius'), '8px')
+    // Reuse the live pair of buttons at widths on both sides of the sticker's wrap point.
+    assert.deepEqual(await ui.evaluate(`(()=>{
+      const source=document.querySelector('[data-event-id=repeat]'),lab=document.createElement('div'),errors=[]
+      lab.style.cssText='position:fixed;left:-1000px;top:0';document.body.append(lab)
+      const list=document.createElement('ul');list.className='event-list';lab.append(list)
+      const row=source.cloneNode(true);row.removeAttribute('data-event-id');row.classList.add('is-sticker');list.append(row)
+      const img=document.createElement('span');img.style.cssText='width:56px;height:56px;flex:none'
+      const end=row.querySelector('.message-end'),host=end.querySelector('.message-actions'),buttons=[...host.childNodes]
+      row.querySelector('.ev-line').replaceChildren(img,end)
+      try {
+        for(const hidden of [true,false])for(const width of [128,156,184,212,260]){
+          lab.classList.toggle('hide-message-time',hidden);lab.style.width=width+'px'
+          host.replaceChildren()
+          const height=row.offsetHeight,before=img.getBoundingClientRect()
+          host.append(...buttons)
+          const p=host.getBoundingClientRect(),r=img.getBoundingClientRect()
+          if(row.offsetHeight!==height||before.top!==r.top||before.left!==r.left||p.width<48||
+             (p.top<r.bottom&&p.left<r.right+4)||p.right>row.getBoundingClientRect().right)errors.push({width,hidden})
+        }
+      } finally { lab.remove() }
+      return errors
+    })()`), [], 'sticker and actions stay clear without reflow on hover, with or without the time')
     assert.ok(!sameColour(pictureRow.row, plainRow.row), 'the bubble picture is painted in the row')
     assert.ok(sameColour(pictureRow.plate, pictureRow.row), `the plate of a row in a bubble picture is the picture's middle colour: ${JSON.stringify(pictureRow)}`)
     await shot('plate-bubble-picture')
@@ -401,6 +424,16 @@ exports.run = async context => {
     await ui.wait(`document.querySelector('${rowRepeat}')`)
     const repeatState = selector => ui.evaluate(`(()=>{const b=document.querySelector('${selector}');return [b.getAttribute('aria-disabled'),b.getAttribute('title')||b.dataset.tipTitle]})()`)
     assert.deepEqual(await repeatState(rowRepeat), ['true', '上一条 +1 未完成'], 'the row\'s +1 is marked unavailable and says why')
+    // The pointer is told too: the dimmed button takes it and its tooltip says why. (It let the pointer through to the
+    // text below, so only the keyboard heard the reason.)
+    {
+      const at = await ui.evaluate(`(()=>{const r=document.querySelector('${rowRepeat}').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)
+      assert.equal(await ui.evaluate(`document.elementFromPoint(${at.x},${at.y})?.closest('button')===document.querySelector('${rowRepeat}')`), true, 'the dimmed +1 is under the pointer')
+      win.webContents.sendInputEvent({ type: 'mouseMove', ...at })
+      await ui.wait('document.querySelector(".app-tooltip:popover-open")?.textContent==="上一条 +1 未完成"')
+      win.webContents.sendInputEvent({ type: 'mouseMove', ...await ui.evaluate('(()=>{const r=document.querySelector("[data-event-id=repeat-b] .text").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()') })
+      await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
+    }
     // As Enter on it would: nothing is queued behind the one waiting.
     await ui.evaluate(`document.querySelector('${rowRepeat}').click();void 0`)
     await clock.advance(1500)
@@ -458,6 +491,23 @@ exports.run = async context => {
     await ui.evaluate(`document.querySelector('${column} .room-column').classList.add('hide-message-time');void 0`); await ui.frames()
     assert.equal(await ui.evaluate('getComputedStyle(document.querySelector("[data-event-id=own-row] .ev-time")).display'), 'none')
     assert.equal(await insideRow(), true, 'with the time hidden the buttons stay inside their row')
+    // A last line with under 8 px to spare keeps the line's end on it, so the row is as tall as one without it. The end
+    // has no width with the time hidden, and its 8 px margin alone dropped it to a line of its own: the row grew by an
+    // empty line. Measured on a copy of the row, out of sight in a copy of the list, with text grown until it fits.
+    const spareRow = () => ui.evaluate(`(()=>{const list=document.querySelector('${column} .event-list'),row=list.querySelector('[data-event-id=own-row]')
+      const lab=list.cloneNode(false);Object.assign(lab.style,{position:'absolute',left:'0',top:'0',width:list.clientWidth+'px',height:'auto',visibility:'hidden'});list.parentElement.append(lab)
+      const copy=row.cloneNode(true);copy.removeAttribute('data-event-id');copy.querySelector('.message-actions').replaceChildren();lab.append(copy)
+      const text=copy.querySelector('.text'),end=copy.querySelector('.message-end'),line=copy.querySelector('.ev-line'),mark=document.createElement('span');end.before(mark)
+      let spare=-1
+      for(let n=0;n<400&&spare<0;n++){text.textContent='自己说的'+'i'.repeat(n);const s=line.getBoundingClientRect().right-mark.getBoundingClientRect().right;if(s>0.5&&s<7.5)spare=s}
+      const withEnd=copy.getBoundingClientRect().height;end.remove();const without=copy.getBoundingClientRect().height;lab.remove()
+      return {found:spare>0,extra:Math.round((withEnd-without)*10)/10}})()`)
+    const wasCompact = await ui.evaluate(`document.querySelector('${column} .room-column').classList.contains('density-compact')`)
+    for (const compact of [false, true]) {
+      await ui.evaluate(`document.querySelector('${column} .room-column').classList.toggle('density-compact',${compact});void 0`)
+      assert.deepEqual(await spareRow(), { found: true, extra: 0 }, `${compact ? 'compact' : 'normal'} density: a full last line takes no extra line for its end`)
+    }
+    await ui.evaluate(`document.querySelector('${column} .room-column').classList.toggle('density-compact',${wasCompact});void 0`)
     await ui.evaluate(`document.querySelector('${column} .room-column').classList.remove('hide-message-time');void 0`)
     // The 房管 tag on a bubble of the user's colour reads like the bubble's text, whatever the theme: in the theme's gold
     // it was about 1.4:1 on a pale bubble in the dark theme, and the light schemes' dark gold sank into a dark bubble.

@@ -37,30 +37,23 @@ function Buttons({ event, selfUid, onRepeat, waiting }: { event: Danmaku; selfUi
  * own, which is moved into the current row's `.message-actions`; so the styles, their place in the row and the tab
  * order inside the row are what they were, and nothing is added to or taken from the rows React renders.
  */
-export function MessageActions({ list, find, selfUid, onRepeat }: {
+export function MessageActions({ list, find, selfUid, onRepeat, waiting = false }: {
   list: RefObject<HTMLElement | null>
   /** The message a row shows, by its id. */
   find: (id: string) => ChatEvent | undefined
   selfUid: number
   /** Without it there is no +1 (a read-only preview). */
   onRepeat?: (message: RepeatMessage) => void
+  /**
+   * A +1 on its way. RoomMessages marks the list with it (data-repeating) in the same render, rather than the rows, so no
+   * row renders for it; only these buttons do. (A MutationObserver on the list followed that attribute until 2026-12-19.)
+   */
+  waiting?: boolean
 }) {
   const [items] = useState(() => { const element = document.createElement('span'); element.className = 'message-actions-items'; return element })
   const [target, setTarget] = useState<{ host: HTMLElement; event: Danmaku }>()
-  // A +1 on its way: RoomColumn marks the list (data-repeating) rather than the rows, so no row renders for it. This
-  // follows that one attribute of the list, which changes twice per +1.
-  const [waiting, setWaiting] = useState(false)
   const lookup = useRef(find)
   lookup.current = find
-  useEffect(() => {
-    const element = list.current
-    if (!element) return
-    const mark = (): void => setWaiting(element.hasAttribute('data-repeating'))
-    mark()
-    const marks = new MutationObserver(mark)
-    marks.observe(element, { attributes: true, attributeFilter: ['data-repeating'] })
-    return () => marks.disconnect()
-  }, [list])
   useEffect(() => {
     const element = list.current
     if (!element) return
@@ -76,7 +69,19 @@ export function MessageActions({ list, find, selfUid, onRepeat }: {
       const row = focused && active?.matches(':focus-visible') ? focused : hovered ?? focused
       const host = row?.querySelector<HTMLElement>('.message-actions') ?? null
       const event = row && host ? lookup.current(row.dataset.eventId ?? '') : undefined
-      setTarget(current => !host || event?.kind !== 'danmaku' ? undefined : current?.host === host && current.event === event ? current : { host, event })
+      const covered = host !== null && event?.kind === 'danmaku' && underNote(host)
+      setTarget(current => !host || event?.kind !== 'danmaku' || covered ? undefined : current?.host === host && current.event === event ? current : { host, event })
+    }
+    // The 「正在看本地记录」 note (RoomMessages.tsx) lies over the right end of the top row, where the buttons go. Under it
+    // they could not be seen and could still be pressed: a +1 of a saved danmaku into the live room. That row gets none
+    // while the note is over their place. Read once per row the pointer or the keyboard comes to, and only with the note up.
+    const underNote = (host: HTMLElement): boolean => {
+      const note = element.parentElement?.querySelector<HTMLElement>(':scope > .history-reading > span')
+      if (!note) return false
+      const at = host.getBoundingClientRect(), over = note.getBoundingClientRect()
+      // Without the buttons in it the place has no size yet: it is as wide as copy and +1 (22 px each, 4 apart, its ring).
+      const left = at.width ? at.left : at.right - 50, top = at.height ? at.top : at.top - 12, bottom = at.height ? at.bottom : at.top + 12
+      return left < over.right && at.right > over.left && top < over.bottom && bottom > over.top
     }
     const over = (event: Event): void => { const row = rowOf(event.target); if (row !== hovered) { hovered = row; choose() } }
     const leave = (): void => { if (hovered) { hovered = null; choose() } }

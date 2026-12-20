@@ -207,19 +207,20 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
    * that was never on screen stands at a placeholder height.
    *
    * The attribute is written here and not by the render. It goes in the task of the wheel or key that pauses, before
-   * the browser scrolls for it, and the list is laid out there and then: the chunks next to the screen take their real
-   * heights while they are still above it, where the browser's scroll anchoring keeps what is being read in place. Left
-   * for the next render, or for the end of a held gesture, the list would already be moving into such a chunk as it
-   * grows, and the rows on screen would be pushed down by the difference: several hundred pixels at once (2026-12-19).
+   * the browser scrolls for it. The chunks above the viewport must take their real heights before the user
+   * can scroll into them. Chromium does not always adjust scrollTop for that change after a batch of arrivals.
    */
   const setFollowing = (following: boolean): void => {
     stuckRef.current = following
     setStuck(following)
     const el = listRef.current
     if (!el || el.hasAttribute('data-following') === following) return
+    // Keep the newest row anchored through this layout only. A drag or an interrupted glide
+    // may already be away from the bottom, in which case we must leave that position alone.
+    const pinned = !following && atEnd(el)
     el.toggleAttribute('data-following', following)
-    // Reading the list's box lays it out now. The baseline moves with it: this was layout, not the user.
-    baseline.current = boxOf(el)
+    if (pinned) place(el.scrollHeight)
+    else baseline.current = boxOf(el)
   }
   useLayoutEffect(() => { listRef.current?.toggleAttribute('data-following', stuckRef.current) }, [])
   /** An upward wheel or key has frozen the window, but the list has not moved up yet (see holdForGesture). */

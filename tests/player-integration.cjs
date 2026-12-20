@@ -198,6 +198,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       overlay.yieldPicture(id)
       return popout.open({ roomId: id, title: rooms.get(id).anchorName, liveStatus: 1 })
     },
+    'popout:drag': (_event, roomId, dx, dy, first) => popout.drag(roomId, dx, dy, first),
     'popout:close': () => { if (faults.popoutClose) throw Error('模拟小窗收回失败'); return popout.close() }, 'window:fullscreen': () => false,
   })) handle(channel, fn)
   const preload = join(built, 'preload/index.js')

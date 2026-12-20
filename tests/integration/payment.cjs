@@ -162,6 +162,52 @@ exports.run = async context => {
     await ui.wait('!document.querySelector(".reserve-chip")')
   } finally { await ui.evaluate('window.reservationClock.restore();void 0') }
 
+  // A Windows contrast theme takes away the tint and the accent that said which line of 最近发送 is picked, which
+  // 表情包 tab is chosen, which rooms the strip's chips have in view and that 预约 has danmaku waiting: each takes the
+  // system's Highlight instead, at rest and under the pointer. The scheme is emulated; read after the 900 ms that any
+  // colour change could take. The history line (and a chip, if the strip is not shown for one room) is put in for it.
+  send('sc-reservation:changed', [{ id: 'forced-danmaku', revision: 1, action: 'danmaku', roomId: room.roomId, anchorUid: room.anchorUid,
+    anchorName: room.anchorName, uid: 123, tierId: 0, price: 0, totalGold: 0, text: '对比度主题', trigger: { kind: 'time', at: Date.now() + 3600_000, requireLive: false },
+    createdAt: Date.now(), expiresAt: Date.now() + 3600_000, phase: 'waiting' }])
+  await ui.wait('document.querySelector(".room-slot .reserve-danmaku-trigger.is-active")')
+  await ui.click('.room-slot .emoticon-toggle'); await ui.wait('document.querySelector(".emoticon-picker:not([hidden]) .emoticon-tabs button[aria-selected=true]")')
+  const chosen = ['#forced-history [aria-selected=true]', '.emoticon-picker:not([hidden]) .emoticon-tabs button[aria-selected=true]', '.room-chip.is-visible', '.room-slot .reserve-danmaku-trigger.is-active']
+  const forced = await withDebugger(context.win.webContents, ui, async () => {
+    const send = (method, params) => context.win.webContents.debugger.sendCommand(method, params)
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+    await ui.evaluate(`(()=>{const history=document.createElement('div');history.className='sent-history-picker';history.id='forced-history';history.popover='manual'
+      history.innerHTML='<ul role="listbox"><li><button type="button" role="option" aria-selected="true">甲</button></li><li><button type="button" role="option" aria-selected="false">乙</button></li></ul>'
+      document.body.append(history);history.showPopover()
+      if(!document.querySelector('.room-chip.is-visible')){const chip=document.createElement('button');chip.type='button';chip.className='room-chip is-visible';chip.id='forced-chip';chip.textContent='主播';document.body.append(chip)}
+      const system=document.createElement('i');system.id='forced-system';system.style.cssText='position:fixed;forced-color-adjust:none;background:Highlight;color:HighlightText';document.body.append(system)})()`)
+    try {
+      await new Promise(resolve => setTimeout(resolve, 900))
+      const states = []
+      for (const hover of [[], ['hover']]) {
+        const { root } = await send('DOM.getDocument', { depth: 0 })
+        const nodes = await Promise.all(chosen.map(selector => send('DOM.querySelector', { nodeId: root.nodeId, selector })))
+        await Promise.all(nodes.map(({ nodeId }) => send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: hover })))
+        await ui.frames()
+        states.push(await ui.evaluate(`(()=>{const look=el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.color]}
+          return {system:look(document.getElementById('forced-system')),chosen:${JSON.stringify(chosen)}.map(selector=>look(document.querySelector(selector))),
+            other:look(document.querySelector('#forced-history [aria-selected=false]'))}})()`))
+        await Promise.all(nodes.map(({ nodeId }) => send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] })))
+      }
+      return states
+    } finally {
+      await ui.evaluate('for(const id of ["forced-history","forced-chip","forced-system"])document.getElementById(id)?.remove();void 0')
+      await send('Emulation.setEmulatedMedia', { features: [] })
+    }
+  })
+  for (const [index, { system: [highlight, highlightText], chosen: states, other }] of forced.entries()) {
+    assert.notEqual(highlight, highlightText)
+    assert.deepEqual(states, chosen.map(() => [highlight, highlightText]), index ? 'under the pointer' : 'at rest')
+    if (!index) assert.notEqual(other[0], highlight, 'a line not picked stays plain')
+  }
+  await ui.click('.room-slot .emoticon-toggle'); await ui.wait(`document.querySelector('.room-slot .emoticon-toggle').getAttribute('aria-expanded')==='false'`)
+  send('sc-reservation:changed', [])
+  await ui.wait('!document.querySelector(".reserve-chip")')
+
   await require('./reservation-setup.cjs')({ ui, data, room, reservations })
   await ui.click('.action-sc'); await ui.click('.sc-tier[data-tier-id="30"]')
   await ui.fill('.revenue-modal textarea', '预约测试', 'HTMLTextAreaElement'); await ui.click('.sc-reserve')
@@ -230,6 +276,24 @@ exports.run = async context => {
     for(let el=pill.parentElement;el&&el!==document.body;el=el.parentElement){const s=getComputedStyle(el);if(s.overflowX==='visible'&&s.overflowY==='visible')continue
       const b=el.getBoundingClientRect();if(r.left-8<b.left||r.top-8<b.top||r.right+8>b.right||r.bottom+8>b.bottom)out.push(el.tagName.toLowerCase()+'.'+el.className)}
     return out})()`), [], 'the payee ring has room')
+  // Its small words (赠送对象, the room number) read at 4.5:1 on the pill in each scheme: faded to 0.8 they were 3.2–3.8:1.
+  // Read 900 ms after each switch, past any colour change.
+  const payeeContrast = [], scheme = await ui.evaluate('({theme:document.documentElement.dataset.theme,palette:document.documentElement.dataset.palette})')
+  for (const [theme, palette] of [['dark', 'pink'], ['light', 'green'], ['light', 'pink'], ['light', 'purple']]) {
+    await ui.evaluate(`document.documentElement.dataset.theme=${JSON.stringify(theme)};document.documentElement.dataset.palette=${JSON.stringify(palette)};void 0`)
+    await new Promise(resolve => setTimeout(resolve, 900))
+    payeeContrast.push(await ui.evaluate(`(()=>{
+      const canvas=document.createElement('canvas');canvas.width=canvas.height=1;const g=canvas.getContext('2d',{willReadFrequently:true})
+      const paint=layers=>{g.clearRect(0,0,1,1);for(const [fill,alpha] of layers){g.globalAlpha=alpha;g.fillStyle=fill;g.fillRect(0,0,1,1)}g.globalAlpha=1;return [...g.getImageData(0,0,1,1).data].slice(0,3)}
+      const luminance=rgb=>rgb.map(v=>{v/=255;return v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4}).reduce((sum,v,i)=>sum+v*[0.2126,0.7152,0.0722][i],0)
+      const ratio=(a,b)=>{const [hi,lo]=[luminance(a),luminance(b)].sort((x,y)=>y-x);return (hi+0.05)/(lo+0.05)}
+      const small=document.querySelector('.revenue-target.is-payee small'),backs=[]
+      for(let el=small;el;el=el.parentElement){const c=getComputedStyle(el).backgroundColor;if(c==='rgba(0, 0, 0, 0)')continue;backs.unshift([c,1]);if(!/rgba/.test(c))break}
+      const back=paint(backs),ink=paint([...backs,[getComputedStyle(small).color,Number(getComputedStyle(small).opacity)]])
+      return ${JSON.stringify(theme + '/' + palette)}+' '+ratio(ink,back).toFixed(2)})()`))
+  }
+  await ui.evaluate(`(()=>{const d=document.documentElement.dataset,was=${JSON.stringify(scheme)};for(const key of ['theme','palette'])if(was[key]===undefined)delete d[key];else d[key]=was[key]})()`)
+  assert.deepEqual(payeeContrast.filter(entry => Number(entry.split(' ')[1]) < 4.5), [], `payee words: ${payeeContrast.join(', ')}`)
   assert.deepEqual(await ui.evaluate('(()=>{const p=document.querySelector(".floating-panel").getBoundingClientRect(),b=document.querySelector(".action-gift").getBoundingClientRect();return {above:p.bottom<=b.top,overlaps:p.left<=b.right&&p.right>=b.left}})()'), { above: true, overlaps: true })
   // A card with sub-options: they appear under the grid once it is chosen, the card's own gift first. The one chosen
   // is what is priced and reviewed; one that is not unlocked cannot be chosen.
@@ -243,6 +307,24 @@ exports.run = async context => {
   await ui.click('.gift-variants [data-gift-id="35640"]'); await ui.fill('.revenue-field input', '2')
   assert.deepEqual(await variants(), { items: ['送花花/默认 · 10 电池/false/false', '贴贴/15 电池/true/false', '摸摸头/粉丝团 5 级解锁/false/true'],
     amount: '本次扣除：30 电池（¥3）', presets: '1,10', card: 'true' })
+  // Under the pointer the chosen card stays as it is (its picture at 1.1, no lift); another card still lifts and grows.
+  await withDebugger(context.win.webContents, ui, async () => {
+    const send = (method, params) => context.win.webContents.debugger.sendCommand(method, params)
+    const hovered = async selector => {
+      const { root } = await send('DOM.getDocument', { depth: 0 })
+      const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector })
+      await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] })
+      try {
+        await ui.frames()
+        return await ui.evaluate(`(()=>{const card=document.querySelector(${JSON.stringify(selector)});return [getComputedStyle(card).transform,getComputedStyle(card.querySelector('img,.gift-img-placeholder')).transform]})()`)
+      } finally { await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] }) }
+    }
+    assert.deepEqual(await hovered('.gift-grid .gift-card[aria-pressed=true]'), ['none', 'matrix(1.1, 0, 0, 1.1, 0, 0)'])
+    // The same card not chosen (the only one on this tab; its state put back at once, before anything renders again).
+    await ui.evaluate('document.querySelector(".gift-grid .gift-card[aria-pressed=true]").id="gift-probe";document.getElementById("gift-probe").setAttribute("aria-pressed","false");void 0')
+    try { assert.deepEqual(await hovered('#gift-probe'), ['matrix(1, 0, 0, 1, 0, -2)', 'matrix(1.08, 0, 0, 1.08, 0, 0)']) }
+    finally { await ui.evaluate('(()=>{const probe=document.getElementById("gift-probe");probe.setAttribute("aria-pressed","true");probe.removeAttribute("id")})()') }
+  })
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'gift-variants')
   await ui.button('.revenue-modal .modal-actions', '下一步：核对订单'); await ui.wait('document.querySelector("[data-payment=true]")')
   assert.equal(await ui.evaluate(`(() => { const text = document.querySelector('.revenue-summary').textContent; return text.includes('贴贴 ×2') && text.includes('15 电池') && document.querySelector('[data-payment=true]').textContent.includes('¥3') })()`), true, 'the review names the sub-option and its price')

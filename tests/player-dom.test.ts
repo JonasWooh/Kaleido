@@ -20,6 +20,7 @@ class Emitter {
   once(event: string, fn: Handler) { return this.on(event, fn) }
   emit(event: string, ...args: unknown[]) { for (const fn of this.handlers.get(event) ?? []) fn(...args) }
 }
+const PAGE = 'file:///C:/app/renderer/index.html'
 class Contents extends Emitter {
   sent: [string, unknown][] = []
   throttling = true
@@ -30,6 +31,7 @@ class Contents extends Emitter {
   setBackgroundThrottling(value: boolean) { this.throttling = value }
   setWindowOpenHandler(fn: () => unknown) { this.openHandler = fn }
   isDestroyed() { return this.destroyed }
+  getURL() { return PAGE }
 }
 class Win extends Emitter {
   minimized = false
@@ -161,14 +163,17 @@ describe('pictures in the page: the main process side (player-dom.ts)', () => {
   // The overlay keeps its messages only until the next page declares itself and gives it a picture again.
   test('a reload, a crash or the end of the page takes the round back; a same-document navigation does not', () => {
     for (const end of [
-      (c: Contents) => c.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false }),
+      (c: Contents) => c.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: `${PAGE}#room` }),
       (c: Contents) => c.emit('render-process-gone', {}, { reason: 'crashed' }),
       (c: Contents) => c.emit('destroyed'),
     ]) {
       const { host, contents, log } = setup()
       host.declare(contents as never)
-      contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true })
-      contents.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false })
+      contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true, url: PAGE })
+      contents.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false, url: PAGE })
+      // Electron announces a navigation before the window refuses it (a file dropped on it): that page keeps its pictures.
+      contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'file:///C:/dropped.txt' })
+      contents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: 'https://example.com/' })
       expect(host.host as unknown).toBe(contents)
       log.length = 0
       end(contents)

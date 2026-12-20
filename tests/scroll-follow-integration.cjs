@@ -309,6 +309,36 @@ module.exports = async ({ ui, send, win, url, join, reads }) => {
   await join(457)
   await ui.click('.room-slot[data-room-id="456"] .focus-toggle')
   await ui.wait('document.querySelector(".focus-navigation-toolbar")')
+  // The main chat in focus mode, not the navigation preview. After a busy batch, laying out
+  // previously skipped chunks must not add their height change to the first upward step.
+  await ui.settled('.room-slot.is-focused')
+  const mainChat = '.room-slot.is-focused .room-column .event-list'
+  // Exercise the case where the browser does not compensate for reflow, independent of
+  // compositor timing. Only the app's own anchoring can keep the reading position here.
+  await ui.evaluate(`document.querySelector('${mainChat}').style.overflowAnchor='none';void 0`)
+  const focusPoint = await ui.evaluate(`(()=>{const b=document.querySelector('${mainChat}').getBoundingClientRect()
+    return {x:Math.round(b.left+b.width/2),y:Math.round(b.top+b.height/2)}})()`)
+  const precise = deltaY => input({ type: 'mouseWheel', ...focusPoint, deltaX: 0, deltaY, canScroll: true, hasPreciseScrollingDeltas: true })
+  const distance = () => ui.evaluate(`(()=>{const l=document.querySelector('${mainChat}');return l.scrollHeight-l.clientHeight-l.scrollTop})()`)
+  for (const count of [101, 108, 116, 124]) {
+    const prefix = 'focus-main-' + count
+    forward(many(prefix, count).map((row, i) => i % 3 ? row : { ...row, text: row.id + '一条会换行的弹幕'.repeat(6) }))
+    await shown(prefix + '-' + (count - 1))
+    await ui.frames(3)
+    assert(Math.abs(await distance()) < 2, 'the main chat starts at the newest row')
+    precise(18)
+    await ui.wait(`!document.querySelector('${mainChat}').hasAttribute('data-following')`)
+    forward(many(prefix + '-incoming', 4))
+    await ui.wait('document.querySelector(".room-slot.is-focused .jump-latest")?.textContent.includes("4 条新消息")')
+    await ui.frames(3)
+    const moved = await distance()
+    assert(Math.abs(moved - 18) < 2, `18 px up from the latest row in focus mode moved ${moved} px after ${count} messages`)
+    precise(-18)
+    await ui.wait(`document.querySelector('${mainChat}').hasAttribute('data-following')`)
+    await shown(prefix + '-incoming-3')
+  }
+
+  await ui.evaluate(`document.querySelector('${mainChat}').style.removeProperty('overflow-anchor');void 0`)
   await ui.click('.focus-navigation-toolbar')
   await ui.wait('document.querySelector(".focus-chat-preview")')
   const preview = '.focus-chat-preview .event-list'
@@ -328,7 +358,8 @@ module.exports = async ({ ui, send, win, url, join, reads }) => {
   // Thirty touchpad steps of 6 px up, a new message with each.
   for (let i = 0; i < 30; i++) {
     previewWheel(6, true)
-    await tell([told(`preview-step-${i}`)])
+    // Replacing a short row with a wrapped one changes the list height in the same frame as the wheel.
+    await tell([{ ...told(`preview-step-${i}`), text: '连续到达的长消息'.repeat(5) }])
     await ui.frames(1)
   }
   await ui.wait(`document.querySelector('${preview} [data-event-id="preview-step-29"]')`)
@@ -352,6 +383,8 @@ module.exports = async ({ ui, send, win, url, join, reads }) => {
   assert(back.fromEnd <= 1 && !back.latest, `scrolling down to the end follows again (${JSON.stringify(back)})`)
   // An upward wheel that moves nothing (a delta under a pixel) pauses nothing: the next message is followed.
   await ui.evaluate(`document.querySelector('${preview}').dispatchEvent(new WheelEvent('wheel',{deltaY:-0.25,bubbles:true,cancelable:true}));void 0`)
+  await tell([{ ...told('preview-during-nudge'), text: '没有滚动时到达的长消息'.repeat(5) }])
+  await ui.wait(`document.querySelector('${preview} [data-event-id="preview-during-nudge"]')`)
   await delay(400)
   await tell([told('preview-after-nudge')])
   await ui.wait(`document.querySelector('${preview} [data-event-id="preview-after-nudge"]')`)

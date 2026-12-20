@@ -1,7 +1,11 @@
-import { expect, test } from 'bun:test'
+import { expect, mock, test } from 'bun:test'
 import type { RoomInfo, SuperChatEvent } from '../src/shared/types'
 import type { RoomView } from '../src/renderer/src/useRooms'
 import { fillRoomView, lacksPinned, refreshedRoomInfo, RoomFiller } from '../src/renderer/src/roomFill'
+
+// useRooms.ts reaches these through the page's alias, which the test runner does not know: the same modules, by path.
+for (const name of ['layouts', 'roomInput', 'giftDisplay', 'messageMemory']) mock.module(`@shared/${name}`, () => require(`../src/shared/${name}`))
+const { roomsReducer } = await import('../src/renderer/src/useRooms')
 
 const sc = (id: string): SuperChatEvent => ({ kind: 'superchat', id, roomId: 456, ts: Date.now(), uid: 1, uname: 'A', text: 'hi', price: 30, seconds: 60 } as SuperChatEvent)
 const fallback: RoomInfo = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '', title: '', titleUnavailable: true, liveStatus: 1 }
@@ -40,6 +44,17 @@ test('a 刷新 read through the fallback keeps the name and avatar shown; a full
   expect(refreshedRoomInfo(shown, { ...read, anchorName: '改名', anchorFace: undefined, liveStatus: 0 })).toMatchObject({ anchorName: '改名', anchorFace: full.anchorFace, liveStatus: 0 })
   // Nothing known yet: the fallback's empty name stays empty, and no avatar key appears.
   expect(refreshedRoomInfo(fallback, fallback)).toEqual(fallback)
+})
+
+test('a column\'s 刷新 goes through that rule: the name and avatar stay, the live state and title are the read\'s', () => {
+  // useRooms' own call (the reducer's `refresh`), which a copy of the fresh read in place of refreshedRoomInfo passed.
+  const { superChats: _, ...read } = full
+  const shown = view({ ...read, title: '旧标题', liveStatus: 1 }), other = view({ ...read, roomId: 457 })
+  const [after, untouched] = roomsReducer([shown, other], { type: 'refresh', info: { ...fallback, title: '新标题', titleUnavailable: false, liveStatus: 0, superChats: [sc('sc-2')] } } as never)
+  expect(after.info).toMatchObject({ anchorName: '主播', anchorFace: full.anchorFace, superChatCapability: 'enabled', title: '新标题', liveStatus: 0 })
+  expect(after.status).toMatchObject({ liveStatus: 0, title: '新标题' })
+  expect(after.superChats.map(item => item.event.id)).toEqual(['sc-2'])
+  expect(untouched).toBe(other)
 })
 
 function harness() {

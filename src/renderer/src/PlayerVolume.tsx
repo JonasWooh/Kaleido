@@ -31,12 +31,13 @@ export function PlayerVolume({ roomId, volume }: { roomId: number; volume: { vol
     if (!frame.current) frame.current = (button.current?.ownerDocument.defaultView ?? window).requestAnimationFrame(() => flushRef.current())
   }
   useEffect(() => {
-    const player = button.current?.closest('.live-player')
-    if (!player) return
+    // The stage, which is as wide as the player but fills the screen in full screen, where the column's width says nothing.
+    const stage = button.current?.closest('.live-player-stage')
+    if (!stage) return
     // The window the control is in: with pictures in the page (option B) the picture window is another document.
-    const Observer = player.ownerDocument.defaultView?.ResizeObserver ?? ResizeObserver
+    const Observer = stage.ownerDocument.defaultView?.ResizeObserver ?? ResizeObserver
     const resize = new Observer(entries => setNarrow(entries[0].contentRect.width <= 430))
-    resize.observe(player); return () => resize.disconnect()
+    resize.observe(stage); return () => resize.disconnect()
   }, [])
   useLayoutEffect(() => {
     if (!open) return

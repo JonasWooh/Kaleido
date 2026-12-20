@@ -108,6 +108,9 @@ function reducer(rooms: RoomView[], action: Action): RoomView[] {
   }
 }
 
+/** The rooms' reducer, for tests/room-fill.test.ts: what each action does to the columns, without React. */
+export { reducer as roomsReducer }
+
 const liveRooms = new Map<number, RoomView>()
 const subscribers = new Map<number, Set<() => void>>()
 const inactiveSubscribers = new Map<number, Set<() => void>>()

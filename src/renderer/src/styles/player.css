@@ -1,13 +1,13 @@
 /* Live picture inside a room column. */
 .player-toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
 /* Height is the user's (dragged, shared by columns) but never taller than 16:9 of the column width or 70% of the window.
-   A picture is always inside a surface (integrations.css), flush with the column; the black is for the column's stand-in
-   while the player's code loads (RoomColumn.tsx), which has no surface around it. */
+   A stage is always inside a surface (PlayerSurfaceInDom.tsx, PlayerSurfaceRemote.tsx), which paints it
+   (integrations.css): black while nothing plays, clear under a playing picture. */
 .live-player { flex: none; container-type: inline-size; }
-.live-player-stage { position: relative; height: min(var(--player-h, 200px), 56.25cqw, 70vh); overflow: hidden; background: #000; }
+.live-player-stage { position: relative; height: min(var(--player-h, 200px), 56.25cqw, 70vh); overflow: hidden; }
 .live-player-stage video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .live-player.audio-only .live-player-stage { height: 72px; }
-.live-player.variant-overlay { width: 100%; height: 100%; margin: 0; }
+.live-player.variant-overlay { width: 100%; height: 100%; }
 .live-player.variant-overlay .live-player-stage { height: 100%; }
 .live-player-stage:fullscreen { height: 100%; }
 .live-player-resize { height: 8px; margin: 0 auto; cursor: ns-resize; touch-action: none; }
@@ -37,7 +37,8 @@
 .live-player.audio-only .live-player-bar { padding-top: 4px; }
 .live-player-bar .icon-btn { width: 28px; height: 28px; color: #fff; }
 .live-player-bar .icon-btn:hover:not(:disabled) { background: rgb(255 255 255 / 16%); }
-.live-player-bar .icon-btn:disabled { color: rgb(255 255 255 / 35%); }
+/* A disabled one is dimmed by the opacity every disabled button has (base.css), as anywhere else. A fainter white as
+   well left about 16 % white, 1.4:1 on black, too faint to make out. */
 .live-player-bar .icon-btn[aria-pressed='true'] { background: color-mix(in srgb, var(--brand) 35%, transparent); color: #fff; }
 /* 回看: what can be looked back into, in the bar's own fade above its controls (PlayerSeek.tsx). The row is the place
    to press; the line in it is 4 px, 6 under the pointer. Saved picture is drawn as stretches with breaks between them,
@@ -74,10 +75,12 @@
 /* The way back to the live picture: drawn as the bar's other boxed controls (对比, the lists). Too narrow for its words, the icon alone. */
 .live-player-bar .shift-live { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 8px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
 .live-player-bar .shift-live:hover { border-color: rgb(255 255 255 / 55%); background: rgb(0 0 0 / 60%); }
-@container (max-width: 380px) { .live-player-bar .shift-live span { display: none; } .live-player-bar .shift-live { padding: 2px 6px; } }
+/* Not in full screen, here and in every narrow-bar rule below: the picture then fills the screen, while the container
+   asked is still the column it came from. */
+@container (max-width: 380px) { .live-player-stage:not(:fullscreen) .live-player-bar .shift-live span { display: none; } .live-player-stage:not(:fullscreen) .live-player-bar .shift-live { padding: 2px 6px; } }
 /* 后退 10 秒: the arrow and the seconds read as one sign; in a narrow bar the arrow alone. */
 .live-player-bar .shift-back { display: inline-flex; align-items: center; justify-content: center; gap: 2px; width: auto; padding: 0 6px; font: 600 12px var(--font-num); font-variant-numeric: tabular-nums; }
-@container (max-width: 380px) { .live-player-bar .shift-back { width: 28px; padding: 0; } .live-player-bar .shift-back span { display: none; } }
+@container (max-width: 380px) { .live-player-stage:not(:fullscreen) .live-player-bar .shift-back { width: 28px; padding: 0; } .live-player-stage:not(:fullscreen) .live-player-bar .shift-back span { display: none; } }
 /* A place being gone to is there in well under a second: the words come only when it is not. */
 .live-player-overlay.is-late { animation: fade-in 160ms 1s var(--ease-out) backwards; }
 @media (prefers-reduced-motion: reduce) { .live-player-seek-thumb.is-jumping::after { animation: fade-in 1ms 150ms forwards; } }
@@ -141,7 +144,7 @@
 .focus-spacer { flex: 1; }
 .focus-exit { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 30px; padding: 4px 12px; font-size: 12px; }
 .focus-player { display: flex; flex: 1 1 auto; min-height: 0; }
-.live-player.variant-focus { display: flex; flex: 1; flex-direction: column; min-width: 0; margin: 0; }
+.live-player.variant-focus { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .live-player.variant-focus .live-player-stage { flex: 1; height: auto; min-height: 0; }
 .focus-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
 .focus-actions > button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 14px; font-size: 13px; }
@@ -210,10 +213,13 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 .focus-navigation-toolbar[aria-expanded='true'] { background: var(--accent-soft); color: var(--accent); }
 .focus-navigation-edge { position: fixed; left: 0; top: 76px; bottom: 0; z-index: 9; width: 8px; }
 .focus-navigation-edge[hidden] { display: none; }
-/* Touched anywhere down the edge, the strip brings its button out at the top and widens there only, for the way to it.
-   Widened all the way down, it lay over the picture's pause button, the look-back line and the first button of the row
-   below, and took their presses. */
-.focus-navigation-edge:is(:hover, :focus-within)::before { content: ''; position: absolute; top: 0; left: 0; width: 34px; height: 120px; }
+/* Touched anywhere down the edge, the strip brings its button out at the top and widens for the way to it: the full
+   width of the button at the top, narrowing down to the strip at the bottom, so a straight move from wherever it was
+   touched to the button stays on it. Widened all the way down, it lay over the picture's pause button, the look-back
+   line and the first button of the row below, and took their presses; widened at the top only, a move up and inwards
+   from low down left the strip on the way and the button went again. */
+.focus-navigation-edge:is(:hover, :focus-within)::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 34px;
+  clip-path: polygon(0 0, 100% 0, 100% 120px, 8px 100%, 0 100%); }
 .focus-navigation-trigger { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; min-height: 28px; padding: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--surface-2); box-shadow: var(--shadow-md); color: var(--text-2); opacity: 0; transform: translateX(-100%); pointer-events: none; transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out); }
 .focus-navigation-edge:hover .focus-navigation-trigger, .focus-navigation-edge:focus-within .focus-navigation-trigger { opacity: 1; transform: translateX(0); pointer-events: auto; }
 /* A floating card like the room columns, not a slab against the window edge. Opaque: it paints over a playing video. */
@@ -293,9 +299,12 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
    unseen, since an anonymous sender's row has nothing else the keyboard can reach (hidden whole, it was skipped by Tab). */
 .focus-chat-preview .ev-danmaku .message-end { position: absolute; right: 6px; bottom: 4px; float: none; margin: 0; padding: 0; }
 .focus-chat-preview .ev-danmaku:not(:hover, :focus-within) .message-end { background-image: none; box-shadow: none; }
-.focus-chat-preview .ev-danmaku:not(:hover, :focus-within) .ev-time { display: none; }
+.focus-chat-preview .ev-danmaku:not(.is-sticker, :hover, :focus-within) .ev-time { display: none; }
 .focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-end { gap: 8px; padding: 0 6px; }
-.focus-chat-preview .ev-danmaku .message-actions { position: static; margin: 0; border-image-source: none; background: none; box-shadow: none; transform: none; }
+.focus-chat-preview .ev-danmaku .message-actions { position: static; margin: 0; background: none; box-shadow: none; transform: none; }
+/* Keep the copy button and time in the sticker's flex layout even while the plate is hidden. */
+.focus-chat-preview .ev-danmaku.is-sticker .message-end { position: relative; right: auto; bottom: auto; margin-left: auto; padding: 0 6px; gap: 8px; }
+.focus-chat-preview .is-sticker:not(:hover, :focus-within) .ev-time { visibility: hidden; }
 .focus-chat-preview .ev-danmaku:is(:hover, :focus-within) .message-actions { opacity: 1; pointer-events: auto; }
 .focus-preview-latest { position: absolute; bottom: 10px; left: 50%; display: flex; align-items: center; gap: 4px; transform: translateX(-50%); background: var(--surface-3); box-shadow: var(--shadow-lg); font-size: 12px; }
 .focus-preview-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 8px; margin: 0 8px 8px; padding: 24px; border: 1px dashed var(--border-strong); border-radius: var(--radius); color: var(--text-3); text-align: center; }
@@ -315,7 +324,7 @@ html.popout-root, html.popout-root body { background: #000; overflow: hidden; }
    another shape is black, in every scheme. */
 html.popout-root:not(.overlay-page) body::before { background: #000; }
 .popout-page { position: relative; height: 100vh; }
-.live-player.variant-popout { height: 100%; margin: 0; }
+.live-player.variant-popout { height: 100%; }
 .live-player.variant-popout .live-player-stage { height: 100%; }
 .popout-bar { position: absolute; top: 0; right: 0; left: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 6px 6px 14px 12px;
   background: linear-gradient(rgb(0 0 0 / 70%), transparent); color: #fff; font-size: 13px; opacity: 0; transition: opacity var(--dur);
@@ -332,13 +341,22 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 .popout-close { display: grid; place-items: center; width: 26px; min-height: 26px; padding: 0; border: 0; border-radius: var(--radius-xs); background: rgb(255 255 255 / 12%);
   color: #fff; -webkit-app-region: no-drag; }
 .popout-close:hover { background: rgb(255 80 100 / 70%); }
-/* The bar's buttons must stay clickable inside the dragged window. */
-.variant-popout .live-player-bar { -webkit-app-region: no-drag; }
+/* The bar's buttons must stay clickable inside the dragged window. It is drawn above the lottery pills, which reach
+   down to it in a short window with several. */
+.variant-popout .live-player-bar { z-index: 3; -webkit-app-region: no-drag; }
+/* A long option sets the natural width of the select. Share the remaining space between the lists. */
+.variant-popout .live-player-bar > select { flex-shrink: 1; min-width: 0; }
+.variant-popout .live-player-bar > .icon-btn { flex-shrink: 0; }
+/* The picture's marks in its top corners stand below the title bar. At the top, the lottery pills (a layer above the
+   bar, community.css) lay over 关闭 and took its presses; the tags lay under the title. */
+.variant-popout :is(.lottery-badges, .live-player-tag) { top: 52px; }
+/* The pressed 收听's dot in the bar's white, as its icon: the accent on the pressed tint was under 2.5:1. */
+.popout-bar .listen-dot { background: currentColor; }
 
 /* Volume stays available at every width but a narrow wall tile's (wall.css, 360 px and less); compact players use its
    vertical popover. */
-@container (max-width: 430px) { .live-player-buffer { display: none; } }
-@container (max-width: 340px) { .live-player-bar [aria-label='小窗播放'] { display: none; } }
+@container (max-width: 430px) { .live-player-stage:not(:fullscreen) .live-player-buffer { display: none; } }
+@container (max-width: 340px) { .live-player-stage:not(:fullscreen) .live-player-bar [aria-label='小窗播放'] { display: none; } }
 .live-player-bar select option { background: var(--surface-1); color: var(--text); }
 
 /* Playback controls use native nonmodal popovers, above video and outside the stage's clipping bounds. */

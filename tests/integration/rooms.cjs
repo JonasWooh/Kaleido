@@ -152,7 +152,9 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     const chipLook = selector => ui.evaluate(`(()=>{const s=getComputedStyle(document.querySelector('${selector}'));return [s.backgroundColor,s.color]})()`)
     win.webContents.sendInputEvent({ type: 'mouseMove', ...await centre('.room-chip.is-visible') })
     await ui.wait('document.querySelector(".room-chip.is-visible:hover")'); await ui.settled('.room-strip')
-    assert.deepEqual(await chipLook('.room-chip.is-visible'), [await tone('var(--accent-soft)'), await tone('var(--accent)')], 'the chip of a column in view keeps its accent under the pointer')
+    // Its fill stays; the label goes a step toward the text colour, because the tint laid over the fill under the pointer
+    // left the accent alone at 4.2–4.3:1 in the green and pink light schemes (5.3 and 5.6 with the step).
+    assert.deepEqual(await chipLook('.room-chip.is-visible'), [await tone('var(--accent-soft)'), await tone('color-mix(in srgb, var(--accent) 80%, var(--text))')], 'the chip of a column in view keeps its accent under the pointer')
     const from = await centre('.room-chip:not(.is-visible)')
     win.webContents.sendInputEvent({ type: 'mouseMove', ...from }); win.webContents.sendInputEvent({ type: 'mouseDown', ...from, button: 'left', clickCount: 1 })
     win.webContents.sendInputEvent({ type: 'mouseMove', x: from.x + 20, y: from.y })
@@ -644,6 +646,37 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.button('.settings-modal', '取消')
   await ui.wait('!document.querySelector(".settings-modal")')
 
+  // Contrast as drawn, in the page: an element's colour over what is painted behind it (its own background over its
+  // ancestors', down to the page). Serialized into the page with `(${inks})()`.
+  const inks = () => {
+    const parse = text => {
+      if (text === 'transparent') return [0, 0, 0, 0]
+      const rgb = text.match(/^rgba?\(([^)]+)\)$/), srgb = text.match(/^color\(srgb ([^)]+)\)$/)
+      const parts = (rgb ?? srgb)?.[1].split(/[\s,/]+/).filter(Boolean).map(Number)
+      if (!parts) throw Error('unknown colour ' + text)
+      return [...parts.slice(0, 3).map(v => srgb ? v * 255 : v), parts[3] ?? 1]
+    }
+    const over = (top, under) => [0, 1, 2].map(i => top[i] * (top[3] ?? 1) + under[i] * (1 - (top[3] ?? 1)))
+    const lum = rgb => rgb.map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return Math.round((x + 0.05) / (y + 0.05) * 100) / 100 }
+    const probe = document.createElement('i'); probe.style.cssText = 'position:fixed;width:0;height:0;background:var(--bg)'; document.body.append(probe)
+    const page = over(parse(getComputedStyle(probe).backgroundColor), [0, 0, 0]); probe.remove()
+    const backdrop = el => {
+      const layers = []
+      for (let node = el; node && node.nodeType === 1; node = node.parentElement) { const c = parse(getComputedStyle(node).backgroundColor); if (c[3] > 0) layers.push(c); if (c[3] >= 1) break }
+      return layers.reduceRight((under, layer) => over(layer, under), page)
+    }
+    // The colour of a ring drawn as a box-shadow: its first colour.
+    const shadow = el => parse(getComputedStyle(el).boxShadow.match(/^(rgba?\([^)]*\)|color\([^)]*\))/)[1])
+    return { parse, over, ratio, backdrop, shadow, ink: el => ratio(over(parse(getComputedStyle(el).color), backdrop(el)), backdrop(el)) }
+  }
+  // As the app switches (theme.ts): under `theme-changing` no colour transitions, so what is read next is the new scheme's
+  // and not a colour halfway between two schemes. Every element's style is taken then, rows skipped off screen included,
+  // or theirs would be worked out later, with transitions back on.
+  const themeTo = async (theme, palette) => {
+    await ui.evaluate(`(()=>{const root=document.documentElement;root.classList.add('theme-changing');root.dataset.theme=${JSON.stringify(theme)};if(${JSON.stringify(palette)})root.dataset.palette=${JSON.stringify(palette)};for(const el of document.querySelectorAll('*'))void getComputedStyle(el).backgroundColor})()`)
+    await ui.frames(); await ui.evaluate(`document.documentElement.classList.remove('theme-changing')`); await ui.frames()
+  }
   const lottery = { kind: 'anchor', id: 77, roomId: 456, endsAt: Date.now() + 90_000, title: '天选时刻', requirement: '关注主播', icon: image }
   send('lottery:changed', { roomId: 456, lotteries: [lottery], icon: true, popup: false })
   await ui.wait(`document.querySelector('${column} .lottery-badge')`)
@@ -655,31 +688,99 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await until(() => data.openedPages.includes(456), 'lottery details open the official page')
   await ui.evaluate('document.querySelector(".lottery-details:popover-open").hidePopover()')
   await ui.wait('document.querySelector(".lottery-details")?.childElementCount === 0')
-  // Without a picture the pill stands in the 本场排行 row above the list: beside the folded button, and at the foot of
-  // the ranking while that is open. Over the list's top right corner it lay on the first row's time and buttons (a press
-  // meant for +1 opened Bilibili), on the entry hint and on the date of the 「正在看本地记录」 note.
-  const lotteryPlace = () => ui.evaluate(`(()=>{const col=document.querySelector('${column}'),box=e=>e.getBoundingClientRect(),apart=(a,b)=>a.right<=b.left+0.5||b.right<=a.left+0.5||a.bottom<=b.top+0.5||b.bottom<=a.top+0.5
-    const shown=[...col.querySelectorAll('.lottery-badges.placement-chat :is(.lottery-pill,.lottery-popup)')].map(box),folds=box(col.querySelector('.room-folds')),list=box(col.querySelector('.event-list'))
-    const toggle=box(col.querySelector('.room-fold-toggle')),panel=col.querySelector('.session-rank'),hit=document.elementFromPoint(list.right-60,list.top+20)
-    return {shown:shown.length,inRow:shown.every(p=>p.top>=folds.top-0.5&&p.bottom<=folds.bottom+0.5&&p.left>=folds.left-0.5&&p.right<=folds.right+0.5),
-      aboveList:shown.every(p=>p.bottom<=list.top+0.5),clear:shown.every(p=>apart(p,toggle)&&(!panel||apart(p,box(panel)))),listTakesCorner:!!hit?.closest('.event-list')}})()`)
-  const placed = shown => ({ shown, inRow: true, aboveList: true, clear: true, listTakesCorner: true })
+  // The details' words read, dark and light (the light schemes share these colours): the kind over the header's tint and
+  // the countdown at 4.5:1, the gift drawn when Bilibili sends no picture at 3:1. In the light schemes they were mixed
+  // from the fill colours (2.5–3.3:1, the gift 1.6:1).
+  for (const [theme, palette] of [['light', 'pink'], ['dark']]) {
+    await themeTo(theme, palette)
+    for (const kind of ['anchor', 'red']) {
+      send('lottery:changed', { roomId: 456, lotteries: [{ ...lottery, kind, id: 60, icon: undefined }], icon: true, popup: false })
+      await ui.wait(`document.querySelector('${column} .lottery-badge.kind-${kind}')`)
+      await ui.click(`${column} .lottery-details-button`); await ui.wait(`document.querySelector('${column} .lottery-details:popover-open header small')`); await ui.settled('.lottery-details')
+      const read = await ui.evaluate(`(()=>{const k=(${inks})(),d=document.querySelector('${column} .lottery-details:popover-open');return {kind:k.ink(d.querySelector('header small')),countdown:k.ink(d.querySelector('.lottery-countdown')),gift:k.ink(d.querySelector('header .lottery-icon'))}})()`)
+      assert.ok(read.kind >= 4.5 && read.countdown >= 4.5 && read.gift >= 3, `${theme} ${palette ?? ''} ${kind}: the details read: ${JSON.stringify(read)}`)
+      await ui.evaluate(`document.querySelector('${column} .lottery-details:popover-open').hidePopover()`)
+    }
+  }
+  // Without a picture the pills stand in the 本场排行 row above the list, in its flow after the button; what does not fit
+  // folds into 「+N」. Over the list's top right corner they lay on the first row's time and buttons (a press meant for +1
+  // opened Bilibili); laid over the row from its right end, three or more covered the button or ran out of the column, a
+  // 「直播间有新抽奖」 beside a pill covered the next pill, and the open ranking grew a foot that came and went with them.
+  // Each button is pressed where it is drawn: the element at its centre is the button itself (or something inside it).
+  const lotteryRow = () => ui.evaluate(`(()=>{const col=document.querySelector('${column}'),box=e=>e.getBoundingClientRect()
+    const hits=e=>{const r=box(e),at=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!at&&(at===e||e.contains(at))}
+    const bar=box(col.querySelector('.room-fold-bar')),list=box(col.querySelector('.event-list')),toggle=col.querySelector('.room-fold-toggle'),words=toggle.querySelector('span')
+    const rows=[...col.querySelectorAll('.lottery-badges.placement-chat > .lottery-badge-row:not(.is-folded)')],pills=rows.map(row=>row.querySelector('.lottery-pill'))
+    const more=col.querySelector('.lottery-badges.placement-chat > .lottery-more:not(.is-folded)'),shown=[...pills,...(more?[more]:[])],rects=shown.map(box)
+    const buttons=[...pills.flatMap(pill=>[...pill.querySelectorAll('button')]),...(more?[more]:[])],x=buttons.map(b=>box(b).left)
+    const notes=rows.filter(row=>row.querySelector('.lottery-popup')).map(row=>[box(row.querySelector('.lottery-popup')),box(row.querySelector('.lottery-pill'))])
+    return {pills:pills.length,more:more?Number(more.textContent.slice(1)):0,notes:notes.length,
+      inBar:rects.every(p=>p.top>=bar.top-0.5&&p.bottom<=bar.bottom+0.5&&p.left>=bar.left-0.5&&p.right<=bar.right+0.5),
+      clearOfButton:rects.every(p=>p.left>=box(toggle).right-0.5),apart:rects.every((a,i)=>rects.every((b,j)=>j<=i||a.right<=b.left+0.5||b.right<=a.left+0.5)),
+      pressed:[toggle,...buttons].every(hits),inOrder:x.every((left,i)=>!i||left>x[i-1]),aboveList:rects.every(p=>p.bottom<=list.top+0.5),wordsWhole:words.scrollWidth<=words.clientWidth,
+      notesOnOwnPill:notes.every(([n,p])=>n.left>=p.left-0.5&&n.right<=p.right+0.5&&n.top>=p.top-0.5&&n.bottom<=p.bottom+0.5)}})()`)
+  const clean = { inBar: true, clearOfButton: true, apart: true, pressed: true, inOrder: true, aboveList: true, wordsWhole: true, notesOnOwnPill: true }
+  const longEnd = Date.now() + (3 * 3600 + 58 * 60 + 52) * 1000
+  const several = (count, endsAt, base) => Array.from({ length: count }, (_, i) => ({ ...lottery, kind: i % 2 ? 'red' : 'anchor', id: base + i, title: i % 2 ? '人气红包' : '天选时刻', requirement: undefined, endsAt }))
+  const showLotteries = async (lotteries, popup = false) => {
+    send('lottery:changed', { roomId: 456, lotteries, icon: true, popup })
+    await ui.wait(`document.querySelectorAll('${column} .lottery-badges.placement-chat > .lottery-badge-row').length===${lotteries.length}`); await ui.frames()
+  }
+  const slotStyle = await ui.evaluate(`document.querySelector('${column}').getAttribute('style')`)
+  const widthTo = async px => { await ui.evaluate(`(()=>{const s=document.querySelector('${column}');s.style.flex='0 0 ${px}px';s.style.width='${px}px';s.style.maxWidth='${px}px'})()`); await ui.frames() }
+  for (const px of [340, 500]) {
+    await widthTo(px)
+    for (const [length, endsAt] of [['short', lottery.endsAt], ['long', longEnd]]) {
+      for (let count = 1; count <= 4; count++) {
+        await showLotteries(several(count, endsAt, 100))
+        const { pills, more, notes, ...place } = await lotteryRow(), label = `${count} ${length} @${px}px`
+        assert.deepEqual(place, clean, `${label}: the pills and 「+N」 stand in the row, clear of the button and of each other`)
+        assert.equal(pills + more, count, `${label}: each lottery is a pill or counted in 「+N」`)
+        assert.ok(pills >= 1, `${label}: one pill at least`)
+        // One or two always fit, as before; at the default width so do four short countdowns.
+        if (count <= 2 || (px === 500 && length === 'short')) assert.equal(more, 0, `${label}: nothing folds`)
+      }
+      if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, `lottery-row-4-${length}-${px}`)
+    }
+  }
+  if (process.env.KALEIDO_UI_SHOTS) {
+    await widthTo(340); await themeTo('light', 'pink')
+    await require('../support/shots.cjs')(ui, 'lottery-row-4-long-340-pink')
+    await themeTo('dark', 'purple')
+  }
+  // The 「新抽奖」 note lies on its own pill, over the countdown; the button and the other pills stay pressable.
+  await widthTo(340)
+  for (const [count, base] of [[2, 200], [4, 300]]) {
+    await showLotteries(several(count, longEnd, base), true)
+    await ui.wait(`document.querySelector('${column} .lottery-badges.placement-chat > .lottery-badge-row:not(.is-folded) .lottery-popup')`)
+    const { pills, more, notes, ...place } = await lotteryRow()
+    assert.deepEqual(place, clean, `${count} new lotteries: their notes cover nothing that can be pressed`)
+    assert.equal(notes, pills, `${count} new lotteries: each pill in view shows its note`)
+    if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, `lottery-row-new-${count}`)
+  }
+  // 「+N」 lists what it folds; each of those opens Bilibili or its details from there.
+  {
+    const { more } = await lotteryRow()
+    assert.ok(more >= 1, 'four long countdowns in the narrowest column fold some')
+    await ui.click(`${column} .lottery-more`); await ui.wait(`document.querySelector('${column} .lottery-more-list:popover-open .lottery-pill')`); await ui.frames()
+    assert.deepEqual(await ui.evaluate(`(()=>{const list=document.querySelector('${column} .lottery-more-list'),pills=[...list.querySelectorAll('.lottery-pill')]
+      const hits=e=>{const r=e.getBoundingClientRect(),at=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!at&&(at===e||e.contains(at))}
+      const r=list.getBoundingClientRect();return [pills.length,pills.every(p=>[...p.querySelectorAll('button')].every(hits)),r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight]})()`), [more, true, true], 'the list shows the folded pills, whole and pressable')
+    if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'lottery-more-list')
+    await ui.evaluate(`document.querySelector('${column} .lottery-more-list').hidePopover()`)
+  }
+  // With the ranking open, lotteries coming and going move neither the ranking nor the list under it.
+  await widthTo(500)
+  await ui.click(`${column} .room-fold-toggle`); await ui.wait(`document.querySelector('${column} .session-rank .rank-row')`)
+  send('lottery:changed', { roomId: 456, lotteries: [], icon: true, popup: false }); await ui.wait(`!document.querySelector('${column} .lottery-badge')`)
   await ui.settled(`${column} .room-folds`)
-  assert.deepEqual(await lotteryPlace(), placed(1), 'the pill stands beside 本场排行, clear of the list')
-  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'lottery-pill-folded')
-  await ui.click(`${column} .room-fold-toggle`); await ui.wait(`document.querySelector('${column} .session-rank .rank-row')`); await ui.settled(`${column} .room-folds`)
-  assert.deepEqual(await lotteryPlace(), placed(1), 'with the ranking open, the pill stands at the foot of its panel')
-  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'lottery-pill-rank-open')
+  const tops = () => ui.evaluate(`[...document.querySelectorAll('${column} :is(.session-rank,.event-list)')].map(e=>Math.round(e.getBoundingClientRect().top*10)/10)`)
+  const before = await tops()
+  await showLotteries(several(3, longEnd, 100)); assert.deepEqual(await tops(), before, 'lotteries arriving move nothing below the row')
+  send('lottery:changed', { roomId: 456, lotteries: [], icon: true, popup: false }); await ui.wait(`!document.querySelector('${column} .lottery-badge')`); await ui.frames()
+  assert.deepEqual(await tops(), before, 'lotteries ending move nothing below the row')
   await ui.click(`${column} .room-fold-toggle`); await ui.wait(`!document.querySelector('${column} .room-fold-panel')`); await ui.settled(`${column} .room-folds`)
-  send('lottery:changed', { roomId: 456, lotteries: [lottery, { ...lottery, kind: 'red', id: 5, title: '人气红包', requirement: undefined }], icon: true, popup: false })
-  await ui.wait(`document.querySelectorAll('${column} .lottery-pill').length===2`)
-  assert.deepEqual(await lotteryPlace(), placed(2), 'two pills stand side by side in that row')
-  send('lottery:changed', { roomId: 456, lotteries: [{ ...lottery, id: 78 }], icon: true, popup: true })
-  await ui.wait(`document.querySelector('${column} .lottery-popup')`)
-  assert.deepEqual(await lotteryPlace(), placed(2), 'its new-lottery note too')
-  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'lottery-pill-new')
-  send('lottery:changed', { roomId: 456, lotteries: [], icon: true, popup: false })
-  await ui.wait(`!document.querySelector('${column} .lottery-badge')`)
+  await ui.evaluate(`(()=>{const s=document.querySelector('${column}'),style=${JSON.stringify(slotStyle)};if(style===null)s.removeAttribute('style');else s.setAttribute('style',style)})()`); await ui.frames()
 
   await ui.click(`${column} .display-filter-trigger`); await ui.fill('#highlight-keywords', '关注词', 'HTMLTextAreaElement')
   await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")')
@@ -704,9 +805,54 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     const probe = await ui.evaluate(`(()=>{const probe=document.createElement('i');probe.style.background=${JSON.stringify(tint)};document.body.append(probe);const c=getComputedStyle(probe).backgroundColor;probe.remove();return c})()`)
     return (await ui.evaluate(`getComputedStyle(${row}).backgroundColor`)) === probe
   }
-  assert.equal(await hoverTint('hl', 'color-mix(in srgb, var(--gold) 18%, transparent)'), true, 'a highlighted row keeps its gold under the pointer')
+  assert.equal(await hoverTint('hl', 'color-mix(in srgb, var(--gold) 15%, transparent)'), true, 'a highlighted row keeps its gold under the pointer')
   assert.equal(await hoverTint('hover-guard', 'color-mix(in srgb, var(--guard-2) 20%, transparent)'), true, 'a guard card keeps its colour under the pointer')
+  // A guard card without Bilibili's picture shows the level's first character on the level's colour, dark: white was
+  // 2.1–3:1 on those colours.
+  assert.ok(await ui.evaluate(`(${inks})().ink(document.querySelector('${column} [data-event-id=hover-guard] .guard-glyph'))`) >= 4.5, 'the guard glyph reads')
+  // Under the pointer a highlighted row's 房管 tag and 提督 name still read at 4.5:1: the 18% gold it had took them to
+  // 4.24 and 4.22 in the dark theme.
+  send('room:events', [{ roomId: 456, events: [{ ...said('hl-admin', 12, '房管说关注词'), isAdmin: true, guardLevel: 2 }] }])
+  await ui.wait(`document.querySelector('${column} [data-event-id=hl-admin].ev-highlight .tag-admin')`); await ui.settled(`${column} .event-list`)
+  win.webContents.sendInputEvent({ type: 'mouseMove', ...await centre(`${column} [data-event-id=hl-admin] .text`) })
+  await ui.wait(`document.querySelector('${column} [data-event-id=hl-admin]').matches(':hover')`)
+  await ui.wait(`document.querySelector('${column} [data-event-id=hl-admin]').getAnimations({subtree:true}).length===0`)
+  const pointed = await ui.evaluate(`(()=>{const k=(${inks})(),row=document.querySelector('${column} [data-event-id=hl-admin]');return {tag:k.ink(row.querySelector('.tag-admin')),name:k.ink(row.querySelector('.uname'))}})()`)
+  assert.ok(pointed.tag >= 4.5 && pointed.name >= 4.5, `a highlighted row under the pointer keeps its tag and name readable: ${JSON.stringify(pointed)}`)
   win.webContents.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 })
+  // The highlight's line stands out from what it lies on, in each scheme: on an SC card the line just outside the card,
+  // against the list; on a danmaku in a bubble colour or the account's own, the line against the row's fill. (Plain gold
+  // was 1.06–1.7:1 on SC cards, 1.8:1 on the light schemes' rows.)
+  send('room:events', [{ roomId: 456, events: [...[100, 500, 2000].map(price => ({ roomId: 456, id: `hl-sc-${price}`, ts: Date.now() - 120000, kind: 'superchat', uid: 77, uname: '观众77', text: 'SC 里的关注词', price, seconds: 60, endsAt: Date.now() - 60000 })),
+    said('hl-self', 123, '自己说的关注词')] }])
+  await ui.wait(`document.querySelector('${column} .event-list [data-event-id=hl-sc-2000].ev-highlight') && document.querySelector('${column} [data-event-id=hl-self].self.ev-highlight')`)
+  const highlightLines = () => ui.evaluate(`(()=>{const k=(${inks})(),row=id=>document.querySelector('${column} .event-list [data-event-id="'+id+'"]'),out={}
+    for(const id of ['hl-sc','hl-sc-100','hl-sc-500','hl-sc-2000']){const r=row(id),ground=k.backdrop(r.parentElement),outside=/ 0px 0px 0px 2px$/.test(getComputedStyle(r).boxShadow)
+      out[id]=outside?k.ratio(k.over(k.shadow(r),ground),ground):0}
+    for(const id of ['hl-bubble','hl-self']){const r=row(id),ground=k.backdrop(r);out[id]=k.ratio(k.over(k.parse(getComputedStyle(r).outlineColor),ground),ground)}
+    return out})()`)
+  for (const [theme, palette] of [['dark'], ['light', 'pink'], ['light', 'purple']]) {
+    await themeTo(theme, palette)
+    const found = await highlightLines()
+    assert.ok(Object.values(found).every(value => value >= 3), `${theme} ${palette ?? ''}: each highlight line stands out: ${JSON.stringify(found)}`)
+  }
+  // A free gift's combo count reads in the light schemes, at rest and under the pointer: the row's fade took it to 3.96:1.
+  send('room:events', [{ roomId: 456, events: ['fc-1', 'fc-2'].map(id => gift(id, { uid: 123, uname: '测试账号', coinType: 'silver', totalCoin: 0, paidGold: 0, comboId: 'free-combo', giftName: '辣条' })) }])
+  await ui.wait(`document.querySelector('${column} .ev-gift.free.is-combo .gift-count')`); await ui.settled(`${column} .event-list`)
+  const freeCount = () => ui.evaluate(`(()=>{const k=(${inks})(),row=document.querySelector('${column} .ev-gift.free.is-combo'),count=row.querySelector('.gift-count'),fade=+getComputedStyle(row).opacity
+    const under=k.backdrop(row.parentElement),seen=c=>c.map((v,i)=>v*fade+under[i]*(1-fade))
+    return k.ratio(seen(k.over(k.parse(getComputedStyle(count).color),k.backdrop(count))),seen(k.backdrop(row)))})()`)
+  for (const palette of ['pink', 'purple']) {
+    await themeTo('light', palette)
+    const rest = await freeCount()
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...await centre(`${column} .ev-gift.free.is-combo .gift-name`) })
+    await ui.wait(`document.querySelector('${column} .ev-gift.free.is-combo').matches(':hover')`)
+    await ui.wait(`document.querySelector('${column} .ev-gift.free.is-combo').getAnimations().length===0`)
+    const pointed = await freeCount()
+    win.webContents.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 })
+    assert.ok(rest >= 4.5 && pointed >= 4.5, `light ${palette}: a free gift's combo count reads: ${rest} at rest, ${pointed} under the pointer`)
+  }
+  await themeTo('dark', 'purple')
   const menuAt = async (id, clientX, clientY) => { await ui.frames(); await ui.evaluate(`document.querySelector('[data-event-id=${id}]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:${clientX},clientY:${clientY}}));void 0`); await ui.wait('document.querySelector(".message-menu:popover-open")') }
   const menu = id => menuAt(id, 300, 300)
   // Opened near the window's lower right corner, the menu opens up and to the left and stays whole. (It was measured
@@ -904,7 +1050,8 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   }
   const ended = (id, price, minutes) => ({ roomId: 456, id, ts: Date.now() - minutes * 60000, kind: 'superchat', uid: 500, uname: '观众', price, seconds: 60, endsAt: Date.now() - minutes * 60000 + 60000, text: id })
   send('room:events', [{ roomId: 456, events: [ended('sort-dear', 500, 30), ended('sort-recent', 30, 5)] }])
-  await ui.click(`${column} .sc-history-toggle`); await ui.wait(`document.querySelector('${column} .sc-sort')`)
+  // The history already holds the highlighted SCs above, so the sort row is there before these two arrive: wait for them.
+  await ui.click(`${column} .sc-history-toggle`); await ui.wait(`document.querySelector('${column} .sc-sort') && document.querySelectorAll('${column} .sc-history-list [data-event-id^=sort-]').length===2`)
   // Its label and switch stand at the panel's right, a gap between them. (The row once lost its rule to a clean-up.)
   assert.deepEqual(await ui.evaluate(`(()=>{const row=document.querySelector('${column} .sc-sort-row'),s=getComputedStyle(row),a=row.firstElementChild.getBoundingClientRect(),b=row.lastElementChild.getBoundingClientRect();return [s.justifyContent,Math.round(b.left-a.right),Math.round(row.getBoundingClientRect().right-b.right)]})()`),
     ['flex-end', 6, 10], 'the SC history sort row is laid out')

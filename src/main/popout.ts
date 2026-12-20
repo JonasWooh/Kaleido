@@ -19,6 +19,7 @@ interface Deps {
  */
 export class PopoutService {
   private win?: UiWindow
+  private dragOrigin?: Rectangle
   private room?: Omit<PopoutState, 'open'>
   private bounds?: Partial<Rectangle>
   private saveTimer?: ReturnType<typeof setTimeout>
@@ -64,6 +65,7 @@ export class PopoutService {
     if (!room || this.win) { win.destroy(); return }
     this.requested = undefined
     this.track(win)
+    this.dragOrigin = undefined
     this.room = room
     this.publish()
   }
@@ -77,6 +79,7 @@ export class PopoutService {
 
   open(room: { roomId: number; title: string; subtitle?: string; liveStatus?: LiveStatus }): PopoutState {
     if (!this.win) { this.requested = { ...room }; return this.state() }
+    this.dragOrigin = undefined
     this.room = { ...room }
     this.publish()
     return this.state()
@@ -100,6 +103,19 @@ export class PopoutService {
       this.room = undefined
       this.publish()
     })
+  }
+
+  /** Deltas are measured from pointer-down, never from the moving window or the previous frame. */
+  drag(roomId: unknown, dx: unknown, dy: unknown, first: unknown): void {
+    const win = this.win
+    if (!win || win.isDestroyed() || this.room?.roomId !== roomId || win.isFullScreen()) return
+    if (typeof first !== 'boolean' || typeof dx !== 'number' || typeof dy !== 'number') return
+    const origin = first ? win.getBounds() : this.dragOrigin
+    if (!origin) return
+    const x = origin.x + dx, y = origin.y + dy
+    if (![x, y].every(n => Number.isInteger(n) && n >= -2147483648 && n <= 2147483647)) return
+    this.dragOrigin = origin
+    win.setPosition(x, y)
   }
 
   close(): PopoutState {
