@@ -7,6 +7,8 @@ const { isDeepStrictEqual } = require('node:util')
 const { suiteReasons } = require('./suites.cjs')
 
 const styleChecks = ['style-rules', 'style-scale', 'style-surface', 'palette', 'ui-text-rules'].map(name => 'tests/' + name + '.test.ts')
+// Scenario helpers with unit tests of their own: a change runs those beside the scenarios the helper belongs to.
+const helperTests = { 'tests/support/cover.cjs': 'tests/test-support.test.ts', 'tests/support/hover.cjs': 'tests/test-support.test.ts' }
 const docs = /^(README\.md|AGENTS\.md|docs\/.*\.(md|jpe?g|png|webp|svg|gif))$/i
 const documentationOnly = files => files.every(file => docs.test(file))
 
@@ -14,6 +16,7 @@ function planFor(files, { versionOnly = false, deleted = [] } = {}) {
   const reasons = suiteReasons(files), tests = new Set(), full = []
   for (const file of files) {
     if (docs.test(file) || (file === 'package.json' && versionOnly)) continue
+    if (helperTests[file]) tests.add(helperTests[file])
     if (/^src\/renderer\/.*\.css$/.test(file)) {
       for (const check of styleChecks) tests.add(check)
     } else if (/^tests\/.*\.test\.ts$/.test(file) && !deleted.includes(file)) {

@@ -5,5 +5,5 @@ const { setTimeout: delay } = require('node:timers/promises')
 module.exports = async (ui, name) => {
   mkdirSync(process.env.KALEIDO_UI_SHOTS, { recursive: true })
   await delay(350)
-  writeFileSync(join(process.env.KALEIDO_UI_SHOTS, name + '.png'), (await ui.capture()).toPNG())
+  writeFileSync(join(process.env.KALEIDO_UI_SHOTS, name + '.png'), (await ui.capture(undefined, `in the picture ${name}`)).toPNG())
 }

@@ -20,3 +20,14 @@ export function samePage(current: string, target: string): boolean {
   const shown = page(current)
   return shown !== undefined && shown !== 'about:blank' && shown === page(target)
 }
+
+/**
+ * Whether a main-frame navigation that has just started replaces the page. Electron emits `did-start-navigation` before
+ * `will-navigate`, also for a navigation app-window.ts then refuses there (a file dropped on the window, a stray link):
+ * that page stays, and nothing that goes with it may end. The first load (nothing shown yet) and a reload of the page
+ * shown, the only ones that go ahead, pass.
+ */
+export function replacesPage(contents: { getURL(): string }, url: string): boolean {
+  const shown = contents.getURL()
+  return !shown || samePage(shown, url)
+}

@@ -124,6 +124,11 @@ test('each background scenario selects itself, including shared and differently 
   expect(forChanges(['tests/integration/history.cjs', 'tests/integration/rooms.cjs'])).toEqual(['history', 'rooms'])
 })
 
+test('the look for covered controls and the hover walk run their own unit tests beside their scenarios', () => {
+  expect(planFor(['tests/support/cover.cjs'])).toMatchObject({ typecheck: false, logic: ['tests/test-support.test.ts'], suites: ['chat', 'hover'] })
+  expect(planFor(['tests/support/hover.cjs'])).toMatchObject({ typecheck: false, logic: ['tests/test-support.test.ts'], suites: ['hover', 'dynamics', 'hoverplayer'] })
+})
+
 test('push ranges follow the remote branch, skip deletions and tags, and preserve new branches', () => {
   const zero = '0'.repeat(40), tip = '1'.repeat(40), old = '2'.repeat(40)
   expect(ranges([

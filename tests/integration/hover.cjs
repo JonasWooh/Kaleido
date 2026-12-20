@@ -8,7 +8,7 @@ const { ipcMain } = require('electron')
 const { setTimeout: delay } = require('node:timers/promises')
 const { hoverAudit } = require('../support/hover.cjs')
 
-exports.run = async ({ ui, win, send, join, reservations, room }) => {
+exports.run = async ({ ui, win, send, join, reservations, room, data }) => {
   const extra = []
   const handle = (channel, fn) => { ipcMain.handle(channel, async (_event, ...args) => ({ ok: true, data: await fn(...args) })); extra.push(channel) }
   const audit = hoverAudit(win.webContents, ui), check = audit.check
@@ -23,6 +23,9 @@ exports.run = async ({ ui, win, send, join, reservations, room }) => {
     handle('community:following-page', page => ({ page, hasMore: false, rooms: Array.from({ length: 3 }, (_, i) => ({ roomId: 96000 + i, uid: 50 + i, name: `没播的关注${i}`, title: '', liveStatus: 0, area: '' })) }))
     handle('community:discover', () => ({ cards: [], hasMore: false, areas: [], total: 0 })); handle('community:cancel-discovery', () => undefined)
     handle('community:medals', () => ({ page: 1, hasMore: false, total: 3, items: [1, 2, 3].map(i => ({ id: i, name: '牌子' + i, level: 10 + i, anchorUid: 700 + i, anchorName: '主播' + i, roomId: 900 + i, wearing: i === 1, color: '#5199ee' })) }))
+    // A bubble of Bilibili's own picture (read while a room is open), pale as most of them are.
+    const art = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"><rect x="1" y="1" width="58" height="38" rx="12" fill="#ffe3ef" stroke="#ff8fb8" stroke-width="2"/></svg>').toString('base64')
+    data.assets = { wealthMedals: {}, bubbles: { 5: { title: '粉色气泡', dark: { url: art, width: 60, height: 40 }, light: { url: art, width: 60, height: 40 } } }, guardIcons: {}, rankIcons: {} }
 
     await join(456)
     send('room:events', [{ roomId: 456, events: [
@@ -51,6 +54,29 @@ exports.run = async ({ ui, win, send, join, reservations, room }) => {
       await ui.hover(`${column} [data-event-id="t3"]`); await ui.frames(); await check('own message row (dark bubble)', `${column} [data-event-id="t3"]`)
       await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.removeAttribute('data-custom-self-bubble');c.style.removeProperty('--self-bubble-bg');c.style.removeProperty('--self-bubble-fg')})()`)
       await ui.hover(`${column} [data-event-id="bub"]`); await ui.frames(); await check('message row in a bubble colour', `${column} [data-event-id="bub"]`)
+
+      // Rows the walk had not reached (#116): one with a watched word, one by a 房管 and 提督 with it, one in a bubble of
+      // Bilibili's picture; then the list compact and without times, where a row's buttons sit closer to its words.
+      // Both set where a viewer sets them: 显示设置 and 设置 → 聊天.
+      const chatToggles = async () => {
+        await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=chat]'); await ui.wait('document.querySelector("[data-settings-tab=chat]").getAttribute("aria-selected")==="true"')
+        await ui.click('.settings-modal [aria-label=紧凑模式]'); await ui.click('.settings-modal [aria-label=显示消息时间]')
+        await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")')
+      }
+      await ui.click(`${column} .display-filter-trigger`); await ui.fill('#highlight-keywords', '关注词', 'HTMLTextAreaElement')
+      await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")')
+      send('room:events', [{ roomId: 456, events: [said('hl', 16, '这句有关注词'), said('hl-adm', 18, '房管说关注词', { isAdmin: true, guardLevel: 2 }),
+        { ...said('art', 17, '图片气泡里的弹幕'), bubble: { id: 5, color: '#ff8fb8' } }] }])
+      await ui.wait(`document.querySelector('${column} [data-event-id="hl-adm"].ev-highlight')`)
+      await ui.wait(`document.querySelector('${column} [data-event-id="art"].has-bubble')`)
+      for (const [id, label] of [['hl', 'highlighted row'], ['hl-adm', 'highlighted row by a 房管'], ['art', 'message row in a bubble picture']]) {
+        await ui.hover(`${column} [data-event-id="${id}"]`); await ui.frames(); await check(label, `${column} [data-event-id="${id}"]`)
+      }
+      await chatToggles(); await ui.wait(`document.querySelector('${column} .room-column.density-compact.hide-message-time')`)
+      for (const id of ['t1', 't3', 'hl', 'art']) {
+        await ui.hover(`${column} [data-event-id="${id}"]`); await ui.frames(); await check(`compact row without times (${id})`, `${column} [data-event-id="${id}"]`)
+      }
+      await chatToggles(); await ui.wait(`!document.querySelector('${column} .room-column.density-compact')`)
 
       await ui.click(`${column} .sent-history-toggle`); await ui.wait('document.querySelector(".sent-history-picker:popover-open")'); await check('sent history', '.sent-history-picker')
       await ui.click(`${column} .sent-history-toggle`); await ui.wait('!document.querySelector(".sent-history-picker")')

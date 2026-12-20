@@ -1031,3 +1031,48 @@ test('the exit question opened during the payment\'s own reads sends it back to 
     await f.advance(HOUR); expect(posts).toHaveLength(1)
   }
 })
+
+// Opened and answered 取消 before anything comes back, the question leaves no other trace: paused is false again by the
+// time the read returns and RevenueService no longer refuses. The countdown must still be counted again in full.
+test('an exit question opened and answered 取消 within one wait before the POST still counts a full countdown again', async () => {
+  for (const during of ['countdown', 'queued', 'room', 'quote', 'confirm'] as const) {
+    let clock = () => 0, walletHold: Promise<void> | undefined, postHold: Promise<void> | undefined
+    const posts: Record<string, string | number>[] = [], entries: string[] = []
+    const room = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '测试主播', title: '日常杂谈', liveStatus: 1 } as RoomInfo
+    const revenue = new RevenueService({
+      room: async () => ({ ...room }), wallet: async () => { await walletHold; return { gold: 100_000 } },
+      gifts: async () => ({ gifts: [], tabs: [] }), bag: async () => [], tiers: async () => [{ ...tier }],
+      post: async (_room, _path, form, beforeSend) => { await postHold; beforeSend(); posts.push(form); return { code: 0, message: 'OK', data: { status: 5, order_id: 'o-1' } } },
+    }, async () => ({ uid: 123, csrf: 'csrf' }), () => clock(),
+    // The ledger entry is written right before the POST: one entry per order that left, none for one stopped here.
+    { begin: () => { entries.push(`e${entries.length + 1}`); return entries.at(-1) }, settle: () => {}, balance: () => {}, month: () => undefined }, () => true)
+    const f = fixture(payThroughRevenue(revenue))
+    clock = f.now
+    await f.service.create(liveRequest())
+    f.set({ live: 1 }); f.service.observe(456, 1)
+    await f.advance(5_000)
+    expect(f.latest()[0]).toMatchObject({ phase: 'countdown', countdownAt: f.now() + 10_000 })
+    let release = () => {}
+    const held = new Promise<void>(resolve => { release = resolve })
+    if (during === 'room') f.holdRoom(held)
+    if (during === 'quote') walletHold = held
+    if (during === 'confirm') postHold = held
+    if (during === 'queued') f.busy(true)
+    await f.advance(during === 'countdown' ? 3_000 : 10_000)
+    expect(f.latest()[0].phase).toBe(during === 'countdown' ? 'countdown' : 'checking')
+    f.service.pause(); revenue.pause()
+    if (during === 'countdown') expect(f.latest()[0]).toMatchObject({ phase: 'countdown', message: '等待退出确认', countdownAt: undefined })
+    revenue.resume(); f.service.resume()
+    f.holdRoom(undefined); walletHold = postHold = undefined; f.busy(false)
+    release(); await f.advance(during === 'queued' ? 250 : 0)
+    expect([posts.length, entries.length]).toEqual([0, 0])
+    expect(f.latest()[0]).toMatchObject({ phase: 'countdown' })
+    // The next visibility report: a full 10 seconds from here, then paid once and recorded once.
+    f.service.countdownSeen()
+    expect(f.latest()[0].countdownAt).toBe(f.now() + 10_000)
+    await f.advance(9_999); expect(posts).toHaveLength(0)
+    await f.advance(1)
+    expect([posts.length, entries.length, f.latest()[0].phase]).toEqual([1, 1, 'sent'])
+    await f.advance(HOUR); expect(posts).toHaveLength(1)
+  }
+})

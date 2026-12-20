@@ -26,11 +26,13 @@ beforeAll(async () => { ({ installAppLifecycle } = await import('../src/main/app
 /** Any service the lifecycle only tells to stop: every method is there and does nothing. */
 const idle = (values: Record<string, unknown> = {}): never => new Proxy(values, { get: (target, key) => key in target ? target[key as string] : () => undefined }) as never
 
+const PAGE = 'file:///C:/Kaleido/resources/app/out/renderer/index.html'
+
 function install(work = { recordings: 0 }) {
   app.removeAllListeners(); app.quits = 0; app.relaunches = 0; steps.length = 0
-  const state = { minimized: false, visible: true, fullScreen: false }
+  const state = { minimized: false, visible: true, fullScreen: false, url: PAGE }
   const window = Object.assign(new EventEmitter(), {
-    webContents: new EventEmitter(),
+    webContents: Object.assign(new EventEmitter(), { getURL: () => state.url }),
     isDestroyed: () => false,
     isMinimized: () => state.minimized,
     isVisible: () => state.visible,
@@ -42,8 +44,10 @@ function install(work = { recordings: 0 }) {
     close: () => { steps.push('close') },
   })
   const lifecycle = installAppLifecycle({
-    mainWindow: window as never, onClosed: () => {}, onPageReplaced: () => {}, manualSendRooms: new Map(),
-    autoSend: idle(), reservations: idle({ list: () => [] }), revenue: idle({ hasSubmitted: () => false, isAnyPaying: () => false }),
+    mainWindow: window as never, onClosed: () => {}, onPageReplaced: () => { steps.push('page replaced') }, manualSendRooms: new Map(),
+    autoSend: idle({ reset: () => { steps.push('auto-send reset') } }),
+    reservations: idle({ list: () => [], reset: (reason: string) => { steps.push(`reservations reset: ${reason}`) } }),
+    revenue: idle({ hasSubmitted: () => false, isAnyPaying: () => false }),
     paymentConsent: idle({ flush: async () => {} }), playerView: idle(), streams: idle(), overlay: idle(), popout: idle(), lottery: idle(),
     liveMonitor: idle(), dynamics: idle(), dynamicsStore: idle({ flush: async () => {} }), riskPlanner: idle(), notifications: new Set(),
     rooms: idle(), archive: idle({ close: async () => {} }), archiveClient: idle({ terminate: async () => {} }), ledger: idle(),
@@ -101,13 +105,36 @@ test('a page replaced while the window is full screen (Ctrl+R in the focus stage
   const { window, state } = install()
   // A step within the page, or a frame inside it, is no new page.
   state.fullScreen = true
-  window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true })
-  window.webContents.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false })
+  window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: true, url: `${PAGE}#x` })
+  window.webContents.emit('did-start-navigation', { isMainFrame: false, isSameDocument: false, url: 'https://example.com/' })
   expect(state.fullScreen).toBe(true)
   // The new page opens on the room strip, where nothing leaves full screen.
-  window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+  window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: PAGE })
   expect(state.fullScreen).toBe(false)
+  expect(steps.splice(0)).toEqual(replacedSteps(true))
   // Not full screen: nothing is changed.
-  window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
-  expect(steps).toEqual(['full screen false'])
+  window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: PAGE })
+  expect(steps.splice(0)).toEqual(replacedSteps(false))
+})
+
+/** What a replaced page ends, in order (app-lifecycle.ts `did-start-navigation`). */
+const replacedSteps = (fullScreen: boolean): string[] => ['auto-send reset', 'reservations reset: 界面已刷新，预约已取消',
+  ...fullScreen ? ['full screen false'] : [], 'page replaced']
+
+// Electron 45 emits did-start-navigation before will-navigate, also for a navigation will-navigate then refuses
+// (checked in a hidden window: tests/integration/shell.cjs pins the order on the Electron in use).
+test('a navigation the window refuses (a file dropped on it) ends nothing; the first load and a reload do', () => {
+  const { window, state } = install()
+  state.fullScreen = true
+  for (const url of ['file:///C:/Users/a/Desktop/x.txt', 'https://example.com/', `${PAGE}?x=1`]) {
+    window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url })
+  }
+  expect([steps, state.fullScreen]).toEqual([[], true])
+  // A reload keeps the address, its fragment aside.
+  window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: `${PAGE}#room` })
+  expect(steps.splice(0)).toEqual(replacedSteps(true))
+  // The first load: nothing shown yet.
+  state.url = ''
+  window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false, url: PAGE })
+  expect(steps.splice(0)).toEqual(replacedSteps(false))
 })

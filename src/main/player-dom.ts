@@ -3,6 +3,7 @@ import { IPC } from '../shared/ipc'
 import { OVERLAY_PICTURE_WINDOW_NAME } from '../shared/overlay'
 import { POPOUT_MIN_SIZE, POPOUT_WINDOW_NAME, type PlayerHostState } from '../shared/player'
 import { markAuxiliaryWindow, type UiWindow } from './layered-window'
+import { replacesPage } from './reconnect'
 import type { PlayerViewService } from './player-view'
 import type { PlaybackCoordinator } from './playback'
 import type { PopoutService } from './popout'
@@ -46,7 +47,9 @@ export function createDomPlayerHost(deps: Deps) {
   const watch = (contents: WebContents, win: UiWindow): void => {
     if (watched.has(contents)) return
     watched.add(contents)
-    contents.on('did-start-navigation', details => { if (details.isMainFrame && !details.isSameDocument) end(contents) })
+    // Only a navigation that goes ahead: one the window refuses (a file dropped on it) is announced here all the same,
+    // and the page it leaves in place keeps its pictures.
+    contents.on('did-start-navigation', details => { if (details.isMainFrame && !details.isSameDocument && replacesPage(contents, details.url)) end(contents) })
     contents.on('render-process-gone', () => end(contents))
     contents.once('destroyed', () => end(contents))
     // With throttling off the page always reads as visible, so it is told when its window really is out of sight.

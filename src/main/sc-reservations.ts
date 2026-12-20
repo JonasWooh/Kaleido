@@ -118,6 +118,11 @@ interface Task {
   rejected: Partial<Record<'live' | 'title', { title?: string; delay: number; retryAt: number }>>
   lastHostMessage?: string
   submitted: boolean
+  /**
+   * The service's `generation` when the running countdown began. An exit question asked since then, even one opened and
+   * answered 取消 while a single read before the POST was in flight, leaves no other trace once it is answered.
+   */
+  countdownGeneration?: number
 }
 
 /** One background connection per room, shared by every reservation waiting on that room. */
@@ -196,7 +201,15 @@ export class ScReservationService {
 
   submittedCount(): number { return [...this.tasks.values()].filter(t => t.submitted && t.state.action === 'superchat').length }
 
-  pause(): void { this.paused = true; this.generation++ }
+  pause(): void {
+    this.paused = true
+    this.generation++
+    // Asking whether to quit stops a running countdown at once, however briefly it is asked; it starts over in full once
+    // answered 取消 and seen. One already past its countdown is stopped by checkPayment before the POST.
+    for (const task of [...this.tasks.values()]) {
+      if (task.state.phase === 'countdown' && task.state.countdownAt !== undefined) this.awaitCountdown(task, EXIT_PAUSE)
+    }
+  }
 
   resume(): void {
     this.paused = false
@@ -609,6 +622,7 @@ export class ScReservationService {
     if (now > this.lastCountdownStart(task) || !this.deps.countdownVisible(task.state.id, fireAt)) return false
     task.state.message = undefined
     task.state.fireAt = task.state.countdownAt = fireAt
+    task.countdownGeneration = this.generation
     this.clearTimer(task.timer)
     task.timer = this.setTimer(() => void this.pay(task), SC_RESERVATION_COUNTDOWN_MS)
     this.publish(task)
@@ -629,8 +643,9 @@ export class ScReservationService {
       this.finish(task, 'cancelled', PAYMENTS_LOCKED_RESERVATION)
       return false
     }
-    if (countdownAt === undefined || !this.deps.countdownVisible(id, countdownAt)) {
-      // Not seen all the way through: nothing is sent, and the full countdown starts again once it is seen.
+    if (countdownAt === undefined || task.countdownGeneration !== this.generation || !this.deps.countdownVisible(id, countdownAt)) {
+      // Not seen all the way through, or the exit question was asked since it began (answered 取消 by now, or this would
+      // not be reached): nothing is sent, and the full countdown starts again once it is seen.
       this.awaitCountdown(task, COUNTDOWN_INTERRUPTED)
       return false
     }

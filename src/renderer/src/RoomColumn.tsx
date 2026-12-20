@@ -356,7 +356,8 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
       <RoomMessages roomId={roomId} fallback={initialRoom} dormant={sleeping || !onScreen} held={sleeping} selfUid={selfUid} preferences={preferences}
         onDisplayChange={onDisplayChange} repeat={repeat} repeating={repeating} onMessageMenu={setMessageMenu}>
       <div className="room-folds" ref={foldsRef} onKeyDown={event => {
-        if (!fold || event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return
+        // Escape in a lottery pill's details or list (popovers written inside this row) closes that, not the ranking.
+        if (!fold || event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented || (event.target as Element).closest?.('[popover]')) return
         event.preventDefault(); event.stopPropagation()
         const trigger = foldsRef.current?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')
         setFold(null); trigger?.focus({ preventScroll: true })
@@ -365,6 +366,8 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           <button type="button" className="room-fold-toggle" aria-expanded={fold === 'rank'} onClick={() => setFold(current => current === 'rank' ? null : 'rank')}>
             <Trophy size={14} aria-hidden/><span>本场排行</span><ChevronDown size={14} className="chevron" aria-hidden/>
           </button>
+          {/* Lotteries, when there is no picture to show them on: in this row's flow, beside the button (LotteryBadges.tsx). */}
+          {!showPlayer && !focused && <LotteryBadges roomId={info.roomId} placement="chat"/>}
         </div>
         <div className="room-fold-drawer" data-open={fold !== null || undefined} inert={fold === null} aria-hidden={fold === null}><div className="room-fold-clip">
         {foldContent === 'rank' && <div className="room-fold-panel" key="rank"><SessionRankPanel roomId={info.roomId} selfUid={selfUid} inactive={inactive || leaving || !onScreen} onUserCard={uid => onUserCard(info.roomId, uid)}/></div>}
@@ -373,7 +376,6 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
       <div className="entry-hint-anchor">
         <GiftTicker roomId={info.roomId} selfUid={selfUid} preferences={preferences} inactive={inactive || leaving || !onScreen}/>
         <EntryHint roomId={info.roomId} preferences={preferences} inactive={inactive || leaving || !onScreen}/>
-        {!showPlayer && !focused && <LotteryBadges roomId={info.roomId} placement="chat"/>}
       </div>
       </RoomMessages>
 

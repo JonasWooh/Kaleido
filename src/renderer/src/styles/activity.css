@@ -40,6 +40,8 @@
    pointer all the while). */
 .room-chip:not(.is-visible):hover:not(:disabled) { color: var(--text); }
 .room-chip.is-visible { background: var(--accent-soft); color: var(--accent); }
+/* The tint under the pointer darkens the fill; the accent alone was 4.2–4.3:1 on it in the green and pink light schemes. */
+.room-chip.is-visible:hover:not(:disabled) { color: color-mix(in srgb, var(--accent) 80%, var(--text)); }
 .room-chip-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .room-chip-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); transition: background-color var(--dur); }
 .room-chip.is-live .room-chip-dot { background: var(--brand-strong); }

@@ -55,7 +55,8 @@
    their fill, so the plate takes it too. At the plain hover's weight and before the rows that name a fill of their own
    (the account's own danmaku, bubbles), so those keep theirs as before. */
 .ev-guard:hover { --row-fill: color-mix(in srgb, var(--guard-color) 20%, transparent); }
-.ev-highlight:hover { --row-fill: color-mix(in srgb, var(--gold) 18%, transparent); }
+/* 15%, not more: at 18% the gold under a 房管 tag and a 提督 name took them under 4.5:1 in the dark theme (4.24, 4.22). */
+.ev-highlight:hover { --row-fill: color-mix(in srgb, var(--gold) 15%, transparent); }
 .ev-line { flex: 1; min-width: 0; line-height: 22px; }
 .ev-line > * { vertical-align: middle; }
 /* The time takes room after the message's last text line; the buttons beside it do not (.message-actions below). */
@@ -104,8 +105,11 @@
 .message-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 0; box-sizing: border-box; min-width: 22px; padding: 0 4px; min-height: 22px; border: none; background: transparent; color: color-mix(in srgb, currentColor 72%, transparent); font-size: 12px; }
 .message-actions button[aria-label^='加一'] { width: 22px; }
 .message-actions button:hover { color: inherit; background: color-mix(in srgb, currentColor 12%, transparent); }
-/* While one +1 is on its way the others wait; a list state, so no row re-renders for it. */
-.event-list[data-repeating] .message-actions button[aria-label^='加一'] { opacity: 0.45; pointer-events: none; }
+/* While one +1 is on its way the others wait; a list state, so no row re-renders for it. The button still takes the
+   pointer, so its title says why (MessageActions.tsx); a press on it does nothing. It let the pointer through before,
+   and only the keyboard was told. */
+.event-list[data-repeating] .message-actions button[aria-label^='加一'] { opacity: 0.45; cursor: default; }
+.event-list[data-repeating] .message-actions button[aria-label^='加一']:hover { background: transparent; color: color-mix(in srgb, currentColor 72%, transparent); }
 /* 已复制 or 复制失败, after the icon; while it says nothing it takes no room (a gap of the button's would), and the icon
    is in the middle. */
 .copy-result { font-size: 11px; }
@@ -201,8 +205,8 @@
 /* The gap is community.css's (1000 px and 760 px steps). */
 @media (max-width: 980px) {
   .topbar { padding-inline: 12px; }
-  /* The anonymous note gives way. 登录状态未确认 stays down to 760 px (community.css): without it the bar keeps a 重试
-     that does not say what it retries. */
+  /* The anonymous note gives way. 登录状态未确认 stays at every width and narrows to its icon as needed
+     (app-shell.css): without it the bar keeps a 重试 that does not say what it retries. */
   .account-hint:not(:has(+ .account-retry)) { display: none; }
   .account-name { max-width: 70px; }
   .account { gap: 6px; }

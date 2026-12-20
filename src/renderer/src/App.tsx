@@ -1,7 +1,7 @@
 import { isPaying } from './paymentGuard'
 import './styles.css'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
-import { ArrowUpRight, Cctv, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, RefreshCw, Settings, Sun, Wrench } from '@icons'
+import { ArrowUpRight, Cctv, CircleAlert, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, RefreshCw, Settings, Sun, Wrench } from '@icons'
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
@@ -737,7 +737,8 @@ export default function App() {
               </div>
             ) : unconfirmed ? (
               <>
-                <span className="account-hint">登录状态未确认</span>
+                {/* Narrows with the bar: the words end in an ellipsis, then only the icon is left; the title says it in full. */}
+                <span className="account-hint is-unconfirmed" title="登录状态未确认"><CircleAlert size={16} aria-hidden/><span>登录状态未确认</span></span>
                 <button type="button" className="account-retry" disabled={rechecking} onClick={recheckLogin} title="重新检查登录状态" aria-label="重新检查登录状态">
                   <RefreshCw size={16} aria-hidden /><span>重试</span>
                 </button>

@@ -190,6 +190,41 @@ module.exports = async ({ ui, win, data, join, send }) => {
       await check('.community-backdrop:not([hidden]) .community-panel', `${at} remove favourite`)
       await ui.click('.community-backdrop:not([hidden]) .community-heading .icon-btn'); await ui.wait('!document.querySelector(".community-backdrop:not([hidden])")')
     }
+    // 登录状态未确认 from the narrowest window to 900 css px, every 8 px: the bar never runs past the window, every button in
+    // it is whole and is what a click at its centre reaches, and the state is shown at every width, down to its icon.
+    // (At 761–815 px the words used to push the QR button up to 43 px past the bar; at 760 px and below they went with
+    // nothing in their place.) Swept at 125 %, then some widths at 100 %: the bar is laid out in css px either way.
+    send('auth:changed', { loggedIn: false, unconfirmed: true }); await ui.wait('document.querySelector(".account [aria-label=扫码登录]")')
+    const css = [...Array.from({ length: 42 }, (_, i) => [576 + i * 8, zoom]), ...[720, 761, 784, 800, 815, 840].map(width => [width, 1])]
+    const bar = []
+    // The frame puts the page some 15 device px over the width asked for: learnt from each step and taken off the next.
+    let pad = 0
+    for (const [cssWidth, scale] of css) {
+      const width = Math.round(cssWidth * scale) - pad, before = await ui.evaluate('innerWidth')
+      win.setContentSize(width, 820); view.setBounds({ x: 0, y: 0, width, height: 820 }); win.webContents.setZoomFactor(scale)
+      // Steps are 8 px: wait for this one's width, not the last one's.
+      await ui.wait(`innerWidth!==${before}&&Math.abs(innerWidth-${cssWidth})<24`).catch(async error => { throw Error(`${error.message}: ${await ui.evaluate('innerWidth')}`) })
+      pad += Math.round(await ui.evaluate('innerWidth') * scale) - Math.round(cssWidth * scale)
+      await ui.frames()
+      const at = await ui.evaluate(`(()=>{
+        const top=document.querySelector('.topbar'),out=[]
+        if(top.scrollWidth>top.clientWidth+1)out.push('bar '+top.scrollWidth+' > '+top.clientWidth)
+        for(const button of top.querySelectorAll('button')){
+          if(!button.getClientRects().length)continue
+          const r=button.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
+          if(r.left<-0.5||r.right>innerWidth+0.5||!(button===hit||button.contains(hit)))out.push('button '+(button.getAttribute('aria-label')||button.textContent.trim())+' '+Math.round(r.left)+'…'+Math.round(r.right))
+        }
+        const hint=top.querySelector('.account-hint.is-unconfirmed'),icon=hint?.querySelector('svg')?.getBoundingClientRect()
+        if(!icon||icon.width<15||icon.right>innerWidth||!hint.contains(document.elementFromPoint(icon.x+icon.width/2,icon.y+icon.height/2)))out.push('no 登录状态未确认')
+        else if(hint.title!=='登录状态未确认')out.push('no title')
+        return [innerWidth,out,hint&&hint.lastElementChild.scrollWidth<=hint.lastElementChild.clientWidth]})()`)
+      if (shots && scale === zoom && [576, 760, 784, 896].includes(cssWidth)) { mkdirSync(shots, { recursive: true }); writeFileSync(path.join(shots, `top_bar_unconfirmed_${at[0]}css.png`), (await ui.capture()).toPNG()) }
+      if (at[1].length) bar.push(`${at[0]} css px @${scale * 100}%: ${at[1].join(', ')}`)
+      if (cssWidth >= 896 && !at[2]) bar.push(`${at[0]} css px: 登录状态未确认 cut short in a wide window`)
+    }
+    send('auth:changed', { loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }); await ui.wait('document.querySelector(".account-chip")')
+    if (bar.length) found.push(`top bar (login unconfirmed):\n    ${bar.join('\n    ')}`)
+
     // The longest logout question, with the 独轮车 and reservation chips it names, in a wide window too.
     win.setContentSize(1300, 820); view.setBounds({ x: 0, y: 0, width: 1300, height: 820 }); win.webContents.setZoomFactor(zoom)
     await ui.wait(`Math.abs(innerWidth-${1300 / zoom})<16`); await ui.frames()

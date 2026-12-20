@@ -1,5 +1,6 @@
 import { createWindow, loadRenderer } from './app-window'
 import { installAppLifecycle } from './app-lifecycle'
+import { replacesPage } from './reconnect'
 import { createIpcHandler, handleWithEvent, markIpcPage } from './ipc-handler'
 import { createPlayerRuntime } from './player-runtime'
 import { registerPreferencesIpc, registerHistoryIpc, registerLedgerIpc } from './data-ipc'
@@ -868,8 +869,11 @@ app.whenReady().then(() => {
   for (const [event, on] of [['enter-full-screen', true], ['leave-full-screen', false]] as const) {
     mainWindow.on(event as 'enter-full-screen', () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.windowFullscreenChanged, on) })
   }
-  mainWindow.webContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument) { auth.cancelQr(); dynamicsPush.open = false }
+  const mainContents = mainWindow.webContents
+  // Only a navigation that goes ahead: a file dropped on the window leaves the page, its QR login and its open
+  // dynamics panel as they are.
+  mainContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument && replacesPage(mainContents, details.url)) { auth.cancelQr(); dynamicsPush.open = false }
   })
   mainWindow.webContents.on('render-process-gone', () => auth.cancelQr())
   ;({ relaunch, reopenAfterQuit } = installAppLifecycle({ mainWindow, saveSession: () => { auth.cancelQr(); auth.dispose(); return jar.flush() }, onClosed: () => { auth.cancelQr(); mainWindow = null },

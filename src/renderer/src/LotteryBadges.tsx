@@ -1,6 +1,6 @@
 import { formatCountdown, lotteryKey, type LotteryState, type RoomLottery } from '@shared/lottery'
 import { ExternalLink, Gift, Info } from '@icons'
-import { memo, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { errorMessage, toast } from './toasts'
 
 // One subscription per window; every placement of a room's badge follows the same state.
@@ -49,7 +49,20 @@ function watchClock(listener: () => void): () => void {
   }
 }
 
-function Badge({ lottery, now, popup }: { lottery: RoomLottery; now: number; popup: boolean }) {
+/** Puts a popover under the button that opens it, flush with the button's right edge; above it when there is no room below. */
+function placeUnder(button: HTMLElement, panel: HTMLElement | null): void {
+  const view = button.ownerDocument.defaultView
+  if (!view || !panel) return
+  const rect = button.getBoundingClientRect()
+  const above = view.innerHeight - rect.bottom < 250 && rect.top > view.innerHeight - rect.bottom
+  Object.assign(panel.style, {
+    right: `${Math.max(8, view.innerWidth - rect.right)}px`,
+    top: above ? 'auto' : `${rect.bottom + 6}px`,
+    bottom: above ? `${view.innerHeight - rect.top + 6}px` : 'auto',
+  })
+}
+
+function Badge({ lottery, now, popup, placement, folded = false }: { lottery: RoomLottery; now: number; popup: boolean; placement: 'picture' | 'chat'; folded?: boolean }) {
   const key = lotteryKey(lottery)
   const [fresh] = useState(() => !announced.has(key))
   const [speaking, setSpeaking] = useState(() => fresh && popup)
@@ -63,17 +76,6 @@ function Badge({ lottery, now, popup }: { lottery: RoomLottery; now: number; pop
     void window.api.appWindow.openRoomPage(lottery.roomId)
       .catch(err => toast(`无法打开浏览器：${errorMessage(err)}`))
       .finally(() => opening.delete(key))
-  }
-  const positionDetails = (button: HTMLButtonElement): void => {
-    const view = button.ownerDocument.defaultView
-    if (!view || !details.current) return
-    const rect = button.getBoundingClientRect()
-    const above = view.innerHeight - rect.bottom < 250 && rect.top > view.innerHeight - rect.bottom
-    Object.assign(details.current.style, {
-      right: `${Math.max(8, view.innerWidth - rect.right)}px`,
-      top: above ? 'auto' : `${rect.bottom + 6}px`,
-      bottom: above ? `${view.innerHeight - rect.top + 6}px` : 'auto',
-    })
   }
   useEffect(() => {
     announced.add(key)
@@ -89,8 +91,10 @@ function Badge({ lottery, now, popup }: { lottery: RoomLottery; now: number; pop
   const icon = <span className="lottery-icon">{lottery.icon && !failed
     ? <img src={lottery.icon} alt="" draggable={false} onError={() => setFailed(true)}/>
     : <Gift size={16} aria-hidden/>}</span>
-  return <div className="lottery-badge-row">
-    {speaking && <span className="lottery-popup" role="status">直播间有新抽奖</span>}
+  // In the chat's 本场排行 row the note lies over the pill's own countdown for its six seconds (community.css), so it is
+  // shorter there: beside the pill it covered the next pill or the 本场排行 button.
+  return <div className={folded ? 'lottery-badge-row is-folded' : 'lottery-badge-row'}>
+    {speaking && <span className="lottery-popup" role="status">{placement === 'chat' ? '新抽奖' : '直播间有新抽奖'}</span>}
     {/* One pill, two targets: the countdown opens Bilibili, the ⓘ opens the details here. */}
     <div className="lottery-pill">
       <button type="button" className={`lottery-badge kind-${lottery.kind}${fresh ? ' is-new' : ''}`} aria-label={`${lottery.title}，剩余 ${countdown}，在 B 站打开`}
@@ -99,7 +103,7 @@ function Badge({ lottery, now, popup }: { lottery: RoomLottery; now: number; pop
         {icon}<span className="lottery-time">{countdown}</span>
       </button>
       <button type="button" className="lottery-details-button" popoverTarget={detailsId} aria-label={`查看${lottery.title}详情`}
-        title="查看抽奖详情" onClick={event => positionDetails(event.currentTarget)}><Info size={14}/></button>
+        title="查看抽奖详情" onClick={event => placeUnder(event.currentTarget, details.current)}><Info size={14}/></button>
     </div>
     <div id={detailsId} ref={details} popover="auto" className={`lottery-details kind-${lottery.kind}`} aria-label="抽奖详情"
       onBeforeToggle={event => setExpanded(event.newState === 'open')}>
@@ -136,7 +140,59 @@ export const LotteryBadges = memo(function LotteryBadges({ roomId, placement }: 
 
 function ActiveBadges({ lotteries, popup, placement }: { lotteries: RoomLottery[]; popup: boolean; placement: 'picture' | 'chat' }) {
   const now = useSyncExternalStore(watchClock, readClock)
+  if (placement === 'chat') return <ChatBadges lotteries={lotteries} popup={popup} now={now}/>
   return <div className={'lottery-badges placement-' + placement}>
-    {lotteries.map(lottery => <Badge key={lotteryKey(lottery)} lottery={lottery} now={now} popup={popup}/>)}
+    {lotteries.map(lottery => <Badge key={lotteryKey(lottery)} lottery={lottery} now={now} popup={popup} placement={placement}/>)}
+  </div>
+}
+
+/**
+ * Without a picture the pills stand in the 本场排行 row, after the button and in the row's own flow (RoomColumn.tsx,
+ * community.css). Up to four lotteries can run at once; the pills that do not fit beside the button fold into one 「+N」,
+ * which lists them. They were laid over the row from its right end and, three or more, covered the button or ran out of
+ * the column.
+ *
+ * Measured when the column's width changes or a pill's does: the set of lotteries, or a countdown's number of figures
+ * (tabular, so a second's tick changes no width). Never on the clock's tick or for a message.
+ */
+function ChatBadges({ lotteries, popup, now }: { lotteries: RoomLottery[]; popup: boolean; now: number }) {
+  const strip = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const listId = useId()
+  const [fit, setFit] = useState(lotteries.length)
+  const [listing, setListing] = useState(false)
+  const shape = lotteries.map(lottery => `${lotteryKey(lottery)}@${formatCountdown(lottery.endsAt - now).length}`).join(' ')
+  useLayoutEffect(() => {
+    const element = strip.current
+    if (!element) return
+    const measure = (): void => {
+      // Folded pills stay in the strip, out of its flow and unseen, so each one's width can still be read.
+      const widths = [...element.querySelectorAll<HTMLElement>(':scope > .lottery-badge-row')].map(row => row.getBoundingClientRect().width)
+      const more = element.querySelector<HTMLElement>(':scope > .lottery-more')?.getBoundingClientRect().width ?? 0
+      const gap = parseFloat(getComputedStyle(element).columnGap) || 0, room = element.clientWidth + 0.5
+      let shown = widths.length
+      if (widths.reduce((sum, width) => sum + width + gap, -gap) > room) {
+        let used = more
+        for (shown = 0; shown < widths.length && used + widths[shown] + gap <= room; shown++) used += widths[shown] + gap
+      }
+      setFit(shown)
+    }
+    measure()
+    const resized = new ResizeObserver(measure)
+    resized.observe(element)
+    return () => resized.disconnect()
+  }, [shape])
+  const folded = lotteries.slice(fit)
+  useEffect(() => {
+    if (!folded.length && list.current?.matches(':popover-open')) list.current.hidePopover()
+  }, [folded.length])
+  return <div ref={strip} className="lottery-badges placement-chat">
+    {lotteries.map((lottery, index) => <Badge key={lotteryKey(lottery)} lottery={lottery} now={now} popup={popup} placement="chat" folded={index >= fit}/>)}
+    {/* Always there, unseen while nothing is folded, so the strip can measure it. */}
+    <button type="button" className={folded.length ? 'lottery-more' : 'lottery-more is-folded'} popoverTarget={listId} aria-label={`另有 ${folded.length} 个抽奖`}
+      title="查看其余抽奖" onClick={event => placeUnder(event.currentTarget, list.current)}>+{Math.max(1, folded.length)}</button>
+    <div id={listId} ref={list} popover="auto" className="lottery-more-list" aria-label="其余抽奖" onBeforeToggle={event => setListing(event.newState === 'open')}>
+      {listing && folded.map(lottery => <Badge key={lotteryKey(lottery)} lottery={lottery} now={now} popup={false} placement="chat"/>)}
+    </div>
   </div>
 }

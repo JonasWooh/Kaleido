@@ -79,4 +79,20 @@ exports.run = async ({ ui, win, url, reveals, mountRequested, releaseMount, entr
   await ui.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));void 0`)
   assert.equal(await ui.evaluate('document.activeElement === document.querySelector(".anchored-pop-menu button:last-child")'), true)
   win.webContents.setZoomFactor(1); win.setBounds(bounds)
+
+  // Electron reports a navigation as started before asking will-navigate, also one will-navigate refuses (app-window.ts:
+  // a file dropped on the window). So app-lifecycle.ts and index.ts ask replacesPage() before ending anything; this
+  // pins the order on the Electron in use (both reports, in this order, and the page unchanged).
+  const shown = win.webContents.getURL(), order = []
+  const started = details => { if (details.isMainFrame && !details.isSameDocument) order.push(`start ${details.url}`) }
+  const refuse = (event, target) => { order.push(`will ${target}`); event.preventDefault() }
+  win.webContents.on('did-start-navigation', started); win.webContents.on('will-navigate', refuse)
+  try {
+    await ui.evaluate('location.href="https://example.com/";void 0')
+    await until(() => order.length >= 2, 'refused navigation reported')
+    await new Promise(resolve => setTimeout(resolve, 300))
+  } finally { win.webContents.off('did-start-navigation', started); win.webContents.off('will-navigate', refuse) }
+  assert.deepEqual(order, ['start https://example.com/', 'will https://example.com/'])
+  assert.equal(win.webContents.getURL(), shown)
+  assert.equal(await ui.evaluate('!!document.querySelector(".account-name")'), true)
 }

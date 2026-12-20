@@ -12,6 +12,9 @@
 .gift-thumb { width: 30px; height: 30px; object-fit: contain; flex-shrink: 0; filter: drop-shadow(0 2px 4px rgb(0 0 0 / 25%)); }
 .gift-thumb-icon { color: var(--text-3); flex-shrink: 0; }
 .ev-gift.free { opacity: 0.8; }
+/* Fading toward white takes more from dark words than fading toward black takes from light ones: at 0.8 a combo count's
+   dark gold was 3.96:1 in the light schemes (3.7 under the pointer); at 0.92 it is 5.1 (4.7). */
+:root[data-theme='light'] .ev-gift.free { opacity: 0.92; }
 .ev-gift.paid.tier-mid { background: color-mix(in srgb, var(--gold) 6%, transparent); }
 .ev-gift.paid.tier-high {
   margin: 4px 2px;
@@ -197,7 +200,8 @@
 .ev-guard.guard-2 { --guard-color: var(--guard-2); --guard-ink: var(--guard-2-text); }
 .ev-guard.guard-1 { --guard-color: var(--guard-1); --guard-ink: var(--guard-1-text); }
 .guard-icon { flex-shrink: 0; filter: drop-shadow(0 3px 6px rgb(0 0 0 / 30%)); }
-.guard-glyph { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--guard-color, var(--guard-3)); color: #fff; font-weight: 600; }
+/* Dark on the guard colours, which are the same in every scheme: white on them was 2.1–3:1, this 6–8.5:1. */
+.guard-glyph { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--guard-color, var(--guard-3)); color: #18191c; font-weight: 600; }
 /* Start-aligned: a name that is a button stretched across the card and centred its own text above the left-aligned line below. */
 .guard-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
 .guard-copy > * { max-width: 100%; }

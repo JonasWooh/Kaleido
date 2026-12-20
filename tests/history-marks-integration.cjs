@@ -51,6 +51,26 @@ module.exports = async ({ ui, data, send }) => {
     const under = document.elementFromPoint((note.left + note.right) / 2, (note.top + note.bottom) / 2)
     return { inside: note.top >= list.top && note.bottom <= list.bottom && note.left >= list.left && note.right <= list.right, through: !!under?.closest('.event-list') } })()`)
   assert.deepEqual(placed, { inside: true, through: true })
+  // The copy and +1 of the row under the note never lie under it: there they could not be seen and could still be
+  // pressed, a +1 of a saved danmaku into the live room. That row shows none while the note is over their place; a row
+  // clear of the note still gets its buttons. Again with the note lower, as under the 「加载更早记录」 row (the class is
+  // set here: reaching the top loads the next page at once).
+  const underNote = () => ui.evaluate(`(()=>{const note=document.querySelector('.history-reading span').getBoundingClientRect()
+    return [...document.querySelectorAll('.event-list .ev-danmaku[data-event-id]')].find(r=>{const b=r.getBoundingClientRect();return b.bottom>note.top+1&&b.top<note.bottom-1})?.dataset.eventId})()`)
+  const buttonsOf = id => ui.evaluate(`(()=>{const note=document.querySelector('.history-reading span').getBoundingClientRect(),buttons=[...document.querySelectorAll('[data-event-id="${id}"] .message-actions button')]
+    return {count:buttons.length,clear:buttons.every(b=>{const r=b.getBoundingClientRect(),at=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return (at===b||b.contains(at))&&(r.right<=note.left||r.left>=note.right||r.bottom<=note.top||r.top>=note.bottom)})}})()`)
+  // No real pointer here: a made-up pointerover picks the row, and the focus on its name shows its plate (:focus-within).
+  const pointAt = id => ui.evaluate(`(()=>{const row=document.querySelector('[data-event-id="${id}"]');row.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));row.querySelector('.uname').focus({preventScroll:true})})()`)
+  for (const low of [false, true]) {
+    if (low) { await ui.evaluate('document.querySelector(".history-reading").classList.add("is-low")'); await ui.wait('document.querySelector(".history-reading span").getAnimations().length===0') }
+    const covered = await underNote(), below = await ui.evaluate(`document.querySelector('[data-event-id="${covered}"]').nextElementSibling?.nextElementSibling?.dataset.eventId`)
+    assert.ok(covered && below, 'a row lies under the note, and one further down')
+    await pointAt(below); await ui.wait(`document.querySelector('[data-event-id="${below}"] .message-actions button')`); await ui.frames()
+    assert.deepEqual(await buttonsOf(below), { count: 2, clear: true }, 'a row clear of the note has its buttons')
+    await pointAt(covered); await ui.frames()
+    assert.deepEqual(await buttonsOf(covered), { count: 0, clear: true }, `${low ? 'lower, ' : ''}the row under the note shows no buttons under it`)
+  }
+  await ui.evaluate('document.querySelector(".history-reading").classList.remove("is-low");document.activeElement?.blur()')
   if (process.env.KALEIDO_UI_SHOTS) await require('./support/shots.cjs')(ui, 'history-reading')
   // Further down it follows the row at the top: the sitting of two hours ago, then nothing once that row is a live one.
   await ui.evaluate('(()=>{const l=document.querySelector(".event-list"),row=document.querySelector("[data-event-id=mark-26]");l.scrollTop+=row.getBoundingClientRect().top-l.getBoundingClientRect().top})()')

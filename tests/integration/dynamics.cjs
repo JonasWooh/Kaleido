@@ -1,6 +1,7 @@
 // Favorites' dynamics in the 直播列表 drawer. The main process is a local fixture: states and notices are pushed
 // here as dynamics:changed / dynamics:notice, and the renderer's reads are recorded. Nothing reaches Bilibili.
 const assert = require('node:assert/strict')
+const { ipcMain } = require('electron')
 const { setTimeout: delay } = require('node:timers/promises')
 const { until } = require('../support/ui.cjs')
 const { hoverAudit } = require('../support/hover.cjs')
@@ -8,6 +9,9 @@ exports.options = {}
 const dynamic = (id, uid, name, kind, extra = {}) => ({ id: String(id), kind, uid, name, publishedAt: Date.now() - (110 - id) * 60_000,
   text: `动态正文${id}`, images: [], url: `https://t.bilibili.com/${id}`, ...extra })
 exports.run = async ({ ui, win, data, send, settingsStore }) => {
+  // Which edges of a sliding marker are more than half a pixel off the chosen button's.
+  const markerOn = (marker, pressed) => ui.evaluate(`(()=>{const m=document.querySelector(${JSON.stringify(marker)}).getBoundingClientRect(),b=document.querySelector(${JSON.stringify(pressed)}).getBoundingClientRect()
+    return ['left','top','right','bottom'].filter(k=>Math.abs(m[k]-b[k])>0.5)})()`)
   await ui.evaluate(`localStorage.setItem('favoriteRooms.v1', ${JSON.stringify(JSON.stringify([{ roomId: 456, name: '收藏甲' }, { roomId: 457, name: '收藏乙' }]))});void 0`)
   const tab = '.community-tabs [data-tab=dynamics]'
   // Off: an explanation card, never a pop-up. 开启 turns the setting on.
@@ -95,8 +99,14 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await ui.click('.dynamic-author[aria-pressed=true]')
   await ui.button('.dynamic-filters', '视频')
   await ui.wait('[...document.querySelectorAll(".dynamic-card")].map(c=>c.dataset.dynamicId).join()==="105"')
+  // The sliding background covers the chosen filter exactly, on the first and on a later one (4 px padding and gaps;
+  // at 3 px it stood a pixel off, more on each filter further along).
+  await ui.settled('.dynamic-filters')
+  assert.deepEqual(await markerOn('.dynamic-filters-marker', '.dynamic-filters button[aria-pressed=true]'), [], 'the 视频 filter\'s marker')
   await ui.button('.dynamic-filters', '全部')
   await ui.wait('document.querySelectorAll(".dynamic-card").length===4')
+  await ui.settled('.dynamic-filters')
+  assert.deepEqual(await markerOn('.dynamic-filters-marker', '.dynamic-filters button[aria-pressed=true]'), [], 'the 全部 filter\'s marker')
 
   // Something new while the tab is open plays its entrance once; reopening never replays any card.
   const fresh = { ...read, items: [dynamic(106, 789, '测试主播', 'word', { text: '刚刚的动态' }), ...items], unread: 1 }
@@ -515,4 +525,120 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await ui.button('.settings-modal', '保存')
   await until(() => settingsStore.get().dynamicReminders.pollSeconds === 300 && settingsStore.get().dynamicReminders.kinds.forward === true, 'settings saved')
   await ui.wait('!document.querySelector(".settings-modal")')
+
+  // Failures said where they are seen, and notices kept off an open drawer.
+  const extra = []
+  const handle = (channel, fn) => {
+    if (!extra.includes(channel)) extra.push(channel)
+    ipcMain.removeHandler(channel)
+    ipcMain.handle(channel, async (_event, ...args) => { try { return { ok: true, data: await fn(...args) } } catch (error) { return { ok: false, error: error.message } } })
+  }
+  const toastWith = text => `[...document.querySelectorAll(".toast-error")].find(t=>t.textContent.includes(${JSON.stringify(text)}))`
+  const closeToasts = async () => {
+    await ui.evaluate('document.querySelectorAll(\'.toast [aria-label="关闭通知"]\').forEach(b=>b.click());void 0')
+    await ui.wait('!document.querySelector(".toast")')
+  }
+  // Every corner's stack, beside the open drawer: none overlaps it and the drawer's own controls under where the
+  // notices were are the ones a click there reaches (elementFromPoint at their centres).
+  const besideDrawer = controls => ui.evaluate(`(()=>{
+    const stack=document.querySelector('.toast-stack'),panel=document.querySelector('.community-backdrop:not([hidden]) .drawer-panel').getBoundingClientRect(),was=stack.dataset.position,out={}
+    for(const position of ['bottom-right','bottom-left','top-right','top-left']){
+      stack.dataset.position=position
+      const s=stack.getBoundingClientRect()
+      out[position]=[s.right<=panel.left||s.left>=panel.right,s.left>=0&&s.right<=innerWidth&&parseFloat(getComputedStyle(stack).maxWidth)>=200,...${JSON.stringify(controls)}.map(selector=>{
+        const el=[...document.querySelectorAll(selector)].at(-1),r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
+        return el===hit||el.contains(hit)})]
+    }
+    stack.dataset.position=was
+    return out})()`)
+  const bounds = win.getBounds()
+  try {
+    // 粉丝牌, opened on the right from 工具. A row anywhere down the list: a failed wear is a notice, and 重试 wears
+    // that medal again (it used to be said under the list, and its 重试 reloaded the list).
+    const medal = i => ({ id: i, name: '牌子' + i, level: 1 + i % 20, anchorUid: 700 + i, anchorName: '主播' + i, roomId: 900 + i, wearing: false, color: '#5199ee' })
+    const page = (number, wearing) => ({ page: number, hasMore: number === 1, total: 40, items: Array.from({ length: 20 }, (_, i) => ({ ...medal((number - 1) * 20 + i + 1), wearing: (number - 1) * 20 + i + 1 === wearing })) })
+    const wears = []
+    let wearFails = true, readFails = false
+    handle('community:medals', (_room, number) => { if (readFails || number > 1) throw Error('模拟读取失败'); return page(1, 1) })
+    handle('community:wear', (_room, id) => { wears.push(id); if (wearFails) throw Error('模拟佩戴失败'); return page(1, id) })
+    win.setSize(780, 820)
+    // Whatever is left from above (the saved settings say so in a notice).
+    await closeToasts()
+    await ui.click('.tools-trigger'); await ui.click('[aria-label=管理粉丝牌]')
+    await ui.wait('document.querySelectorAll(".medal-row").length===20 && document.querySelector(".community-backdrop.side-right:not([hidden])")')
+    await ui.settled('.community-panel')
+    // 加载更多 fails: said under that button, where the press was.
+    await ui.evaluate('document.querySelector(".community-body").scrollTop=1e6;void 0')
+    await ui.click('.community-more')
+    await ui.wait('document.querySelector(".community-more + .community-error")?.textContent==="模拟读取失败"')
+    assert.equal(await ui.evaluate(`!!${toastWith('模拟读取失败')}`), false)
+    // The last row: the notice is in sight and offers 重试; nothing is said under the list.
+    await ui.click('.medal-row:last-of-type')
+    await ui.wait(`${toastWith('佩戴失败：模拟佩戴失败')}?.querySelector(".toast-action")?.textContent==="重试"`)
+    assert.equal(await ui.evaluate('[...document.querySelectorAll(".community-error")].some(e=>e.textContent.includes("佩戴"))'), false)
+    assert.deepEqual(await besideDrawer(['.medal-row', '.community-more', '.community-heading > .icon-btn']),
+      Object.fromEntries(['bottom-right', 'bottom-left', 'top-right', 'top-left'].map(position => [position, [true, true, true, true, true]])))
+    if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'toast-beside-right-drawer')
+    wearFails = false
+    await ui.evaluate(`${toastWith('佩戴失败')}.querySelector(".toast-action").click();void 0`)
+    await ui.wait('document.querySelector(".wearing-medal .community-medal span")?.textContent==="牌子20" && document.querySelector(".medal-row[aria-pressed=true]")?.textContent.includes("主播20")')
+    assert.deepEqual(wears, [20, 20])
+    // A failed refresh: above the list it would have filled, in sight from the button at the top.
+    await ui.evaluate('document.querySelector(".community-body").scrollTop=0;void 0')
+    readFails = true
+    await ui.click('[aria-label=刷新粉丝牌]')
+    await ui.wait('document.querySelector(".community-error")?.textContent.startsWith("模拟读取失败")')
+    assert.equal(await ui.evaluate('!!(document.querySelector(".community-error").compareDocumentPosition(document.querySelector(".medal-list")) & Node.DOCUMENT_POSITION_FOLLOWING)'), true)
+    assert.equal(await ui.evaluate('(()=>{const r=document.querySelector(".community-error").getBoundingClientRect(),b=document.querySelector(".community-body").getBoundingClientRect();return r.top>=b.top&&r.bottom<=b.bottom})()'), true)
+    readFails = false
+    await closeToasts()
+    await ui.click('.community-heading > .icon-btn'); await ui.wait('document.querySelector(".community-backdrop").hidden')
+
+    // 直播列表 on the left in a narrow window: a notice at the bottom right stood over its right edge (the last row's
+    // buttons and 回到顶部).
+    await ui.click('.follow-trigger')
+    await ui.wait('document.querySelector(".community-backdrop.side-left:not([hidden]) .directory-footer button")')
+    await ui.settled('.community-panel')
+    // Its 收藏 / 关注 / 发现 switch: the slider covers the chosen one exactly (4 px inset, as the switch's padding).
+    assert.deepEqual(await markerOn('.community-backdrop:not([hidden]) .segmented > i', '.community-backdrop:not([hidden]) .segmented button[aria-pressed=true]'), [], 'the segmented slider')
+    await ui.evaluate(`(async () => { const { toast } = await import('/src/toasts.tsx'); toast('抽屉旁的通知：一条足够长的说明文字，好占满通知的宽度') })()`)
+    await ui.wait(toastWith('抽屉旁的通知'))
+    assert.deepEqual(await besideDrawer(['.directory-footer button', '.favorite-tools .icon-btn.danger']),
+      Object.fromEntries(['bottom-right', 'bottom-left', 'top-right', 'top-left'].map(position => [position, [true, true, true, true]])))
+    if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'toast-beside-left-drawer')
+    // Where the drawer leaves no 200 px beside it (the smallest window at 125 % is 576 px wide), the notice keeps its
+    // corner and its width: made to stand clear there, it was 84 px wide, and nothing at all a little narrower.
+    win.webContents.setZoomFactor(1.25); win.setSize(720, 820)
+    await ui.wait('innerWidth<600 && document.querySelector(".toast-stack .toast")')
+    assert.deepEqual(await ui.evaluate(`(()=>{const stack=document.querySelector('.toast-stack'),r=document.querySelector('.toast-stack .toast').getBoundingClientRect()
+      return [parseFloat(getComputedStyle(stack).maxWidth)>=200,r.width>=200,r.left>=0&&r.right<=innerWidth,Math.round(innerWidth-stack.getBoundingClientRect().right)]})()`), [true, true, true, 16], 'a notice in a narrow window with a drawer open')
+    win.webContents.setZoomFactor(1); win.setSize(780, 820)
+    await ui.wait('innerWidth>700')
+    // Closed: back in its corner.
+    await ui.click('.community-heading > .icon-btn')
+    await ui.wait('document.querySelector(".community-backdrop").hidden')
+    assert.equal(await ui.evaluate('Math.round(innerWidth-document.querySelector(".toast-stack").getBoundingClientRect().right)'), 16)
+    await closeToasts()
+
+    // 动态: a person's own read or check, started at the top, fails in a notice (it was said under the list).
+    handle('dynamics:author', () => { throw Error('模拟读取失败') })
+    handle('dynamics:refresh', () => { throw Error('模拟检查失败') })
+    data.dynamics = fresh; send('dynamics:changed', fresh)
+    await ui.click('.dynamics-trigger')
+    await ui.wait('document.querySelectorAll(".dynamic-card").length===5')
+    await ui.click('.dynamic-author[aria-label^="收藏甲"]')
+    await ui.wait(toastWith('读取动态失败：模拟读取失败'))
+    await ui.click('.dynamic-status [aria-label="立即检查"]')
+    await ui.wait(toastWith('检查失败：模拟检查失败'))
+    assert.equal(await ui.evaluate('!!document.querySelector(".dynamics-feed .community-error")'), false)
+    await ui.click('.dynamic-author[aria-pressed=true]')
+    await closeToasts()
+    await ui.click('.community-heading > .icon-btn'); await ui.wait('document.querySelector(".community-backdrop").hidden')
+  } finally {
+    win.setBounds(bounds)
+    for (const channel of extra) ipcMain.removeHandler(channel)
+    // The fixture's own answers, as tests/support/app.cjs gives them.
+    const own = { 'dynamics:author': uid => { data.dynamicsAuthors.push(uid) }, 'dynamics:refresh': uid => { data.dynamicsRefreshes++; data.dynamicsRefreshUid = uid } }
+    for (const [channel, fn] of Object.entries(own)) if (extra.includes(channel)) ipcMain.handle(channel, async (_event, ...args) => ({ ok: true, data: await fn(...args) }))
+  }
 }

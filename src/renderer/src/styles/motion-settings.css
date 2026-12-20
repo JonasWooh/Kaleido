@@ -117,6 +117,10 @@
 /* The copy and +1 buttons are centred on the line's end (messages.css), which without the time has no height: it keeps
    one line's, so they stay on the row's last line instead of half a line above or below it. */
 .hide-message-time .event-list .message-end { min-height: 1lh; }
+/* With no time in it the end has no width, and nothing to keep apart from the text: its 8 px margin alone dropped it to
+   a line of its own whenever the last line had less than 8 px to spare, and the row grew by an empty line. A sticker's
+   end keeps its margin, which holds it at the row's right edge (messages.css). */
+.hide-message-time .event-list .ev-danmaku:not(.is-sticker) .message-end { margin-left: 0; }
 /* Menus in the top layer. */
 /* As wide as its longest label needs, within limits; longer notes wrap. It wraps its own text: the tools menu sits in
    the top bar's .account, whose `white-space: nowrap` used to run its note out of the menu and its label under the switch. */

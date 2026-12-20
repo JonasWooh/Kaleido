@@ -81,8 +81,13 @@ module.exports = async context => {
     const point = await pictureAt(id)
     assert(point, `${label}: room ${id} has a picture`)
     const read = async () => [...(await ui.capture(point)).toBitmap()].slice(0, 4)
-    const first = await read(); await delay(300); const second = await read()
-    assert.ok(first[3] === 255 && second[3] === 255 && first.slice(0, 3).join() !== second.slice(0, 3).join(), `${label}: the picture shows and moves at ${JSON.stringify(point)}: ${first} then ${second}`)
+    const clock = () => ui.evaluate(`(()=>{const v=${video(id)};return v?[v.currentTime.toFixed(2),v.readyState,v.paused,v.buffered.length?v.buffered.end(v.buffered.length-1).toFixed(2):'-'].join('/'):'gone'})()`)
+    // Past the start-up hold (LivePlayer.tsx: a picture that has just connected is paused for a moment until a small
+    // cushion is buffered). Read inside it, a picture that was fine stood still for the 300 ms: seen whenever the
+    // scenario got here a little sooner after 刷新 (three runs in four on 2026-12-20, paused at 0.21 s with data arriving).
+    await until(() => ui.evaluate(`(()=>{const v=${video(id)};return !!v&&!v.paused})()`), `${label}: room ${id}'s picture plays`)
+    const before = await clock(), first = await read(); await delay(300); const second = await read()
+    assert.ok(first[3] === 255 && second[3] === 255 && first.slice(0, 3).join() !== second.slice(0, 3).join(), `${label}: the picture shows and moves at ${JSON.stringify(point)}: ${first} then ${second} (time/readyState/paused/buffered ${before} then ${await clock()})`)
   }
   const advancing = async (id, label) => {
     const from = await ui.evaluate(`${video(id)}.currentTime`)
@@ -113,8 +118,17 @@ module.exports = async context => {
 
   // Full screen of a column's picture: its stage takes the screen inside the page, and the rest of the page hides under it.
   const columnWindowBounds = win.getBounds()
+  // From a narrow column: the bar in full screen is laid out for the screen, not for the column it came from (the
+  // buffer reading, 小窗播放 and the wide volume slider were left out there).
+  const fullscreenBar = () => ui.evaluate(`(()=>{const stage=document.querySelector('${slot(201)} .live-player-stage'),shown=s=>{const el=stage.querySelector(s);return !!el&&el.checkVisibility()}
+    return {buffer:shown('.live-player-buffer'),popout:shown('[aria-label=小窗播放]'),wideVolume:!stage.querySelector('.player-volume-panel').classList.contains('is-vertical')}})()`)
+  await ui.evaluate(`document.querySelector('${slot(201)} .live-player').style.width='320px';void 0`)
+  await ui.wait(`document.querySelector('${slot(201)} .live-player-buffer') && document.querySelector('${slot(201)} .player-volume-panel.is-vertical')`)
+  assert.deepEqual(await fullscreenBar(), { buffer: false, popout: false, wideVolume: false }, 'a 320 px column keeps its bar short')
   await win.webContents.executeJavaScript('document.querySelector(".player-surface [aria-label=全屏]").click()', true)
   await ui.wait('document.querySelector(".live-player-stage:fullscreen [aria-label=画面增强]")')
+  await ui.wait(`!document.querySelector('${slot(201)} .player-volume-panel.is-vertical')`).catch(() => {})
+  assert.deepEqual(await fullscreenBar(), { buffer: true, popout: true, wideVolume: true }, 'full screen from a narrow column has the whole bar')
   await until(() => views.state(201).variant === 'column' && views.state(201).fullscreen === true, 'column fullscreen protocol')
   assert.equal(await ui.evaluate('document.querySelector(".live-player-stage:fullscreen [aria-label=画面增强]").disabled'), false)
   assert.deepEqual(await ui.evaluate(`(()=>{const f=document.fullscreenElement,r=f.getBoundingClientRect();return [f.closest('.room-slot')?.dataset.roomId,f.contains(document.querySelector('${source(201)}')),Math.round(r.width)===innerWidth&&Math.round(r.height)===innerHeight]})()`),
@@ -127,6 +141,9 @@ module.exports = async context => {
   await ui.click('[aria-label="退出画面全屏"]')
   await ui.wait('!document.fullscreenElement && !document.querySelector("[aria-label=画面增强]")')
   assert.deepEqual(await pageHiddenUnder(), [false, 'visible', 'visible'], 'the page is back after fullscreen')
+  await ui.wait(`document.querySelector('${slot(201)} .player-volume-panel.is-vertical')`)
+  assert.deepEqual(await fullscreenBar(), { buffer: false, popout: false, wideVolume: false }, 'back in the narrow column, the short bar again')
+  await ui.evaluate(`document.querySelector('${slot(201)} .live-player').style.width='';void 0`)
   await until(() => views.state(201).fullscreen === false, 'column fullscreen exit protocol')
   await same('column fullscreen exit')
   assert.equal(win.isVisible(), false, 'background fullscreen never opens a desktop window')
@@ -626,6 +643,48 @@ module.exports = async context => {
       buttons:[...bar.querySelectorAll('.icon-btn')].map(button=>getComputedStyle(button).color)}}`)),
     { fills: true, bar: '0', page: 'rgb(0, 0, 0)', buttons: ['rgb(255, 255, 255)', 'rgb(255, 255, 255)'] })
   assert.equal(await ui.evaluate(inLight(`()=>getComputedStyle([...document.querySelectorAll('${slot(201)} .player-placeholder button')].find(button=>button.textContent.includes('收回到这里'))).color`)), 'rgb(255, 255, 255)')
+  // The pressed 收听's dot is the bar's white, as its icon (the accent on the pressed tint was 1.7 to 2.3:1).
+  assert.deepEqual(await childPage.evaluate(`[${['', 'green', 'pink', 'purple'].map(palette => inLight(`()=>{const d=document.documentElement,was=d.dataset.palette
+    ${palette ? `d.dataset.palette='${palette}'` : `d.dataset.theme='dark'`};try{return getComputedStyle(document.querySelector('.popout-bar .listen-dot')).backgroundColor}finally{if(was===undefined)delete d.dataset.palette;else d.dataset.palette=was}}`)).join(',')}]`),
+    Array(4).fill('rgb(255, 255, 255)'), 'the listen dot is white in every scheme')
+  // A lottery in the room: its pills stand below the title bar, so 关闭 and the bar's other buttons are pressed and not
+  // the pill above them (they lay over 关闭 and opened the lottery's details). The tags in the top left stand below the
+  // title too, and in the smallest window with the most pills the control bar's buttons stay above the pills.
+  // The picture window in this run is a hidden window whose page has no size of its own: it is given the window's sizes
+  // through the DevTools protocol: 400 × 225, and the smallest the window can be made.
+  const lottery = (id, kind = 'anchor') => ({ kind, id, roomId: 201, endsAt: Date.now() + (3 * 3600 + 58 * 60 + 52) * 1000, title: kind === 'anchor' ? '天选时刻' : '人气红包', requirement: '关注主播', icon: '' })
+  const childTools = context.popoutChild().webContents.debugger
+  childTools.attach()
+  const popoutCorners = async (count, width, height) => {
+    broadcast('lottery:changed', { roomId: 201, lotteries: Array.from({ length: count }, (_, index) => lottery(index + 1, index % 2 ? 'red' : 'anchor')), icon: true, popup: false })
+    await childPage.wait(`document.querySelectorAll('.popout-page .lottery-pill').length===${count} && document.querySelector('.popout-page .lottery-time')?.textContent.startsWith('3:58:')`)
+    await childTools.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    // And past the surface's entrance, which holds the pills in a layer of its own while it runs (with no size, the page
+    // drew no frames and the entrance did not end).
+    await childPage.wait(`innerWidth===${width} && innerHeight===${height} && document.querySelector('.popout-page .player-surface').getAnimations().every(a=>a.playState!=='running')`)
+    return childPage.evaluate(`(()=>{const page=document.querySelector('.popout-page'),tag=document.createElement('span');tag.className='live-player-tag shift-tag';tag.textContent='回看 -00:12:34'
+      page.querySelector('.live-player-stage').append(tag)
+      try{const box=el=>el.getBoundingClientRect(),hit=el=>{const r=box(el);const at=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return el===at||el.contains(at)}
+        const bar=page.querySelector('.popout-bar'),controls=page.querySelector('.live-player-bar'),pills=[...page.querySelectorAll('.lottery-pill')]
+        // The bar's buttons in the window: in the smallest one its last ones are past the right edge (as before).
+        const buttons=[...controls.querySelectorAll('button')].filter(b=>b.checkVisibility()&&box(b).right<=innerWidth)
+        const overlapped=buttons.filter(b=>pills.some(p=>{const a=box(b),c=box(p);return a.left<c.right&&c.left<a.right&&a.top<c.bottom&&c.top<a.bottom}))
+        // A pill clear of the control bar is pressed itself; one reaching into it (several in a small window) is under it.
+        const clear=pills.filter(p=>box(p).bottom<=box(controls).top)
+        return {title:[...bar.querySelectorAll('button')].filter(b=>b.checkVisibility()).every(hit),pillsBelow:pills.every(p=>box(p).top>=box(bar).bottom),pills:clear.length>0&&clear.every(hit),
+          tagBelow:box(tag).top>=box(bar).bottom,controls:buttons.every(hit),overlapped:overlapped.length>0}}
+      finally{tag.remove()}})()`)
+  }
+  try {
+    assert.deepEqual(await popoutCorners(1, 400, 225), { title: true, pillsBelow: true, pills: true, tagBelow: true, controls: true, overlapped: false }, 'one lottery in the picture window')
+    assert.deepEqual(await popoutCorners(4, 400, 225), { title: true, pillsBelow: true, pills: true, tagBelow: true, controls: true, overlapped: false }, 'four lotteries in the picture window')
+    assert.deepEqual(await popoutCorners(4, 256, 144), { title: true, pillsBelow: true, pills: true, tagBelow: true, controls: true, overlapped: true }, 'four lotteries in the smallest picture window')
+  } finally {
+    await childTools.sendCommand('Emulation.clearDeviceMetricsOverride').catch(() => {})
+    childTools.detach()
+  }
+  broadcast('lottery:changed', { roomId: 201, lotteries: [], icon: true, popup: false })
+  await childPage.wait('!document.querySelector(".popout-page .lottery-badges")')
   // Taking it back fails: it stays in the picture window, and says so in the column.
   faults.popoutClose = true
   await ui.button('.player-placeholder', '收回到这里')
@@ -870,9 +929,32 @@ module.exports = async context => {
     await ui.wait(`document.querySelector('${slot(roomId)} .player-toggle')`)
   }
   const beforeRapid = roomConnections.get(202)
+  // The media keys' handlers as the browser gets them, to press them as the system would (nothing is heard now, so
+  // they are set again once something is).
+  await ui.evaluate(`(()=>{const media=navigator.mediaSession,set=media.setActionHandler
+    media.setActionHandler=function(action,handler){if(action==='pause')window.pauseMedia=handler;if(action==='play')window.playMedia=handler;return set.call(this,action,handler)}
+    window.restoreMedia=()=>{delete media.setActionHandler;delete window.pauseMedia;delete window.playMedia}})()`)
   await ui.evaluate('[202,203].forEach(id=>document.querySelector(`.room-slot[data-room-id="${id}"] .player-toggle`).click())')
   await until(() => views.uiState(202)?.phase === 'paused' && views.uiState(203)?.phase === 'playing', 'rapid single-picture selection')
   assert.equal(roomConnections.get(202), beforeRapid, 'a deselected room cannot start its stream')
+  // 单画面: the 暂停 key stops the room heard; another room is played from its bar after it (silent, so the keys stay
+  // with the pause); the 播放 key then leaves both as they are. It went straight to 播放 before, which stopped the room
+  // chosen since (LivePlayer.tsx hands the key to resumeFromKey, playerRegistry.ts).
+  try {
+    if (!views.playbackState().rooms.find(room => room.roomId === 203)?.listening) await ui.click(`${slot(203)} .listen-toggle`)
+    await ui.wait('typeof window.pauseMedia==="function" && typeof window.playMedia==="function"')
+    const secondLevel = views.uiState(202)?.volume?.volume
+    await ui.evaluate('window.api.player.command({roomId:202,action:"volume",value:0}).then(()=>true)')
+    await until(() => views.uiState(202)?.volume?.volume === 0, 'the second room is silent')
+    await ui.evaluate('window.pauseMedia({action:"pause"})')
+    await until(() => views.uiState(203)?.phase === 'paused' && !views.canStream(203), 'the 暂停 key stops the room heard')
+    await ui.click(`${slot(202)} [aria-label=播放直播画面]`)
+    await until(() => views.uiState(202)?.phase === 'playing', 'the other room is played from its bar')
+    await ui.evaluate('window.playMedia({action:"play"})')
+    await delay(500)
+    assert.deepEqual([views.uiState(202)?.phase, views.uiState(203)?.phase, views.canStream(203)], ['playing', 'paused', false], 'the 播放 key does not take the one picture back')
+    if (secondLevel !== undefined) await ui.evaluate(`window.api.player.command({roomId:202,action:"volume",value:${secondLevel}}).then(()=>true)`)
+  } finally { await ui.evaluate('window.restoreMedia?.();delete window.restoreMedia;void 0') }
   for (const roomId of [202, 203]) await ui.click(`${slot(roomId)} [aria-label=关闭直播间]`)
   await until(() => closed(202) && closed(203), 'rapid switch cleanup')
   await ui.wait('!document.querySelector(".room-slot") && !document.querySelector(".player-source")')
@@ -958,6 +1040,35 @@ module.exports = async context => {
   assert.deepEqual(await ui.evaluate(`(()=>{const tile=document.querySelector('.wall-tile[data-room-id="201"]'),tag=document.createElement('span')
     tag.className='live-player-tag live-player-buffering';tag.textContent='缓冲中';tile.querySelector('.live-player-stage').append(tag);const before=getComputedStyle(tag).visibility
     tile.querySelector('.wall-tile-action').focus();const during=getComputedStyle(tag).visibility;document.activeElement.blur();tag.remove();return [before,during]})()`), ['visible', 'hidden'])
+  // The shortest tiles (about 90 px). With one lottery or two the pills reach the control bar: while it shows, its
+  // buttons are pressed and not a pill over them (全屏 opened a lottery's details); once it has gone, the pills are.
+  const shortTile = async (roomId, height, width, read) => ui.evaluate(`(()=>{const tile=document.querySelector('.wall-tile[data-room-id="${roomId}"]'),was=tile.style.cssText
+    tile.style.height='${height}px';${width ? `tile.style.width='${width}px';` : ''}try{const box=el=>el.getBoundingClientRect(),hit=el=>{const r=box(el),at=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return el===at||el.contains(at)}
+      return (${read})(tile,box,hit)}finally{tile.style.cssText=was}})()`)
+  const tileLottery = (roomId, count) => broadcast('lottery:changed', { roomId, lotteries: Array.from({ length: count }, (_, index) => ({ kind: index ? 'red' : 'anchor', id: index + 1, roomId,
+    endsAt: Date.now() + (3 * 3600 + 58 * 60 + 52) * 1000, title: index ? '人气红包' : '天选时刻', requirement: '关注主播', icon: '' })), icon: true, popup: false })
+  for (const count of [1, 2]) {
+    tileLottery(201, count)
+    await ui.wait(`document.querySelectorAll('.wall-tile[data-room-id="201"] .lottery-pill').length===${count}`)
+    for (const height of [90, 110]) {
+      const read = `(tile,box,hit)=>{const bar=tile.querySelector('.live-player-bar'),pills=[...tile.querySelectorAll('.lottery-pill')],full=tile.querySelector('[aria-label="全屏"]')
+        tile.querySelector('[aria-label="全屏"]').focus();const buttons=[...bar.querySelectorAll('button')].filter(b=>b.checkVisibility())
+        const under=pills.some(p=>{const a=box(full),c=box(p);return a.left<c.right&&c.left<a.right&&a.top<c.bottom&&c.top<a.bottom})
+        const shown={under,buttons:buttons.every(hit)};document.activeElement.blur();return {...shown,pill:hit(pills[0])}}`
+      assert.deepEqual(await shortTile(201, height, 0, read), { under: count === 2 || height === 90, buttons: true, pill: true }, `${count} lottery pills in a ${height} px tile`)
+    }
+  }
+  tileLottery(201, 0)
+  await ui.wait('!document.querySelector(\'.wall-tile[data-room-id="201"] .lottery-badges\')')
+  // And a tile over the limit, as short and narrow: the button under its heading is whole, and the heading shows whole
+  // lines, one where there is room for no more (the column squeezed it, and a line was cut through: 14 px of a 17.55 px
+  // line at 90 px, 27 px of two at 103).
+  for (const [height, width] of [[90, 220], [103, 220], [110, 220], [130, 220], [90, 0], [103, 0]]) {
+    assert.deepEqual(await shortTile(206, height, width, `(tile,box,hit)=>{const button=tile.querySelector('.wall-tile-state button'),b=box(button),t=box(tile),tag=box(tile.querySelector('.wall-tile-tag')),heading=tile.querySelector('.wall-tile-state strong'),title=box(heading)
+      const lines=title.height/parseFloat(getComputedStyle(heading).lineHeight)
+      return {whole:b.top>=tag.bottom&&b.bottom<=t.bottom,pressed:hit(button),titleClear:title.top>=tag.bottom-0.5,wholeLines:lines>0.95&&Math.abs(lines-Math.round(lines))<0.05}}`),
+    { whole: true, pressed: true, titleClear: true, wholeLines: true }, `a ${height} px tile over the limit${width ? `, ${width} px wide` : ''}`)
+  }
   // A smaller window: the tiles shrink and every picture stays in its own.
   const oldWidth = await ui.evaluate('document.querySelector(".wall-grid").clientWidth')
   win.setSize(1000, 720)

@@ -110,15 +110,18 @@ exports.run = async ({ ui, win, send, data, join }) => {
   let releaseRepeat
   data.sendOutcome = new Promise(resolve => { releaseRepeat = resolve })
   // The buttons themselves belong to the list and move to the row pointed at (MessageActions.tsx): that is not a row
-  // being rewritten, so what happens inside their place is not counted.
-  await ui.evaluate(`(()=>{window.__rowChanges=0;window.__rowObserver=new MutationObserver(list=>{window.__rowChanges+=list.filter(m=>m.target.closest('[data-event-id]')&&!m.target.closest('.message-actions')).length});
+  // being rewritten, so what happens inside their place is not counted. Nor is the mark a row gets when its entrance
+  // ends (data-entered, MessageRows): that is the row's own clock, and it fell in this window whenever a step ran a few
+  // milliseconds longer.
+  await ui.evaluate(`(()=>{window.__rowChanges=0;window.__rowObserver=new MutationObserver(list=>{window.__rowChanges+=list.filter(m=>m.target.closest('[data-event-id]')&&!m.target.closest('.message-actions')&&m.attributeName!=='data-entered').length});
     window.__rowObserver.observe(document.querySelector('${slot(456)} .event-list'),{subtree:true,attributes:true,childList:true})})()`)
   await ui.hover(`${slot(456)} [data-event-id="a-59"]`)
   await ui.click(`${slot(456)} [data-event-id="a-59"] [aria-label=加一发送相同弹幕]`)
   await ui.wait(`document.querySelector('${slot(456)} .event-list[data-repeating]')`)
   await ui.hover(`${slot(456)} [data-event-id="a-58"]`)
   await ui.wait(`document.querySelector('${slot(456)} [data-event-id="a-58"] [aria-label=加一发送相同弹幕]')`)
-  assert.equal(await ui.evaluate(`getComputedStyle(document.querySelector('${slot(456)} [data-event-id="a-58"] [aria-label=加一发送相同弹幕]')).pointerEvents`), 'none')
+  // The waiting +1 still takes the pointer, so its title can say why (chat.cjs presses it); it is marked, not disabled.
+  assert.equal(await ui.evaluate(`document.querySelector('${slot(456)} [data-event-id="a-58"] [aria-label=加一发送相同弹幕]').getAttribute('aria-disabled')`), 'true')
   releaseRepeat({}); await ui.wait(`!document.querySelector('${slot(456)} .event-list[data-repeating]')`)
   assert.equal(await ui.evaluate('window.__rowObserver.disconnect();window.__rowChanges'), 0, '+1 must not rewrite message rows')
   data.sendOutcome = {}
