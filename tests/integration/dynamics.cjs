@@ -13,6 +13,9 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   // Off: an explanation card, never a pop-up. 开启 turns the setting on.
   await ui.click('.follow-trigger'); await ui.click(tab)
   await ui.wait('document.querySelector(".dynamic-intro h3")?.textContent==="收藏主播的动态"')
+  // On a Mac the drawer dims what is behind it without blurring it (styles/mac.css): with a backdrop filter in the frame
+  // Chromium draws the whole window itself for as long as the drawer is open, every picture's every frame included.
+  if (process.platform === 'darwin') assert.equal(await ui.evaluate('getComputedStyle(document.querySelector(".community-backdrop")).backdropFilter'), 'none', 'the open drawer has no backdrop filter on a Mac')
   assert.equal(await ui.evaluate('!!document.querySelector(".toast")'), false)
   // The interval said is the one in the settings (two minutes by default).
   assert.equal(await ui.evaluate('document.querySelector(".dynamic-intro li").textContent'), '使用当前账号每 2 分钟检查一次新动态')
