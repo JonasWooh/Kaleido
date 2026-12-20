@@ -17,7 +17,7 @@
 :root[data-theme='light'] .ev-gift.free { opacity: 0.92; }
 .ev-gift.paid.tier-mid { background: color-mix(in srgb, var(--gold) 6%, transparent); }
 .ev-gift.paid.tier-high {
-  margin: 4px 2px;
+  margin: var(--row-space) 2px;
   padding: 8px 10px;
   background: color-mix(in srgb, var(--gold) 12%, transparent);
 }
@@ -40,7 +40,7 @@
   --sc-price: #7497cd;
   --sc-text: #ffffff;
   display: block;
-  margin: 8px 4px;
+  margin: var(--row-space) 4px;
   padding: 0;
   border-radius: var(--radius);
   overflow: hidden;
@@ -191,7 +191,7 @@
 .ev-guard {
   --guard-color: var(--guard-3);
   --guard-ink: var(--guard-3-text);
-  margin: 6px 4px;
+  margin: var(--row-space) 4px;
   padding: 10px 12px;
   border-radius: var(--radius);
   background: color-mix(in srgb, var(--guard-color) 14%, transparent);

@@ -1,7 +1,7 @@
 import type { ChatEvent } from '@shared/types'
 import { History, MessageSquareDashed } from '@icons'
 import { memo, type ReactElement, useMemo } from 'react'
-import { ChatItem } from './ChatItem'
+import { ChatItem, useChunkTail } from './ChatItem'
 import type { DisplayPreferences } from '@shared/community'
 import { highlightMatcher } from './displayPreferences'
 import { useSelfName } from './selfName'
@@ -29,9 +29,10 @@ export const CHUNK_ROWS = 25
  * `saved`: records read back from disk, drawn with a rule down their left edge (a chunk is one or the other for good:
  * its key says which).
  */
-const EventChunk = memo(function EventChunk({ rows, saved }: { rows: ReactElement[]; saved: boolean }) {
-  return <li className={saved ? 'event-chunk is-saved' : 'event-chunk'}><ul className="event-chunk-rows">{rows}</ul></li>
-}, (a, b) => a.rows.length === b.rows.length && a.rows.every((row, index) => row === b.rows[index]))
+const EventChunk = memo(function EventChunk({ rows, saved, tail }: { rows: ReactElement[]; saved: boolean; tail: MessageRow }) {
+  const spacing = useChunkTail(tail)
+  return <li data-tail={spacing} className={saved ? 'event-chunk is-saved' : 'event-chunk'}><ul className="event-chunk-rows">{rows}</ul></li>
+}, (a, b) => a.tail === b.tail && a.rows.length === b.rows.length && a.rows.every((row, index) => row === b.rows[index]))
 
 /** Resizing a column and incoming unread counters do not rebuild the message tree. */
 export const MessageRows = memo(function MessageRows({ older, live, fresh, newBefore, selfUid, preferences, ordinals, deleted = NONE_DELETED }: {
@@ -127,7 +128,9 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
         const ordinal = ordinals.get(item.gift ? item.lastId : item.event.id)
         if (ordinal !== undefined) chunk = `${prefix}${Math.floor(ordinal / CHUNK_ROWS)}`
         const element = row(item, live), gap = live ? undefined : gapBefore(index)
-        return live && index === divider ? [{ element: dividerElement, chunk }, { element, chunk }] : gap ? [{ element: gap, chunk }, { element, chunk }] : [{ element, chunk }]
+        const entry = { element, chunk, item }
+        const separator = live && index === divider ? dividerElement : gap
+        return separator ? [{ element: separator, chunk, item }, entry] : [entry]
       }), !live)
     }
     olderElements = inChunks(oldRows, false, 'h')
@@ -154,12 +157,12 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
 })
 
 /** Consecutive rows with the same chunk key, as one `EventChunk` each. */
-function chunked(rows: { element: ReactElement; chunk: string }[], saved: boolean): ReactElement[] {
+function chunked(rows: { element: ReactElement; chunk: string; item: MessageRow }[], saved: boolean): ReactElement[] {
   const chunks: ReactElement[] = []
   for (let start = 0; start < rows.length;) {
     let end = start + 1
     while (end < rows.length && rows[end].chunk === rows[start].chunk) end++
-    chunks.push(<EventChunk key={rows[start].chunk} saved={saved} rows={rows.slice(start, end).map(entry => entry.element)} />)
+    chunks.push(<EventChunk key={rows[start].chunk} saved={saved} tail={rows[end - 1].item} rows={rows.slice(start, end).map(entry => entry.element)} />)
     start = end
   }
   return chunks

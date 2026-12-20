@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict')
 const { until } = require('../support/ui.cjs')
+const { CHUNK_ROWS } = require('../support/limits.cjs')
 const { withDebugger } = require('../support/hover.cjs')
 exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsStore }) => {
   room.historyBefore = 200; await join()
@@ -11,8 +12,14 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsS
   await reload()
   await require('../history-marks-integration.cjs')({ ui, data, send })
   room.historyBefore = 1
+  const art = { url: image, width: 60, height: 60 }
+  data.assets = { wealthMedals: {}, bubbles: { 5: { title: '图片气泡', dark: art, light: art } }, guardIcons: {}, rankIcons: {} }
+  await reload()
+  await checkChunkGaps(ui, send)
+  delete data.assets
   await reload()
   await require('../timeline-visibility-integration.cjs')({ ui, data, send, win })
+  const joinedBeforeTools = data.joins.slice()
   data.archivedRooms = [456, 457].map(roomId => ({ roomId, name: '房间' + roomId, count: 100, contentBytes: 100, lastTs: 0 }))
   await ui.click('.tools-trigger'); await ui.click('.pop-menu:popover-open [aria-label=打开本地记录工具]')
   await ui.button('.history-tools [role=tablist]', '管理')
@@ -194,7 +201,7 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsS
   await ui.evaluate('document.querySelectorAll(".stats-moment")[1].click()')
   await ui.wait('!document.querySelector(".monitor-wall") && document.querySelector(\'.room-slot[data-room-id="456"] .event-list [data-event-id="other-6000"]\')')
   assert.equal(JSON.stringify(shown), JSON.stringify([[456, 6000, 50]]))
-  assert.equal(data.joins.filter(id => id === 456).length, data.joins.filter(id => id === 457).length + 4, 'no room was joined again for it')
+  assert.deepEqual(data.joins, [...joinedBeforeTools, 457], 'only the new room was joined, never the existing one')
   await ui.evaluate('document.activeElement?.blur();window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));void 0')
   await ui.wait('!document.querySelector(".floating-panel")')
   data.archivedRooms = [456, 457, 458, 459, 460, 461].map(roomId => ({ roomId, name: '房间' + roomId, count: 1, contentBytes: 20, lastTs: 0 }))
@@ -338,4 +345,41 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsS
   await ui.evaluate(`document.querySelector('${olderButton}').click();void 0`)
   await ui.wait('document.querySelector(\'.room-slot[data-room-id="458"] .event-list [data-event-id="newest-record"]\')')
   assert.deepEqual(unknownEnd, [[458, Number.MAX_SAFE_INTEGER]])
+}
+
+// Compare the same pair inside a chunk and across its edge. Measure near the live end so both chunks are drawn.
+async function checkChunkGaps(ui, send) {
+  const plain = {}, colour = { bubble: { color: '#886bd8' } }, own = { ...colour, uid: 123 }, art = { bubble: { id: 5 } }
+  const guard = { kind: 'guard', guardLevel: 3, num: 1, unit: '月' }
+  const gift = { kind: 'gift', coinType: 'gold', giftName: '礼物', num: 1, totalCoin: 100000, action: '赠送' }
+  const sc = { kind: 'superchat', price: 30, seconds: 600 }
+  let index = 0
+  for (const [before, after, normal, compact] of [
+    [colour, own, 4, 4], [plain, colour, 4, 4], [colour, plain, 4, 4], [art, colour, 4, 4],
+    [own, art, 4, 4], [plain, plain, 2, 0], [guard, colour, 6, 4], [gift, plain, 4, 0], [sc, own, 8, 8],
+  ]) {
+    const end = (Math.floor(index / CHUNK_ROWS) + 1) * CHUNK_ROWS
+    const events = []
+    for (; index < end + 1; index++) {
+      const props = index === end - 3 || index === end - 1 ? before : index === end - 2 || index === end ? after : plain
+      events.push({ kind: 'danmaku', id: 'spacing-' + index, roomId: 456, uid: index + 200, uname: '观众',
+        text: '消息 ' + index, ts: Date.now(), ...props })
+    }
+    send('room:events', [{ roomId: 456, events }])
+    await ui.wait(`document.querySelector('[data-event-id=spacing-${end}]${after === art ? '.has-bubble' : ''}')`)
+    if (before === art) await ui.wait(`document.querySelector('[data-event-id=spacing-${end - 1}].has-bubble')`)
+    // Wait for the rows, not the board's minutes-long Super Chat countdown.
+    await ui.settled('.event-list')
+    const gaps = await ui.evaluate(`(() => {
+      const row = i => document.querySelector('[data-event-id=spacing-' + i + ']')
+      const last = row(${end - 1}), first = row(${end}), column = first.closest('.room-column')
+      if (first.parentElement === last.parentElement) throw Error('expected a chunk boundary')
+      const gap = (a,b) => b.getBoundingClientRect().top - a.getBoundingClientRect().bottom
+      const measure = () => [gap(row(${end - 3}),row(${end - 2})), gap(last,first)]
+      const regular = measure()
+      column.classList.add('density-compact')
+      try { return [regular, measure()] } finally { column.classList.remove('density-compact') }
+    })()`)
+    assert.deepEqual(gaps, [[normal, normal], [compact, compact]], 'spacing within and across chunks: ' + JSON.stringify({ before, after }))
+  }
 }
