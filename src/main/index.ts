@@ -839,6 +839,7 @@ app.whenReady().then(() => {
     overlay.yieldPicture(info.roomId)
     return popout.open({ roomId: info.roomId, title: info.anchorName || `直播间 ${info.roomId}`, subtitle: info.title, liveStatus: info.liveStatus })
   })
+  handle(IPC.popoutDrag, (roomId: unknown, dx: unknown, dy: unknown, first: unknown) => popout.drag(roomId, dx, dy, first))
   handle(IPC.popoutClose, () => popout.close())
   handle(IPC.overlayState, () => overlay.state())
   handle(IPC.overlayOpen, (roomId: unknown) => {

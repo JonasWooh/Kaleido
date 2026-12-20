@@ -85,7 +85,7 @@ test('the overlay reaches only what it uses; unknown pages and frames nothing', 
     const action = mock(() => 'done')
     // A few the views use, and the ones that speak for the user, delete or change what is kept.
     const open = [IPC.overlayState, IPC.overlayUpdate, IPC.popoutOpen, IPC.playbackMode, IPC.recorderGet, IPC.clipboardCopy, IPC.authStatus]
-    const closed = [IPC.historyClear, IPC.roomSendDanmaku, IPC.roomSendEmoticon, IPC.autoSendStart, IPC.settingsUpdate, IPC.preferencesImport,
+    const closed = [IPC.popoutDrag, IPC.historyClear, IPC.roomSendDanmaku, IPC.roomSendEmoticon, IPC.autoSendStart, IPC.settingsUpdate, IPC.preferencesImport,
       IPC.storageChooseRecords, IPC.appRelaunch, IPC.appDownloadUpdate, IPC.clipboardRead, IPC.roomLeave, IPC.authStartQr, IPC.ledgerClear, IPC.revenuePrepare]
     for (const channel of [...open, ...closed]) handle(channel, action)
     const raw = mock(() => ({ ok: true as const, data: 'raw' }))

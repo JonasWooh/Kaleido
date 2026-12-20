@@ -666,25 +666,83 @@ module.exports = async context => {
       page.querySelector('.live-player-stage').append(tag)
       try{const box=el=>el.getBoundingClientRect(),hit=el=>{const r=box(el);const at=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return el===at||el.contains(at)}
         const bar=page.querySelector('.popout-bar'),controls=page.querySelector('.live-player-bar'),pills=[...page.querySelectorAll('.lottery-pill')]
-        // The bar's buttons in the window: in the smallest one its last ones are past the right edge (as before).
-        const buttons=[...controls.querySelectorAll('button')].filter(b=>b.checkVisibility()&&box(b).right<=innerWidth)
+        // A clipped control must fail even when its centre is still in the window.
+        const buttons=[...controls.querySelectorAll('button,select')].filter(b=>b.checkVisibility())
         const overlapped=buttons.filter(b=>pills.some(p=>{const a=box(b),c=box(p);return a.left<c.right&&c.left<a.right&&a.top<c.bottom&&c.top<a.bottom}))
         // A pill clear of the control bar is pressed itself; one reaching into it (several in a small window) is under it.
         const clear=pills.filter(p=>box(p).bottom<=box(controls).top)
         return {title:[...bar.querySelectorAll('button')].filter(b=>b.checkVisibility()).every(hit),pillsBelow:pills.every(p=>box(p).top>=box(bar).bottom),pills:clear.length>0&&clear.every(hit),
-          tagBelow:box(tag).top>=box(bar).bottom,controls:buttons.every(hit),overlapped:overlapped.length>0}}
+          tagBelow:box(tag).top>=box(bar).bottom,controls:buttons.every(b=>box(b).left>=0&&box(b).right<=innerWidth&&hit(b)),overlapped:overlapped.length>0}}
       finally{tag.remove()}})()`)
   }
   try {
     assert.deepEqual(await popoutCorners(1, 400, 225), { title: true, pillsBelow: true, pills: true, tagBelow: true, controls: true, overlapped: false }, 'one lottery in the picture window')
     assert.deepEqual(await popoutCorners(4, 400, 225), { title: true, pillsBelow: true, pills: true, tagBelow: true, controls: true, overlapped: false }, 'four lotteries in the picture window')
     assert.deepEqual(await popoutCorners(4, 256, 144), { title: true, pillsBelow: true, pills: true, tagBelow: true, controls: true, overlapped: true }, 'four lotteries in the smallest picture window')
+    await childPage.click('.player-more-trigger')
+    await childPage.wait('document.querySelector(".player-more-panel:popover-open")?.checkVisibility()')
+    await childPage.click('.player-more-trigger')
   } finally {
     await childTools.sendCommand('Emulation.clearDeviceMetricsOverride').catch(() => {})
     childTools.detach()
   }
   broadcast('lottery:changed', { roomId: 201, lotteries: [], icon: true, popup: false })
   await childPage.wait('!document.querySelector(".popout-page .lottery-badges")')
+  // A real press in the child page must reach the picture. Offscreen Electron gives no desktop
+  // pointer travel, so supply the screen coordinates for the captured moves, as for the overlay grip.
+  {
+    const panel = context.popoutChild()
+    const down = async (x, y) => {
+      await childPage.evaluate(`window.pressPoint=null;document.addEventListener('pointerdown',e=>{
+        window.pressPoint={id:e.pointerId,x:e.screenX,y:e.screenY,hit:e.target.closest('.player-hit-area')!==null}
+        window.pressedNode=e.target
+      },{once:true,capture:true});void 0`)
+      panel.webContents.sendInputEvent({type:'mouseDown',x,y,button:'left',clickCount:1})
+      await childPage.wait('window.pressPoint!==null')
+      return childPage.evaluate('window.pressPoint.hit')
+    }
+    const move = (dx, dy) => childPage.evaluate(`(()=>{const p=window.pressPoint
+      window.pressedNode.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:p.id,buttons:1,screenX:p.x+${dx},screenY:p.y+${dy}}))})()`)
+    const up = (x,y) => panel.webContents.sendInputEvent({type:'mouseUp',x,y,button:'left',clickCount:1})
+    const original = panel.getBounds()
+    const {width,height} = original
+    // Offscreen macOS gives a hidden child a zero-sized viewport until it is shown.
+    const tools = panel.webContents.debugger
+    tools.attach()
+    try {
+      await tools.sendCommand('Emulation.setDeviceMetricsOverride', {width,height,deviceScaleFactor:1,mobile:false})
+      await childPage.wait(`innerWidth===${width} && innerHeight===${height} && document.querySelector('.player-surface').getAnimations().every(a=>a.playState!=='running')`)
+      for (const [x,y] of [[Math.floor(width/2),Math.floor(height/2)],[24,Math.floor(height/2)],[width-24,Math.floor(height/2)]]) {
+        const start = panel.getBounds()
+        assert.equal(await down(x,y),true,'the picture takes the press')
+        assert.equal(await childPage.evaluate('window.pressedNode.hasPointerCapture(window.pressPoint.id)'),true,'the picture captures the drag')
+        await move(2,1); await childPage.frames()
+        assert.deepEqual(panel.getBounds(),start,'a slight tremor leaves double-click available')
+        await move(-32,-18)
+        await until(()=>panel.getBounds().x===start.x-32 && panel.getBounds().y===start.y-18,'dragging the picture moves its window')
+        await move(-14,-9)
+        await until(()=>panel.getBounds().x===start.x-14 && panel.getBounds().y===start.y-9,'screen displacement stays relative to the press')
+        up(x,y)
+        await childPage.frames()
+        assert.deepEqual(panel.getBounds(),{...start,x:start.x-14,y:start.y-9},'release keeps size and position')
+      }
+      const atRest = panel.getBounds()
+      await move(-50,-40); await childPage.frames()
+      assert.deepEqual(panel.getBounds(),atRest,'motion after release is ignored')
+      const play = await childPage.evaluate(`(()=>{const b=document.querySelector('.live-player-bar button').getBoundingClientRect()
+        return {x:Math.round(b.left+b.width/2),y:Math.round(b.top+b.height/2)}})()`)
+      assert.equal(await down(play.x,play.y),false,'the player button receives the press')
+      assert.equal(await childPage.evaluate("!!window.pressedNode.closest('.live-player-bar button')"),true)
+      await move(-48,-32); await childPage.frames()
+      up(Math.floor(width/2),Math.floor(height/2))
+      assert.deepEqual(panel.getBounds(),atRest,'dragging a control does not move the window')
+    } finally {
+      panel.setPosition(original.x,original.y)
+      await tools.sendCommand('Emulation.clearDeviceMetricsOverride')
+      tools.detach()
+    }
+    await same('dragging the picture keeps the player')
+  }
   // Taking it back fails: it stays in the picture window, and says so in the column.
   faults.popoutClose = true
   await ui.button('.player-placeholder', '收回到这里')

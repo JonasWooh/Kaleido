@@ -769,6 +769,7 @@ export interface BiliApi {
     state(): Promise<PopoutState>
     /** Plays an open room in the always-on-top picture window (or switches it to that room). */
     open(roomId: number): Promise<PopoutState>
+    drag(roomId: number, dx: number, dy: number, first: boolean): Promise<void>
     close(): Promise<PopoutState>
     onChanged(listener: (state: PopoutState) => void): () => void
   }

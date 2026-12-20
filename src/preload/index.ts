@@ -223,6 +223,7 @@ const api: BiliApi = {
   popout: {
     state: () => invoke(IPC.popoutState),
     open: (roomId) => invoke(IPC.popoutOpen, roomId),
+    drag: (roomId, dx, dy, first) => invoke(IPC.popoutDrag, roomId, dx, dy, first),
     close: () => invoke(IPC.popoutClose),
     onChanged: (listener) => subscribe<PopoutState>(IPC.popoutChanged, listener),
   },

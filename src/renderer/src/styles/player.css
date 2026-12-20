@@ -344,6 +344,9 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 /* The bar's buttons must stay clickable inside the dragged window. It is drawn above the lottery pills, which reach
    down to it in a short window with several. */
 .variant-popout .live-player-bar { z-index: 3; -webkit-app-region: no-drag; }
+/* A long option sets the natural width of the select. Share the remaining space between the lists. */
+.variant-popout .live-player-bar > select { flex-shrink: 1; min-width: 0; }
+.variant-popout .live-player-bar > .icon-btn { flex-shrink: 0; }
 /* The picture's marks in its top corners stand below the title bar. At the top, the lottery pills (a layer above the
    bar, community.css) lay over 关闭 and took its presses; the tags lay under the title. */
 .variant-popout :is(.lottery-badges, .live-player-tag) { top: 52px; }
