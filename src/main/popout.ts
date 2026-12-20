@@ -60,10 +60,11 @@ export class PopoutService {
   }
 
   /** The window the page opened. One that nobody asked for is closed again. */
-  adopt(win: UiWindow): void {
+  adopt(win: UiWindow, initialBounds?: Rectangle): void {
     const room = this.requested
     if (!room || this.win) { win.destroy(); return }
     this.requested = undefined
+    if (initialBounds) this.bounds = initialBounds
     this.track(win)
     this.dragOrigin = undefined
     this.room = room
@@ -85,18 +86,25 @@ export class PopoutService {
     return this.state()
   }
 
+  private remember(bounds: Rectangle): void {
+    this.bounds = bounds
+    clearTimeout(this.saveTimer)
+    this.saveTimer = setTimeout(() => this.save(), 500)
+    // `dispose` writes whatever is pending, so this timer alone never needs to keep the process alive.
+    this.saveTimer.unref?.()
+  }
+
+  // On fractional Windows scales even the same requested size reads back differently at
+  // different positions. Only a user resize should replace the size used for the next move.
+  private moveBounds(current: Rectangle): Rectangle {
+    if (process.platform !== 'win32') return current
+    return { ...current, width: this.bounds?.width ?? current.width, height: this.bounds?.height ?? current.height }
+  }
+
   private track(win: UiWindow): void {
     this.win = win
-    const remember = (): void => {
-      if (win.isDestroyed()) return
-      this.bounds = win.getBounds()
-      clearTimeout(this.saveTimer)
-      this.saveTimer = setTimeout(() => this.save(), 500)
-      // `dispose` writes whatever is pending, so this timer alone never needs to keep the process alive.
-      this.saveTimer.unref?.()
-    }
-    win.on('moved', remember)
-    win.on('resized', remember)
+    win.on('moved', () => { if (!win.isDestroyed()) this.remember(this.moveBounds(win.getBounds())) })
+    win.on('resized', () => { if (!win.isDestroyed()) this.remember(win.getBounds()) })
     win.on('closed', () => {
       if (this.win !== win) return
       this.win = undefined
@@ -110,12 +118,17 @@ export class PopoutService {
     const win = this.win
     if (!win || win.isDestroyed() || this.room?.roomId !== roomId || win.isFullScreen()) return
     if (typeof first !== 'boolean' || typeof dx !== 'number' || typeof dy !== 'number') return
-    const origin = first ? win.getBounds() : this.dragOrigin
+    const origin = first ? this.moveBounds(win.getBounds()) : this.dragOrigin
     if (!origin) return
     const x = origin.x + dx, y = origin.y + dy
     if (![x, y].every(n => Number.isInteger(n) && n >= -2147483648 && n <= 2147483647)) return
     this.dragOrigin = origin
-    win.setPosition(x, y)
+    if (process.platform !== 'win32') { win.setPosition(x, y); return }
+    // setPosition feeds the rounded size back on each pointer move. setBounds does
+    // not send the native end-of-move event, so also persist the new position here.
+    const next = { ...origin, x, y }
+    win.setBounds(next)
+    this.remember(next)
   }
 
   close(): PopoutState {
