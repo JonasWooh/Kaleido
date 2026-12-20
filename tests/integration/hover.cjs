@@ -156,7 +156,12 @@ exports.run = async ({ ui, win, send, join, reservations, room, data }) => {
       await ui.evaluate('document.querySelector(".monitor-wall").setAttribute("data-intro","");void 0'); await ui.frames(); await check('monitor wall', '.monitor-wall')
       await ui.click('.wall-exit'); await ui.wait('!document.querySelector(".monitor-wall")')
 
-      await ui.click(`${column} .room-header .focus-toggle`); await ui.wait(`document.querySelector('${column}.is-focused') && !document.documentElement.classList.contains('focus-morphing')`); await check('focus mode')
+      await ui.click(`${column} .room-header .focus-toggle`)
+      // The lazy focus stage can replace its placeholder halfway through a colour scheme.
+      // Measure the mounted toolbar after its entrance, including in the first scheme.
+      await ui.wait(`document.querySelector('${column}.is-focused .focus-stage .focus-navigation-toolbar') && !document.documentElement.classList.contains('focus-morphing')`)
+      await ui.wait(`getComputedStyle(document.querySelector('${column} .focus-stage')).opacity === '1'`)
+      await check('focus mode')
       // The strip down the left edge brings the navigation's button out at its top. With the pointer on it far below,
       // what is 20 px in from the edge there is still the page's own (the strip widened over it all the way down, and
       // took the presses meant for the picture's pause button and the first button of the row below).
