@@ -6,9 +6,9 @@
 
 在一个窗口里同时看多个 B 站直播间
 
-[**下载 Windows 版**](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.8) · [国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.8) · [更新记录](https://github.com/JonasWooh/Kaleido/releases)
+[**下载 Windows 版**](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.9) · [国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.9) · [更新记录](https://github.com/JonasWooh/Kaleido/releases)
 
-<img src="https://img.shields.io/badge/version-1.3.8-e5497d?style=flat-square" alt="版本 1.3.8">
+<img src="https://img.shields.io/badge/version-1.3.9-e5497d?style=flat-square" alt="版本 1.3.9">
 
 </div>
 
@@ -20,12 +20,12 @@
 
 ## 下载与安装
 
-当前版本 `1.3.8`，支持 Windows x64。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.8) · [国内更新说明](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.8)
+当前版本 `1.3.9`，支持 Windows x64。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.9) · [国内更新说明](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.9)
 
 | 版本 | GitHub | 国内镜像 | 使用方式 |
 | --- | --- | --- | --- |
-| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.8/Kaleido-1.3.8-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.8/Kaleido-1.3.8-win-x64-Setup.exe) | 运行安装程序，从快捷方式打开 |
-| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.8/Kaleido-1.3.8-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.8/Kaleido-1.3.8-win-x64.zip) | 完整解压后运行 `Kaleido.exe` |
+| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.9/Kaleido-1.3.9-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.9/Kaleido-1.3.9-win-x64-Setup.exe) | 运行安装程序，从快捷方式打开 |
+| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.9/Kaleido-1.3.9-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.9/Kaleido-1.3.9-win-x64.zip) | 完整解压后运行 `Kaleido.exe` |
 
 - 已安装 `1.2.0` 或更新版本，可在「设置 → 关于」依次点「检查更新」「下载并更新」「立即重启」。
 - `1.1.0` 及更早版本需手动升级。`1.2.11` 及更早版本只能从 GitHub 检查更新，无法连接时也可手动升级。先退出 Kaleido，再用上表的安装版覆盖安装，或将 ZIP 完整解压到新目录。
@@ -149,16 +149,16 @@ Windows「已安装的应用」和 `Kaleido.exe` 的文件属性里显示的是�
 
 ## Mac 版
 
-Mac 版在这个分支单独开发和发布，不并回 `main`。Mac 当前版本 `1.3.6`，需 macOS 13 及以上。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/mac-v1.3.6)
+Mac 版在这个分支单独开发和发布，不并回 `main`。Mac 当前版本 `1.3.9`，需 macOS 13 及以上。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/mac-v1.3.9)
 
 | 芯片 | DMG | ZIP |
 | --- | --- | --- |
-| Apple 芯片 | [下载 DMG](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.6/Kaleido-1.3.6-mac-arm64.dmg) | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.6/Kaleido-1.3.6-mac-arm64.zip) |
-| Intel | [下载 DMG](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.6/Kaleido-1.3.6-mac-x64.dmg) | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.6/Kaleido-1.3.6-mac-x64.zip) |
+| Apple 芯片 | [下载 DMG](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.9/Kaleido-1.3.9-mac-arm64.dmg) | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.9/Kaleido-1.3.9-mac-arm64.zip) |
+| Intel | [下载 DMG](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.9/Kaleido-1.3.9-mac-x64.dmg) | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/mac-v1.3.9/Kaleido-1.3.9-mac-x64.zip) |
 
 安装包是 ad-hoc 签名、未公证，首次打开要到「系统设置 → 隐私与安全性」选「仍要打开」。也可以从源码运行（见下一节）。
 
-- **代码基于 `main` 的 `1.3.6`**，另含 `main` 上还没有随 Windows 发布的几项修正（见[发行记录](docs/release-mac-1.3.6.md)）。功能和 Windows 版相同，除了「不在前台时保持全速」（只针对 Windows 的电源节流）和国内镜像（镜像只存 Windows 的发布，Mac 只向 GitHub 检查更新）。
+- **代码基于 `main` 的 `1.3.8`**，包含 Windows 1.3.9 中两端共用的弹幕、播放器小窗和窄窗排版修复，详见 [Mac 1.3.9 发行记录](docs/release-mac-1.3.9.md)。Mac 版通过 GitHub 检查更新。Windows 专用的电源节流选项和国内镜像仅用于 Windows 版。
 - **Mac 上的不同做法**：菜单栏和系统快捷键、录像时不让 Mac 睡眠、按 macOS 图标网格画的图标，以及针对 Apple 芯片和 macOS 做的性能调整，见 [Mac 性能记录](docs/dev-macos-performance-2026-12-18.md) 和 [macOS 同步记录](docs/dev-macos-sync-2026-12-12.md)。
 - **更新**：Mac 的发布用 `mac-v<版本>` 标签，不占 GitHub 的「最新发布」；装过一次 DMG 之后在「设置 → 关于」里更新。做法见 [Mac 发布线](docs/dev-macos-release-line-2026-12-13.md)。
 - **登录**：登录信息用当前用户的钥匙串加密。从更名前的版本（LapChat Nexus）升级后要重新扫码登录一次，其余数据会自动搬过来。
