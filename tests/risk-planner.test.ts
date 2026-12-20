@@ -6,6 +6,10 @@ import { RiskPlannerService } from '../src/main/risk-planner'
 import { DEFAULT_RISK_DICTIONARY, normalizeDictionary } from '../src/shared/textPlan'
 
 // Answers what it was sent: whether the dictionary came along, or only the note that it is the same one.
+// The service unrefs its worker. Bun on macOS does not wake for an unref'd worker's message while `expect().rejects`
+// waits on the promise (it does on Windows), so a refusal is awaited as a value here.
+const refusal = (run: Promise<unknown>): Promise<string> => run.then(() => 'answered', (error: Error) => error.message)
+
 const ECHO_WORKER = `const { parentPort } = require('node:worker_threads')
 parentPort.on('message', message => {
   if (message.text === 'fail') { parentPort.postMessage({ id: message.id, ok: false, error: 'refused' }); return }
@@ -32,7 +36,7 @@ test('an unchanged dictionary goes to the worker once; a new one, a plain object
     expect(await sent(planner.mask('七', plain))).toEqual({ carried: true, same: false })
     // After an error the worker may not hold it.
     expect(await sent(planner.mask('八', first))).toEqual({ carried: true, same: false })
-    await expect(planner.mask('fail', first)).rejects.toThrow('refused')
+    expect(await refusal(planner.mask('fail', first))).toContain('refused')
     expect(await sent(planner.mask('九', first))).toEqual({ carried: true, same: false })
   } finally { planner.dispose() }
 })
@@ -48,7 +52,7 @@ test('the real worker keeps the dictionary it was given and takes a new one when
     expect((await planner.mask('坏词', empty)).text).toBe('坏词')
     expect((await planner.mask('坏词', custom)).text).toBe('***')
     // A dictionary the worker refuses leaves nothing behind: the next request carries its own again.
-    await expect(planner.mask('坏词', { ...DEFAULT_RISK_DICTIONARY, words: ['***'] })).rejects.toThrow('词条')
+    expect(await refusal(planner.mask('坏词', { ...DEFAULT_RISK_DICTIONARY, words: ['***'] }))).toContain('词条')
     expect((await planner.mask('坏词', custom)).text).toBe('***')
   } finally { planner.dispose() }
 })
