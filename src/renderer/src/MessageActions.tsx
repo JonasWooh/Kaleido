@@ -3,21 +3,33 @@ import type { ChatEvent } from '@shared/types'
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { RepeatMessage } from './ChatItem'
+import { toast } from './toasts'
 import { useTransient } from './useTransient'
 
 type Danmaku = Extract<ChatEvent, { kind: 'danmaku' }>
 
+type CopyResult = '已复制' | '复制失败'
+
 function Buttons({ event, selfUid, onRepeat, waiting }: { event: Danmaku; selfUid: number; onRepeat?: (message: RepeatMessage) => void; waiting: boolean }) {
   // The check mark and its text clear themselves; a failure stays until the next attempt.
-  const [copyState, setCopyState] = useTransient<'已复制' | '复制失败'>(1500)
+  const [copyState, setCopyState] = useTransient<CopyResult>(1500)
   // A sticker's text is only its description; repeating it must resend the sticker itself.
   const sticker = Boolean(event.emoteUrl)
   // As in the right-click menu: no +1 on the account's own danmaku.
   const own = selfUid !== 0 && event.uid === selfUid
+  // A sticker's buttons sit beside the image in normal flow. Keep their width constant so the
+  // feedback cannot push the controls onto another line or move the image while reading.
+  const reportCopy = (result: CopyResult): void => {
+    if (sticker) toast(result, result === '已复制' ? 'ok' : 'error', { duration: 1500 })
+    else setCopyState(result, result === '复制失败' ? true : undefined)
+  }
   return <>
     <button type="button" aria-label="复制弹幕" title="复制弹幕内容" className={copyState === '已复制' ? 'is-done' : undefined} onClick={() => {
-      void window.api.clipboard.copy(event.text).then(() => setCopyState('已复制')).catch(() => setCopyState('复制失败', true))
-    }}>{copyState === '已复制' ? <Check size={14} /> : <Copy size={14} />}<span className="copy-result" role="status">{copyState ?? ''}</span></button>
+      void window.api.clipboard.copy(event.text).then(() => reportCopy('已复制'), () => reportCopy('复制失败'))
+    }}>
+      {copyState === '已复制' ? <Check size={14} /> : !copyState && <Copy size={14} />}
+      {!sticker && <span className="copy-result" role="status">{copyState ?? ''}</span>}
+    </button>
     {/* While another +1 is on its way the list dims this one and lets the pointer through (messages.css); the keyboard
         still reaches it, so it is marked unavailable and says why instead of taking a press that RoomColumn drops. */}
     {onRepeat && !own && <button type="button" aria-label="加一发送相同弹幕"

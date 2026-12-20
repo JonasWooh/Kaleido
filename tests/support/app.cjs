@@ -196,6 +196,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'community:room': input => ({ ...room, roomId: Number(input) }),
     // As CommunityService.roomStates: the batch read, no avatars. `data.roomStateReads`: each request's rooms.
     'community:room-states': ids => { (data.roomStateReads ??= []).push(ids); return { rooms: ids.map(id => ({ roomId: id, anchorName: room.anchorName, title: room.title, liveStatus: room.liveStatus, fetchedAt: Date.now() })), failed: [] } },
+    'clipboard:copy': text => { if (data.copyError) throw Error('剪贴板不可用'); data.copied = text },
     'window:fullscreen': () => false,
     'community:rank': (_id, kind) => { data.rankReads.push(kind); return Promise.resolve(data.readRank?.(kind)).then(() => ({ kind, count: kind === 'today' ? 0 : 7000, fetchedAt: Date.now(),
       ...(kind === 'today' ? { scoresUnavailable: true } : {}), entries: [{ uid: 5, name: '榜一', rank: 1, score: kind === 'today' ? 0 : 300 }, { uid: 123, name: '测试账号', rank: 2, score: kind === 'today' ? 0 : 20 }] })) },

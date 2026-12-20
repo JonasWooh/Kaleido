@@ -396,6 +396,30 @@ exports.run = async context => {
     await shot('plate-bubble-picture')
     await ui.evaluate(`(()=>{const row=document.querySelector("[data-event-id=repeat]");row.classList.remove('has-bubble');for(const mode of ['dark','light'])for(const key of ['image','slice','width','background'])row.style.removeProperty('--bubble-'+mode+'-'+key)})()`)
     assert.equal(await ui.evaluate('(()=>{const b=document.querySelector("[data-event-id=repeat] [aria-label=复制弹幕]"),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest("button")===b})()'), true, 'the copy button is what the pointer meets where it is drawn')
+    // Measure the real, expanded status, including a failed copy followed by a retry.
+    // Both labels used to make the buttons taller than their row (one line per character).
+    const copySelector = '[data-event-id=repeat] [aria-label=复制弹幕]'
+    const copyLayout = () => ui.evaluate(`(()=>{
+      const row=document.querySelector('[data-event-id=repeat]'),status=row.querySelector('.copy-result')
+      const range=document.createRange();range.selectNodeContents(status)
+      const box=selector=>row.querySelector(selector).getBoundingClientRect()
+      const r=row.getBoundingClientRect(),bar=box('.message-actions'),plus=box('[aria-label^=加一]'),time=box('.ev-time')
+      return {lines:range.getClientRects().length,inside:bar.top>=r.top&&bar.bottom<=r.bottom&&bar.left>=r.left&&bar.right<=r.right,
+        height:bar.height,plus:plus.left,time:time.left}
+    })()`)
+    const idle = await copyLayout()
+    for (const result of ['复制失败', '已复制']) {
+      data.copyError = result === '复制失败'
+      await ui.pointerClick(copySelector)
+      await ui.wait(`document.querySelector('[data-event-id=repeat] .copy-result')?.textContent==='${result}'`)
+      await ui.frames()
+      assert.deepEqual(await copyLayout(), { ...idle, lines: 1, inside: true }, result + ' stays on one line without displacing +1 or the time')
+      assert.deepEqual(await repeatLine(), lineBefore, 'copy feedback leaves the message in place')
+    }
+    assert.equal(data.copied, '重复内容')
+    await clock.advance(1500)
+    await ui.wait('document.querySelector("[data-event-id=repeat] .copy-result")?.textContent===""')
+    assert.deepEqual(await plate('repeat'), bothPlate, 'copy feedback releases the extra width')
     await ui.pointerClick('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
     await ui.wait(`document.querySelector('${feedback}.send-status.pending')?.textContent.includes('等待回显')`)
     data.sendOutcome = { warning: '本次加一被屏蔽' }
@@ -535,6 +559,25 @@ exports.run = async context => {
     }
     await ui.evaluate(`(()=>{const t=${JSON.stringify(themeBefore)};t===null?document.documentElement.removeAttribute("data-theme"):document.documentElement.setAttribute("data-theme",t)})()`)
     await ui.evaluate(`(()=>{const c=document.querySelector('${column} .room-column');c.removeAttribute('data-custom-self-bubble');c.style.removeProperty('--self-bubble-bg');c.style.removeProperty('--self-bubble-fg')})()`)
+    // Sticker actions take part in layout. Expanding them on copy would push the time to a new line.
+    const stickerRow = '[data-event-id=copy-sticker]'
+    send('room:events', [{roomId:456,events:[event('copy-sticker','房间表情',{uid:9,uname:'别人',emoteId:sticker.id,emoteUrl:image})]}])
+    await ui.wait('document.querySelector("[data-event-id=copy-sticker] img.emote")?.naturalWidth>0')
+    await ui.settled(stickerRow)
+    win.webContents.sendInputEvent({type:'mouseMove', ...await ui.evaluate(`(()=>{const r=document.querySelector('${stickerRow} img').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)})
+    const stickerCopy = stickerRow + ' [aria-label=复制弹幕]'
+    await ui.wait(`document.querySelector('${stickerCopy}')`)
+    const stickerLayout = () => ui.evaluate(`(()=>{const row=document.querySelector('${stickerRow}'),r=row.getBoundingClientRect()
+      return ['img.emote','.message-actions','.ev-time'].map(q=>{const b=row.querySelector(q).getBoundingClientRect();return [b.x-r.x,b.y-r.y,b.width,b.height,r.height]})})()`)
+    const beforeCopy = await stickerLayout()
+    for (const result of ['复制失败', '已复制']) {
+      data.copyError = result === '复制失败'
+      await ui.pointerClick(stickerCopy)
+      await ui.wait(`[...document.querySelectorAll('.toast')].some(t=>t.textContent==='${result}')`)
+      assert.deepEqual(await stickerLayout(), beforeCopy, 'copy feedback never changes the sticker row')
+      await clock.advance(1500)
+    }
+    assert.equal(data.copied, '房间表情')
   } finally { await clock.restore() }
   const beforeRetry = data.sentDanmaku.length
   data.readConfig = () => { throw Error('模拟发送配置读取失败') }
