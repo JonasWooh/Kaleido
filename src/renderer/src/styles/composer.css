@@ -101,6 +101,9 @@
 .self-bubble-preview { margin-top: 12px; padding: 10px 12px; border-radius: var(--radius-sm); font-size: 13px; }
 /* Anchor the popup to the composer body so it clears the toolbar and collapse button. */
 .danmaku-input > .emoticon-picker { position: absolute; bottom: calc(100% + 8px); left: var(--composer-gutter); width: min(360px, calc(100% - 2 * var(--composer-gutter))); }
+/* The room can scroll horizontally. Even if its column is wider than the viewport,
+   leave room for the gutters on both sides of the picker. */
+.rooms .danmaku-input > .emoticon-picker { max-width: calc(100vw - 2 * (var(--rooms-gap) + var(--composer-gutter))); }
 /* In the top layer (DanmakuInput's floatPicker): placed by the input, on the side of it with room, and no taller than that room. */
 .emoticon-float { position: fixed; inset: auto; margin: 0; padding: 0; overflow: visible; border: 0; background: transparent; }
 .emoticon-float > .emoticon-picker { width: 100%; }
