@@ -5,5 +5,5 @@ exports.run = async ({ ui, data, room, send, join, win, url }) => {
   let reads = 0
   data.historyRead = () => { reads++; return { events: [], before: 1, hasMore: false } }
   await join()
-  await require('../scroll-follow-integration.cjs')({ ui, send, win, url, reads: () => reads })
+  await require('../scroll-follow-integration.cjs')({ ui, send, win, url, join, reads: () => reads })
 }

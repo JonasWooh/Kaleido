@@ -4,7 +4,7 @@ import { isGiftTimelineEvent } from '@shared/giftDisplay'
 import { parseRoomInput } from '@shared/roomInput'
 import type { RoomInfo } from '@shared/types'
 import { ArrowDown, ArrowUpRight, Search, Star, X } from '@icons'
-import { type CSSProperties, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LiveDirectory } from './LiveDirectory'
 import { MessageRows } from './MessageRows'
 import { MessageActions } from './MessageActions'
@@ -15,6 +15,7 @@ import { type RoomView, markRoomSeen, unseenMessages, useRoomAudience, useRoomSn
 import { errorMessage } from './toasts'
 import { deletedSuperChatIds } from './superChats'
 import { openRoomMenu } from './roomMenu'
+import { useFollowEnd } from './useFollowEnd'
 import { Segmented } from './Segmented'
 
 const EMPTY: never[] = []
@@ -35,17 +36,13 @@ function RoomPreview({ room, face, selfUid, preferences, onUserCard, onFocus }: 
   const { giftDisplayMode, giftInlineMinGold } = preferences, hideOthers = giftsHidden(preferences, room.info.roomId)
   const events = useMemo(() => snapshot.events.slice(-100).filter(event => filter.event(event) &&
     isGiftTimelineEvent(event, selfUid, { giftDisplayMode, giftInlineMinGold, hideOthers })), [snapshot.events, filter, selfUid, giftDisplayMode, giftInlineMinGold, hideOthers])
-  const list = useRef<HTMLUListElement>(null)
+  // Whether the preview stays on its newest row is decided as in the room's own column: by what the user does.
+  const { listRef: list, reading, followLatest } = useFollowEnd<HTMLUListElement>(events)
   const shown = useRef(events)
   shown.current = events
   const findEvent = useCallback((id: string) => shown.current.find(item => item.id === id), [])
   // SCs removed by the room's admins are marked here as in the room's own column.
   const deleted = useMemo(() => deletedSuperChatIds(snapshot.superChats), [snapshot.superChats])
-  const follow = useRef(true)
-  const [reading, setReading] = useState(false)
-  useLayoutEffect(() => {
-    if (follow.current && list.current) list.current.scrollTop = list.current.scrollHeight
-  }, [events])
   const style = preferences.selfBubbleColor ? {
     '--self-bubble-bg': preferences.selfBubbleColor, '--self-bubble-fg': bubbleTextColor(preferences.selfBubbleColor),
   } as CSSProperties : undefined
@@ -58,11 +55,7 @@ function RoomPreview({ room, face, selfUid, preferences, onUserCard, onFocus }: 
       <span className="focus-navigation-action"><button type="button" className="primary" aria-label={`切换聚焦到 ${roomName(snapshot)}`} onClick={() => onFocus(snapshot.info.roomId)}>
         <ArrowUpRight size={14} aria-hidden/>切换聚焦</button></span>
     </header>
-    <ul className="event-list" ref={list} onScroll={e => {
-      const el = e.currentTarget
-      follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48
-      setReading(!follow.current)
-    }} onClick={e => {
+    <ul className="event-list" ref={list} onClick={e => {
       const user = (e.target as HTMLElement).closest<HTMLElement>('[data-user-uid]')
       if (user) onUserCard(snapshot.info.roomId, Number(user.dataset.userUid))
     }}>
@@ -74,8 +67,7 @@ function RoomPreview({ room, face, selfUid, preferences, onUserCard, onFocus }: 
       // The button goes away, which would drop the focus to the page: the panel takes it back, where its keys work
       // (as after a press anywhere else in it).
       const button = click.currentTarget, hadFocus = button.ownerDocument.activeElement === button
-      follow.current = true; setReading(false)
-      if (list.current) list.current.scrollTop = list.current.scrollHeight
+      followLatest()
       if (hadFocus) button.closest<HTMLElement>('.focus-navigation')?.focus({ preventScroll: true })
     }}><ArrowDown size={14}/>回到最新</button>}
   </section>
