@@ -81,7 +81,12 @@ module.exports = async context => {
     const point = await pictureAt(id)
     assert(point, `${label}: room ${id} has a picture`)
     const read = async () => [...(await ui.capture(point)).toBitmap()].slice(0, 4)
-    const first = await read(); await delay(300); const second = await read()
+    // A picture that has only just started holds its first frame for a moment: two reads 300 ms apart both fell in it
+    // on a slower start (2026-12-20, a Mac: 5 frames and 0.2 s in at the second read, moving ever after). So it is
+    // read until it changes, for three seconds at most.
+    const first = await read()
+    let second = first
+    for (const until = Date.now() + 3000; Date.now() < until && second.slice(0, 3).join() === first.slice(0, 3).join();) { await delay(150); second = await read() }
     assert.ok(first[3] === 255 && second[3] === 255 && first.slice(0, 3).join() !== second.slice(0, 3).join(), `${label}: the picture shows and moves at ${JSON.stringify(point)}: ${first} then ${second}`)
   }
   const advancing = async (id, label) => {
