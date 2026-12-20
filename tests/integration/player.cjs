@@ -86,7 +86,9 @@ module.exports = async context => {
     // cushion is buffered). Read inside it, a picture that was fine stood still for the 300 ms: seen whenever the
     // scenario got here a little sooner after 刷新 (three runs in four on 2026-12-20, paused at 0.21 s with data arriving).
     await until(() => ui.evaluate(`(()=>{const v=${video(id)};return !!v&&!v.paused})()`), `${label}: room ${id}'s picture plays`)
-    const before = await clock(), first = await read(); await delay(300); const second = await read()
+    const before = await clock(), first = await read()
+    let second = first
+    for (const until = Date.now() + 3000; Date.now() < until && second.slice(0, 3).join() === first.slice(0, 3).join();) { await delay(150); second = await read() }
     assert.ok(first[3] === 255 && second[3] === 255 && first.slice(0, 3).join() !== second.slice(0, 3).join(), `${label}: the picture shows and moves at ${JSON.stringify(point)}: ${first} then ${second} (time/readyState/paused/buffered ${before} then ${await clock()})`)
   }
   const advancing = async (id, label) => {
