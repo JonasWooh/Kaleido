@@ -28,7 +28,7 @@ const idle = (values: Record<string, unknown> = {}): never => new Proxy(values, 
 
 function install(work = { recordings: 0 }) {
   app.removeAllListeners(); app.quits = 0; app.relaunches = 0; steps.length = 0
-  const state = { minimized: false, visible: true, fullScreen: false }
+  const state = { minimized: false, visible: true, fullScreen: false, byPage: true }
   const window = Object.assign(new EventEmitter(), {
     webContents: new EventEmitter(),
     isDestroyed: () => false,
@@ -42,7 +42,7 @@ function install(work = { recordings: 0 }) {
     close: () => { steps.push('close') },
   })
   const lifecycle = installAppLifecycle({
-    mainWindow: window as never, onClosed: () => {}, onPageReplaced: () => {}, manualSendRooms: new Map(),
+    mainWindow: window as never, onClosed: () => {}, onPageReplaced: () => {}, fullscreenByPage: () => state.byPage, manualSendRooms: new Map(),
     autoSend: idle(), reservations: idle({ list: () => [] }), revenue: idle({ hasSubmitted: () => false, isAnyPaying: () => false }),
     paymentConsent: idle({ flush: async () => {} }), playerView: idle(), streams: idle(), overlay: idle(), popout: idle(), lottery: idle(),
     liveMonitor: idle(), dynamics: idle(), dynamicsStore: idle({ flush: async () => {} }), riskPlanner: idle(), notifications: new Set(),
@@ -110,4 +110,13 @@ test('a page replaced while the window is full screen (Ctrl+R in the focus stage
   // Not full screen: nothing is changed.
   window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
   expect(steps).toEqual(['full screen false'])
+})
+
+test('a full screen the page did not ask for (the green button of a Mac window) stays when the page is replaced', () => {
+  const { window, state } = install()
+  state.fullScreen = true
+  state.byPage = false
+  window.webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+  expect(state.fullScreen).toBe(true)
+  expect(steps).toEqual([])
 })

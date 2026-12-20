@@ -126,6 +126,12 @@ protocol.registerSchemesAsPrivileged([{ scheme: STREAM_SCHEME,
 /** How long opening a room waits for where its saved records end (`roomJoin`). */
 const ROOM_JOIN_RECORDS_MS = 2000
 let mainWindow: UiWindow | null = null
+/**
+ * The main window is full screen because the page asked (the 窗口全屏 buttons of the focus stage and the wall) and has
+ * not left it since. A full screen entered any other way (on a Mac, the window's green button) is not the page's to
+ * end: a replaced page leaves only its own (app-lifecycle.ts).
+ */
+let fullscreenByPage = false
 let sessionReady: Promise<void> = Promise.resolve()
 
 const handle = createIpcHandler(() => sessionReady)
@@ -840,6 +846,7 @@ app.whenReady().then(() => {
     if (!mainWindow || mainWindow.isDestroyed()) return false
     if (on === undefined || mainWindow.isFullScreen() === on) return mainWindow.isFullScreen()
     mainWindow.setFullScreen(on)
+    fullscreenByPage = on
     // macOS changes it in an animation; `window:fullscreen-changed` follows once it has. Windows changes it at once.
     return process.platform === 'darwin' ? on : mainWindow.isFullScreen()
   })
@@ -881,6 +888,8 @@ app.whenReady().then(() => {
   for (const [event, on] of [['enter-full-screen', true], ['leave-full-screen', false]] as const) {
     mainWindow.on(event as 'enter-full-screen', () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.windowFullscreenChanged, on) })
   }
+  // Left by any means, it is no longer the page's.
+  mainWindow.on('leave-full-screen', () => { fullscreenByPage = false })
   mainWindow.webContents.on('did-start-navigation', (details) => {
     if (details.isMainFrame && !details.isSameDocument) { auth.cancelQr(); dynamicsPush.open = false }
   })
@@ -890,6 +899,7 @@ app.whenReady().then(() => {
     // are in no list, so nothing would ever close them: they are closed here, with the page that showed them. The rest
     // wait for the new page's list (room-reconcile.ts).
     onPageReplaced: () => { for (const roomId of [...wallOnlyRooms]) closeRoom(roomId); reconciler.pageReplaced() },
+    fullscreenByPage: () => fullscreenByPage,
     manualSendRooms,
     autoSend, reservations, revenue, paymentConsent, playerView, streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore,
     riskPlanner, notifications, rooms, archive, archiveClient, ledger, recorder }))

@@ -30,6 +30,8 @@ interface Services {
   onClosed: () => void
   /** The page is being replaced (a reload, or a reload after a crash): what only the old page knew about is let go. */
   onPageReplaced: () => void
+  /** The window is full screen because the page asked for it (its 窗口全屏 buttons), and has not left it since. */
+  fullscreenByPage: () => boolean
   manualSendRooms: Map<number, object>
   autoSend: AutoSendService
   reservations: ScReservationService
@@ -53,7 +55,7 @@ interface Services {
 }
 
 /** Close, reload, crash and quit must cancel the same tasks in a predictable order. */
-export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageReplaced, manualSendRooms, autoSend, reservations, revenue, paymentConsent, playerView,
+export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageReplaced, fullscreenByPage, manualSendRooms, autoSend, reservations, revenue, paymentConsent, playerView,
   streams, overlay, popout, lottery, liveMonitor, dynamics, dynamicsStore, riskPlanner, notifications, rooms, archive, archiveClient, ledger, recorder }: Services): { relaunch: () => Promise<boolean>; reopenAfterQuit: () => boolean } {
   /**
    * A native dialog on purpose: it must still work when the page is hung, and closing is where a stuck page matters most.
@@ -121,8 +123,10 @@ export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageR
     suspendPageSends(reloadReason)
     if (!asking && !closing) resume()
     // Window full screen is entered and left from the focus stage and the wall, and the page that asked for it is the
-    // one that leaves it. The new page opens on the room strip, which has no way out of it.
-    if (!mainWindow.isDestroyed() && mainWindow.isFullScreen()) mainWindow.setFullScreen(false)
+    // one that leaves it. The new page opens on the room strip, which has no way out of it. A full screen the page did
+    // not ask for stays: on a Mac the window's green button (or the system's full screen key) enters it and leaves it
+    // from any page, and a reload that threw the window back out of it took away what the user had set up.
+    if (!mainWindow.isDestroyed() && mainWindow.isFullScreen() && fullscreenByPage()) mainWindow.setFullScreen(false)
     onPageReplaced()
   })
   mainWindow.webContents.on('did-navigate', () => { streams.dispose() })
