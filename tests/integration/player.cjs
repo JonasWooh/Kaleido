@@ -403,11 +403,17 @@ module.exports = async context => {
   assert.ok(previewSeen.plate.every((value, channel) => Math.abs(value - previewSeen.row[channel]) <= 1), `in the focus preview the plate at a row's end is the colour of that row: ${JSON.stringify(previewSeen)}`)
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'plate-focus-preview')
   win.webContents.sendInputEvent({ type: 'mouseMove', x: 4, y: 4 })
-  await ui.evaluate('(()=>{const el=document.querySelector(".focus-chat-preview .event-list");el.scrollTop=0;el.dispatchEvent(new Event("scroll"))})()')
+  // A real wheel up: the preview pauses on what the user does, as a column does (the follow scenario checks the rules).
+  const previewList = 'document.querySelector(".focus-chat-preview .event-list")'
+  win.webContents.sendInputEvent({ type: 'mouseWheel', ...await ui.evaluate(`(()=>{const r=${previewList}.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`), deltaX: 0, deltaY: 240, canScroll: true })
   await ui.wait('document.querySelector(".focus-preview-latest")')
+  // The wheel's glide has ended before the next message comes.
+  await ui.evaluate(`new Promise(resolve=>{const l=${previewList};let last=l.scrollTop,still=0;const check=()=>{still=l.scrollTop===last?still+1:0;last=l.scrollTop;if(still>=8)resolve(true);else requestAnimationFrame(check)};requestAnimationFrame(check)})`)
+  win.webContents.sendInputEvent({ type: 'mouseMove', x: 4, y: 4 })
   broadcast('room:events', [{ roomId: 202, events: [chat(120)] }])
   await ui.wait('document.querySelector(".focus-chat-preview [data-event-id=preview-120]")')
-  assert.equal(await ui.evaluate('document.querySelector(".focus-chat-preview .event-list").scrollTop'), 0, 'reading position retained')
+  await ui.frames()
+  assert.equal(await ui.evaluate(`(()=>{const l=${previewList};return l.scrollHeight-l.clientHeight-l.scrollTop>40&&Boolean(document.querySelector(".focus-preview-latest"))})()`), true, 'reading position retained')
   // Pressed from the keyboard, 回到最新 goes away and leaves the keyboard on the panel, where its keys work.
   await ui.evaluate('document.querySelector(".focus-preview-latest").focus();void 0')
   await ui.click('.focus-preview-latest')

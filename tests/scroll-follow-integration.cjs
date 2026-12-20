@@ -8,7 +8,7 @@ const { until } = require('./support/ui.cjs')
 // not move the list, and the one write to the list's scroll position stands for the browser moving it by itself. The
 // checks up to the scrollbar drag failed before 2026-11-27 (the list froze at the bottom and scrolling down could not
 // bring it back); the three after it failed before 2026-11-28 (the list paused by itself).
-module.exports = async ({ ui, send, win, url, reads }) => {
+module.exports = async ({ ui, send, win, url, join, reads }) => {
   const input = event => win.webContents.sendInputEvent(event)
   const say = id => ({ kind: 'danmaku', id, roomId: 456, ts: Date.now(), uid: 12, uname: '跟随测试', text: `消息 ${id}`, guardLevel: 0, isAdmin: false })
   const many = (prefix, length) => Array.from({ length }, (_, i) => say(`${prefix}-${i}`))
@@ -302,5 +302,61 @@ module.exports = async ({ ui, send, win, url, reads }) => {
   await ui.evaluate("document.getElementById('test-picture').remove();void 0")
   await ui.click('.room-slot .player-toggle')
   win.webContents.setZoomFactor(1)
-  console.log('PASS: following resumes from the end of a frozen window; nothing but the user pauses it (layout, chunks leaving, late pictures, snapping); 回到最新 lands on time; scrolling up from the latest message moves no row by more than the scroll.')
+
+  // The focus panel's preview of another room follows by the same rules (useFollowEnd, listScroll.ts). Before
+  // 2026-12-19 it went by its distance from the end: within 48 px of it every arrival put the list back, so a touchpad's
+  // small steps in a room that keeps talking never got away (the first check failed with the list still at the end).
+  await join(457)
+  await ui.click('.room-slot[data-room-id="456"] .focus-toggle')
+  await ui.wait('document.querySelector(".focus-navigation-toolbar")')
+  await ui.click('.focus-navigation-toolbar')
+  await ui.wait('document.querySelector(".focus-chat-preview")')
+  const preview = '.focus-chat-preview .event-list'
+  const told = id => ({ ...say(id), roomId: 457 })
+  const tell = events => send('room:events', [{ roomId: 457, events }])
+  await tell(Array.from({ length: 120 }, (_, i) => told(`preview-${i}`)))
+  await ui.wait(`document.querySelectorAll('${preview} [data-event-id]').length===100`)
+  const previewState = () => ui.evaluate(`(()=>{const l=document.querySelector('${preview}');
+    return {fromEnd:Math.round(l.scrollHeight-l.clientHeight-l.scrollTop),latest:!!document.querySelector('.focus-preview-latest'),range:l.scrollHeight-l.clientHeight}})()`)
+  const previewSettled = () => ui.evaluate(`new Promise(resolve=>{const l=document.querySelector('${preview}');let last=l.scrollTop,still=0;
+    const check=()=>{still=l.scrollTop===last?still+1:0;last=l.scrollTop;if(still>=8)resolve(true);else requestAnimationFrame(check)};requestAnimationFrame(check)})`)
+  const previewPoint = await ui.evaluate(`(()=>{const r=document.querySelector('${preview}').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}})()`)
+  const previewWheel = (deltaY, precise) => input({ type: 'mouseWheel', ...previewPoint, deltaX: 0, deltaY, canScroll: true, ...(precise ? { hasPreciseScrollingDeltas: true } : {}) })
+  await previewSettled()
+  const before = await previewState()
+  assert(before.fromEnd <= 1 && !before.latest && before.range > 400, `the preview starts on its newest row with room to scroll (${JSON.stringify(before)})`)
+  // Thirty touchpad steps of 6 px up, a new message with each.
+  for (let i = 0; i < 30; i++) {
+    previewWheel(6, true)
+    await tell([told(`preview-step-${i}`)])
+    await ui.frames(1)
+  }
+  await ui.wait(`document.querySelector('${preview} [data-event-id="preview-step-29"]')`)
+  await previewSettled()
+  const away = await previewState()
+  assert(away.fromEnd >= 100 && away.latest, `slow touchpad steps up leave the newest row while messages keep arriving (${JSON.stringify(away)})`)
+  // What is being read stays where it is when the next message comes in.
+  const reading = () => ui.evaluate(`(()=>{const l=document.querySelector('${preview}'),top=l.getBoundingClientRect().top;
+    const row=[...l.querySelectorAll('[data-event-id]')].find(r=>r.getBoundingClientRect().top>=top+4);return {id:row.dataset.eventId,top:Math.round(row.getBoundingClientRect().top)}})()`)
+  const readingBefore = await reading()
+  await tell([told('preview-while-reading')])
+  await ui.wait(`document.querySelector('${preview} [data-event-id="preview-while-reading"]')`)
+  await ui.frames(2)
+  assert.deepEqual(await reading(), readingBefore, 'an arrival moves nothing that is being read in the preview')
+  // Scrolling down to the end follows again.
+  for (let i = 0; i < 12 && (await previewState()).latest; i++) { previewWheel(-240); await previewSettled() }
+  await tell([told('preview-after-return')])
+  await ui.wait(`document.querySelector('${preview} [data-event-id="preview-after-return"]')`)
+  await ui.frames(2)
+  const back = await previewState()
+  assert(back.fromEnd <= 1 && !back.latest, `scrolling down to the end follows again (${JSON.stringify(back)})`)
+  // An upward wheel that moves nothing (a delta under a pixel) pauses nothing: the next message is followed.
+  await ui.evaluate(`document.querySelector('${preview}').dispatchEvent(new WheelEvent('wheel',{deltaY:-0.25,bubbles:true,cancelable:true}));void 0`)
+  await delay(400)
+  await tell([told('preview-after-nudge')])
+  await ui.wait(`document.querySelector('${preview} [data-event-id="preview-after-nudge"]')`)
+  await ui.frames(2)
+  const nudged = await previewState()
+  assert(nudged.fromEnd <= 1 && !nudged.latest, `a wheel that moves nothing leaves the preview following (${JSON.stringify(nudged)})`)
+  console.log('PASS: following resumes from the end of a frozen window; nothing but the user pauses it (layout, chunks leaving, late pictures, snapping); 回到最新 lands on time; scrolling up from the latest message moves no row by more than the scroll; the focus preview follows by the same rules.')
 }

@@ -62,7 +62,7 @@ const source = [
   [/^shared\/overlay\.ts$|^renderer\/src\/(OverlayApp\.tsx|scrollingLanes\.ts|useOverlayState\.ts)$/, ['rooms']],
   [/^main\/popout\.ts$|^renderer\/src\/(popoutWindow|usePopoutState)\.ts$/, ['player']],
   [/^renderer\/src\/(useRoomTimeline|chatWindow|historyJump|historyMarks|foldRepeated|useStagedRows|roomEvents)\.ts$|^shared\/(history|messageMemory|appendLimited)\.ts$/, ['history']],
-  [/^renderer\/src\/followScroll\.ts$/, ['follow', 'history']],
+  [/^renderer\/src\/(followScroll|listScroll|useFollowEnd)\.ts$/, ['follow', 'history']],
   [/^renderer\/src\/(useRooms|roomFill|roomMenu|useColumn\w+|useRoomColumnResize|useOpeningRooms|giftTickerLines|highlightAlerts|spotlight|displayPreferences|compactCount|favorites|favoriteLookups|useLiveMonitor|layouts)\.ts$/, ['rooms']],
   [/^shared\/(roomInput|display|giftDisplay|lottery|favorites|community|liveDiscovery|live|layouts)\.ts$/, ['rooms']],
   [/^renderer\/src\/(useDynamics|dynamicsState|replyDrafts|replyEmotes|replyThreads|focusTrap)\.ts$|^shared\/dynamics\.ts$/, ['dynamics']],
