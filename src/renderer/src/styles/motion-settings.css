@@ -111,6 +111,8 @@
 .density-compact .room-avatar img, .density-compact .room-avatar-fallback { width: 30px; height: 30px; }
 .density-compact .room-sub, .density-compact .live-badge { display: none; }
 .density-compact .room-meta { margin-top: 6px; }
+.density-compact .event-chunk:is([data-tail='plain'], [data-tail='guard'], [data-tail='high-gift']) + .event-chunk,
+.density-compact .ev:not(.ev-sc):not(.has-bubble):not(.has-color-bubble) { --row-space: 0px; }
 .density-compact .ev:not(.ev-sc):not(.has-bubble):not(.has-color-bubble) { margin: 0; padding: 1px 8px; }
 .density-compact .event-list { padding-top: 4px; }
 .hide-message-time .event-list .ev-time { display: none; }

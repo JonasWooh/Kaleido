@@ -19,7 +19,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 2px 0;
+  margin: var(--row-space) 0;
   padding: 4px 10px;
   border-radius: var(--radius-sm);
   word-break: break-word;
@@ -46,7 +46,19 @@
    the browser next checks, so with content-visibility it would stand at the placeholder height when the list scrolls to
    its end: the newest row would sit above the bottom with blank space below it. The last chunk is always drawn. */
 .event-chunk:last-child { content-visibility: visible; }
+/* Within a chunk, adjacent vertical margins collapse to the larger one. Across flow roots they add.
+   Give the next chunk the same spacing token as the preceding row, and let its first row contribute
+   only the excess. Resolve --previous-space here, before .ev sets its own --row-space. */
+.ev, .event-chunk[data-tail='plain'] + .event-chunk { --row-space: 2px; }
+.ev-danmaku:is(.has-bubble, .has-color-bubble), .event-chunk[data-tail='bubble'] + .event-chunk { --row-space: 4px; }
+.ev-gift.paid.tier-high, .event-chunk[data-tail='high-gift'] + .event-chunk { --row-space: 4px; }
+.ev-guard, .event-chunk[data-tail='guard'] + .event-chunk { --row-space: 6px; }
+.ev-sc, .event-chunk[data-tail='superchat'] + .event-chunk { --row-space: 8px; }
+.event-chunk + .event-chunk { --previous-space: var(--row-space); }
 .event-chunk-rows > :first-child { margin-top: 0; }
+.event-chunk + .event-chunk > .event-chunk-rows > .ev:first-child {
+  margin-top: max(0px, var(--row-space) - var(--previous-space));
+}
 /* A row names its fill once, in --row-fill, and paints it: the plate under its copy and +1 buttons paints the same
    (.message-actions below). */
 .ev:hover { --row-fill: var(--surface-hover); background: var(--row-fill); }
@@ -252,7 +264,7 @@
 .ev-danmaku.guard-2 .uname { color: var(--guard-2-text); }
 .ev-danmaku.guard-1 .uname { color: var(--guard-1-text); }
 .ev-danmaku.has-bubble,
-.ev-danmaku.has-color-bubble { margin: 4px 4px; padding: 8px 12px; }
+.ev-danmaku.has-color-bubble { margin: var(--row-space) 4px; padding: 8px 12px; }
 /* The artwork and its slices are named too (--row-art, --row-art-slice): its centre is one pixel stretched over the
    row, and the plate stretches the same pixel over itself. */
 .ev-danmaku.has-bubble { --row-art: var(--bubble-dark-image); --row-art-slice: var(--bubble-dark-slice); --row-fill: var(--bubble-dark-background); border-style: solid; border-width: 0; border-radius: 0; border-image-source: var(--row-art); border-image-slice: var(--row-art-slice); border-image-width: var(--bubble-dark-width); background: var(--row-fill); }

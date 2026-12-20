@@ -7,7 +7,7 @@ import { superChatEndsAt, superChatRemaining } from './superChats'
 import { FansMedal, GUARD_NAMES, GuardIcon, RankBadge, WealthBadge } from './Badges'
 import { highlightParts } from './displayPreferences'
 import { GiftImage, ThumbnailImage } from './ThumbnailImage'
-import type { GiftTotals } from './foldRepeated'
+import type { GiftTotals, MessageRow } from './foldRepeated'
 import { Yen } from './Yen'
 
 const timeFormat = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -55,14 +55,30 @@ function useImageReady(url: string | undefined): boolean {
   return status === 'ok'
 }
 
-function useBubble(bubble: DanmakuBubble | undefined): { className: string; style?: CSSProperties } {
+function useBubbleArt(bubble: DanmakuBubble | undefined) {
   const { assets } = useAssets()
   const art = bubble?.id ? assets.bubbles[bubble.id] : undefined
   // Warm both variants once. CSS selects the artwork, without rerendering every message on a theme change.
   const darkReady = useImageReady(art?.dark.url)
   const lightReady = useImageReady(art?.light.url)
-  const fallback = bubble?.color ?? 'transparent'
-  if (art && (darkReady || lightReady)) {
+  return art && (darkReady || lightReady) ? { art, darkReady, lightReady } : undefined
+}
+
+// A chunk ends on a message (dividers precede it). Use the same artwork readiness and combo total as its row.
+export function useChunkTail({ event, gift }: MessageRow): string {
+  const bubble = event.kind === 'danmaku' ? event.bubble : undefined
+  const artwork = useBubbleArt(bubble)
+  if (bubble?.color || artwork) return 'bubble'
+  if (event.kind === 'guard' || event.kind === 'superchat') return event.kind
+  if (event.kind === 'gift' && event.coinType === 'gold' && giftTier((gift?.totalCoin ?? event.totalCoin) / 1000) === 'tier-high') return 'high-gift'
+  return 'plain'
+}
+
+function useBubble(bubble: DanmakuBubble | undefined): { className: string; style?: CSSProperties } {
+  const artwork = useBubbleArt(bubble)
+  if (artwork) {
+    const { art, darkReady, lightReady } = artwork
+    const fallback = bubble?.color ?? 'transparent'
     const variant = (image: BubbleImage, ready: boolean, mode: string): Record<string, string> => ({
       [`--bubble-${mode}-image`]: ready ? `url("${image.url}")` : 'none',
       [`--bubble-${mode}-slice`]: `${image.height / 2} ${image.width / 2} ${image.height / 2 - 1} ${image.width / 2 - 1} fill`,
