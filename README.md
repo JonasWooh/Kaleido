@@ -6,9 +6,9 @@
 
 在一个窗口里同时看多个 B 站直播间
 
-[**下载 Windows 版**](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.6) · [国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.6) · [更新记录](https://github.com/JonasWooh/Kaleido/releases)
+[**下载 Windows 版**](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.7) · [国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.7) · [更新记录](https://github.com/JonasWooh/Kaleido/releases)
 
-<img src="https://img.shields.io/badge/version-1.3.6-e5497d?style=flat-square" alt="版本 1.3.6">
+<img src="https://img.shields.io/badge/version-1.3.7-e5497d?style=flat-square" alt="版本 1.3.7">
 
 </div>
 
@@ -20,12 +20,12 @@
 
 ## 下载与安装
 
-当前版本 `1.3.6`，支持 Windows x64。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.6) · [国内更新说明](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.6)
+当前版本 `1.3.7`，支持 Windows x64。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.7) · [国内更新说明](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.7)
 
 | 版本 | GitHub | 国内镜像 | 使用方式 |
 | --- | --- | --- | --- |
-| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.6/Kaleido-1.3.6-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.6/Kaleido-1.3.6-win-x64-Setup.exe) | 运行安装程序，从快捷方式打开 |
-| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.6/Kaleido-1.3.6-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.6/Kaleido-1.3.6-win-x64.zip) | 完整解压后运行 `Kaleido.exe` |
+| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.7/Kaleido-1.3.7-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.7/Kaleido-1.3.7-win-x64-Setup.exe) | 运行安装程序，从快捷方式打开 |
+| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.7/Kaleido-1.3.7-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.7/Kaleido-1.3.7-win-x64.zip) | 完整解压后运行 `Kaleido.exe` |
 
 - 已安装 `1.2.0` 或更新版本，可在「设置 → 关于」依次点「检查更新」「下载并更新」「立即重启」。
 - `1.1.0` 及更早版本需手动升级。`1.2.11` 及更早版本只能从 GitHub 检查更新，无法连接时也可手动升级。先退出 Kaleido，再用上表的安装版覆盖安装，或将 ZIP 完整解压到新目录。
