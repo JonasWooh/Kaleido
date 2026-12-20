@@ -16,6 +16,7 @@ import { EntryHint } from './EntryHint'
 import { memo, Suspense, type CSSProperties, type Dispatch, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RoomMessages } from './RoomMessages'
 import type { RepeatMessage } from './ChatItem'
+import type { RepeatFeedback } from './MessageActions'
 import { cooldownLeft, markSent } from './sendCooldown'
 import { useTransient } from './useTransient'
 import { useLingering } from './usePresence'
@@ -190,17 +191,21 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const [repeating, setRepeating] = useState(false)
   const repeatLock = useRef(false)
   const repeatSeq = useRef(0)
-  // Every result fades on its own; only the wait for the echo stays until it ends.
-  const [repeatFeedback, setRepeatFeedback] = useTransient<Feedback>(2400)
+  // The composer and the originating button share one result and expiration time.
+  const [repeatFeedback, setRepeatFeedback] = useTransient<RepeatFeedback>(2400)
   // A +1 of the previous account no longer reports here, so its waiting notice goes with it.
   useEffect(() => () => { repeatSeq.current++; setRepeatFeedback(undefined) }, [selfUid, setRepeatFeedback])
-  const repeat = useCallback(async ({ text, emoteId }: RepeatMessage) => {
+  const repeat = useCallback(async ({ eventId, text, emoteId }: RepeatMessage) => {
     if (repeatLock.current || !selfUid) return
     repeatLock.current = true
     const seq = ++repeatSeq.current
     const roomId = info.roomId
     setRepeating(true)
-    setRepeatFeedback(undefined)
+    const report = (tone: Feedback['tone'], message: string): void => {
+      if (seq !== repeatSeq.current) return
+      const duration = tone === 'pending' ? true : tone === 'ok' ? undefined : SEND_PROBLEM_MS
+      setRepeatFeedback({ eventId, tone, text: message }, duration)
+    }
     /** Kept until the echo answers when the send got no reply, so a second +1 cannot repeat what may have gone out. */
     let held = false
     let echo: EchoWatch | undefined
@@ -208,36 +213,37 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
       // Inside the room's shared interval the +1 waits for it to end (one at a time; the list greys +1 meanwhile)
       // instead of being refused by the main process.
       for (let wait = cooldownLeft(roomId); wait > 0; wait = cooldownLeft(roomId)) {
+        report('pending', '等待发送 +1…')
         await new Promise(resolve => setTimeout(resolve, wait))
         if (seq !== repeatSeq.current) return
       }
       // Stickers go through the emoticon sender, which re-checks that this account may use them.
+      report('pending', '正在发送 +1…')
       echo = watchForEcho(roomId, selfUid, emoteId ? { emoteId } : { text })
       const result = emoteId ? await window.api.rooms.sendEmoticon(roomId, emoteId) : await window.api.rooms.sendDanmaku(roomId, text)
       markSent(roomId)
-      if (result.warning) { echo.stop(); setRepeatFeedback({ tone: 'warn', text: result.warning }, SEND_PROBLEM_MS); return }
+      if (seq !== repeatSeq.current) { echo.stop(); return }
+      if (result.warning) { echo.stop(); report('warn', result.warning); return }
       // With no answer, one seen at any point since the send began counts, and the full wait runs from now.
       echo.answered()
       if (result.unconfirmed) {
         held = true
-        setRepeatFeedback({ tone: 'pending', text: UNCONFIRMED_WAIT }, true)
+        report('pending', UNCONFIRMED_WAIT)
         void echo.seen.then(seen => {
           repeatLock.current = false; setRepeating(false)
-          if (seq !== repeatSeq.current) return
           // Only this account's own copy says it went out; a hidden sender's same words leave it to check.
-          if (seen === 'own') setRepeatFeedback({ tone: 'ok', text: '+1 已出现在直播间' })
-          else setRepeatFeedback({ tone: 'warn', text: seen ? UNCONFIRMED_SAME : UNCONFIRMED }, SEND_PROBLEM_MS)
+          if (seen === 'own') report('ok', '+1 已出现在直播间')
+          else report('warn', seen ? UNCONFIRMED_SAME : UNCONFIRMED)
         })
       } else {
-        setRepeatFeedback({ tone: 'pending', text: '已发送 +1，等待回显…' }, true)
+        report('pending', '已发送 +1，等待回显…')
         void echo.seen.then(seen => {
-          if (seq !== repeatSeq.current) return
           // A +1 copies what the room is saying: someone hidden saying it too is no sign that this one came back.
-          if (seen) setRepeatFeedback({ tone: 'ok', text: seen === 'own' ? '+1 已出现在直播间' : '已发送 +1' })
-          else setRepeatFeedback({ tone: 'warn', text: '已发送，暂未收到回显（可能延迟或被屏蔽）' }, SEND_PROBLEM_MS)
+          if (seen) report('ok', seen === 'own' ? '+1 已出现在直播间' : '已发送 +1')
+          else report('warn', '已发送，暂未收到回显（可能延迟或被屏蔽）')
         })
       }
-    } catch (err) { echo?.stop(); setRepeatFeedback({ tone: 'error', text: err instanceof Error ? err.message : String(err) }, SEND_PROBLEM_MS) }
+    } catch (err) { echo?.stop(); report('error', err instanceof Error ? err.message : String(err)) }
     finally { if (!held) { repeatLock.current = false; setRepeating(false) } }
   }, [info.roomId, selfUid, setRepeatFeedback])
   const columnRef = useRef<HTMLElement>(null)
@@ -354,7 +360,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
 
       {showPlayer && !leaving && !focused && <Suspense fallback={<PictureLoading/>}><RoomPlayer column={{ roomId: info.roomId, liveStatus: status.liveStatus ?? info.liveStatus, title, subtitle: info.title }} /></Suspense>}
       <RoomMessages roomId={roomId} fallback={initialRoom} dormant={sleeping || !onScreen} held={sleeping} selfUid={selfUid} preferences={preferences}
-        onDisplayChange={onDisplayChange} repeat={repeat} repeating={repeating} onMessageMenu={setMessageMenu}>
+        onDisplayChange={onDisplayChange} repeat={repeat} repeating={repeating} repeatFeedback={repeatFeedback} onMessageMenu={setMessageMenu}>
       <div className="room-folds" ref={foldsRef} onKeyDown={event => {
         // Escape in a lottery pill's details or list (popovers written inside this row) closes that, not the ranking.
         if (!fold || event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented || (event.target as Element).closest?.('[popover]')) return

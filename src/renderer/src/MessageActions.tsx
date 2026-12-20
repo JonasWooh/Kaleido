@@ -1,16 +1,25 @@
-import { Check, Copy } from '@icons'
+import { Check, CircleAlert, Copy, LoaderCircle } from '@icons'
 import type { ChatEvent } from '@shared/types'
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { RepeatMessage } from './ChatItem'
+import type { Feedback } from './DanmakuInput'
 import { toast } from './toasts'
 import { useTransient } from './useTransient'
 
 type Danmaku = Extract<ChatEvent, { kind: 'danmaku' }>
 
+export type RepeatFeedback = Feedback & { eventId: string }
+
 type CopyResult = '已复制' | '复制失败'
 
-function Buttons({ event, selfUid, onRepeat, waiting }: { event: Danmaku; selfUid: number; onRepeat?: (message: RepeatMessage) => void; waiting: boolean }) {
+function Buttons({ event, selfUid, onRepeat, waiting, feedback }: {
+  event: Danmaku
+  selfUid: number
+  onRepeat?: (message: RepeatMessage) => void
+  waiting: boolean
+  feedback?: Feedback
+}) {
   // The check mark and its text clear themselves; a failure stays until the next attempt.
   const [copyState, setCopyState] = useTransient<CopyResult>(1500)
   // A sticker's text is only its description; repeating it must resend the sticker itself.
@@ -30,12 +39,15 @@ function Buttons({ event, selfUid, onRepeat, waiting }: { event: Danmaku; selfUi
       {copyState === '已复制' ? <Check size={14} /> : !copyState && <Copy size={14} />}
       {!sticker && <span className="copy-result" role="status">{copyState ?? ''}</span>}
     </button>
-    {/* While another +1 is on its way the list dims this one and lets the pointer through (messages.css); the keyboard
-        still reaches it, so it is marked unavailable and says why instead of taking a press that RoomColumn drops. */}
+    {/* An accepted send may still be waiting for its echo when the next +1 is already allowed. */}
     {onRepeat && !own && <button type="button" aria-label="加一发送相同弹幕"
-      title={!selfUid ? '登录后可 +1 发送' : sticker && !event.emoteId ? '无法识别该表情，不能 +1' : waiting ? '上一条 +1 未完成' : sticker ? '发送一次相同表情' : '发送一次相同弹幕'}
+      data-repeat-state={feedback?.tone} aria-description={feedback?.text}
+      title={feedback?.text ?? (!selfUid ? '登录后可 +1 发送' : sticker && !event.emoteId ? '无法识别该表情，不能 +1' : waiting ? '上一条 +1 未完成' : sticker ? '发送一次相同表情' : '发送一次相同弹幕')}
       disabled={!selfUid || (sticker ? !event.emoteId : !event.text.trim())} aria-disabled={waiting || undefined}
-      onClick={() => { if (!waiting) onRepeat(sticker ? { text: event.text, emoteId: event.emoteId } : { text: event.text }) }}>+1</button>}
+      onClick={() => { if (!waiting) onRepeat({ eventId: event.id, text: event.text, emoteId: sticker ? event.emoteId : undefined }) }}>
+      {!feedback ? '+1' : feedback.tone === 'pending' ? <LoaderCircle className="spin" size={14} aria-hidden />
+        : feedback.tone === 'ok' ? <Check size={14} aria-hidden /> : <CircleAlert size={14} aria-hidden />}
+    </button>}
   </>
 }
 
@@ -49,7 +61,7 @@ function Buttons({ event, selfUid, onRepeat, waiting }: { event: Danmaku; selfUi
  * own, which is moved into the current row's `.message-actions`; so the styles, their place in the row and the tab
  * order inside the row are what they were, and nothing is added to or taken from the rows React renders.
  */
-export function MessageActions({ list, find, selfUid, onRepeat, waiting = false }: {
+export function MessageActions({ list, find, selfUid, onRepeat, waiting = false, feedback }: {
   list: RefObject<HTMLElement | null>
   /** The message a row shows, by its id. */
   find: (id: string) => ChatEvent | undefined
@@ -61,6 +73,7 @@ export function MessageActions({ list, find, selfUid, onRepeat, waiting = false 
    * row renders for it; only these buttons do. (A MutationObserver on the list followed that attribute until 2026-12-19.)
    */
   waiting?: boolean
+  feedback?: RepeatFeedback
 }) {
   const [items] = useState(() => { const element = document.createElement('span'); element.className = 'message-actions-items'; return element })
   const [target, setTarget] = useState<{ host: HTMLElement; event: Danmaku }>()
@@ -116,5 +129,6 @@ export function MessageActions({ list, find, selfUid, onRepeat, waiting = false 
     else if (items.parentNode !== target.host) target.host.append(items)
   }, [target, items])
   useEffect(() => () => items.remove(), [items])
-  return target ? createPortal(<Buttons key={target.event.id} event={target.event} selfUid={selfUid} onRepeat={onRepeat} waiting={waiting} />, items) : null
+  return target ? createPortal(<Buttons key={target.event.id} event={target.event} selfUid={selfUid} onRepeat={onRepeat} waiting={waiting}
+    feedback={feedback?.eventId === target.event.id ? feedback : undefined} />, items) : null
 }

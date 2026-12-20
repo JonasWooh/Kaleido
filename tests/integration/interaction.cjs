@@ -118,6 +118,7 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.hover(`${slot(456)} [data-event-id="a-59"]`)
   await ui.click(`${slot(456)} [data-event-id="a-59"] [aria-label=加一发送相同弹幕]`)
   await ui.wait(`document.querySelector('${slot(456)} .event-list[data-repeating]')`)
+  await ui.wait(`document.querySelector('${slot(456)} [data-event-id="a-59"] [aria-description="正在发送 +1…"] .spin')`)
   await ui.hover(`${slot(456)} [data-event-id="a-58"]`)
   await ui.wait(`document.querySelector('${slot(456)} [data-event-id="a-58"] [aria-label=加一发送相同弹幕]')`)
   // The waiting +1 still takes the pointer, so its title can say why (chat.cjs presses it); it is marked, not disabled.

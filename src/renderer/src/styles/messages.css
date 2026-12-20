@@ -115,14 +115,16 @@
 .message-actions-items { display: contents; }
 .ev:hover .message-actions, .ev:focus-within .message-actions { opacity: 1; pointer-events: auto; }
 /* Each button is a 22 px square around its icon or its two characters, so both sit as far from the ring on every side. */
-.message-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 0; box-sizing: border-box; min-width: 22px; padding: 0 4px; min-height: 22px; border: none; background: transparent; color: color-mix(in srgb, currentColor 72%, transparent); font-size: 12px; }
+.message-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 0; box-sizing: border-box; min-width: 22px; padding: 0 4px; min-height: 22px; border: none; background: transparent; color: color-mix(in srgb, currentColor 72%, transparent); font-size: 12px; line-height: 1; }
 .message-actions button[aria-label^='加一'] { width: 22px; }
 .message-actions button:hover { color: inherit; background: color-mix(in srgb, currentColor 12%, transparent); }
 /* While one +1 is on its way the others wait; a list state, so no row re-renders for it. The button still takes the
    pointer, so its title says why (MessageActions.tsx); a press on it does nothing. It let the pointer through before,
    and only the keyboard was told. */
-.event-list[data-repeating] .message-actions button[aria-label^='加一'] { opacity: 0.45; cursor: default; }
-.event-list[data-repeating] .message-actions button[aria-label^='加一']:hover { background: transparent; color: color-mix(in srgb, currentColor 72%, transparent); }
+.message-actions button[data-repeat-state] { color: inherit; }
+.event-list[data-repeating] .message-actions button[aria-label^='加一'] { cursor: default; }
+.event-list[data-repeating] .message-actions button[aria-label^='加一']:not([data-repeat-state]) { opacity: 0.45; }
+.event-list[data-repeating] .message-actions button[aria-label^='加一']:not([data-repeat-state]):hover { background: transparent; color: color-mix(in srgb, currentColor 72%, transparent); }
 /* Success follows the check mark. The longer failure label replaces the copy icon. */
 .copy-result { font-size: 11px; white-space: nowrap; }
 .is-done .copy-result { margin-left: 4px; }

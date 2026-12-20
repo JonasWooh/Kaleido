@@ -127,7 +127,7 @@ function UserName({ uid, name, color }: { uid: number; name: string; color?: str
 }
 
 /** What +1 resends: plain text, or a standalone sticker by its unique id. */
-export interface RepeatMessage { text: string; emoteId?: string }
+export interface RepeatMessage { eventId: string; text: string; emoteId?: string }
 
 /**
  * Where a row's copy and +1 buttons go while the pointer or the keyboard is on it (MessageActions.tsx renders them for

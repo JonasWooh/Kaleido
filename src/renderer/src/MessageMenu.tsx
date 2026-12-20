@@ -37,7 +37,7 @@ export function MessageMenu({ state, selfUid, preferences, repeating, onClose, o
     ...(selection ? [{ label: '复制选中的文字', icon: <Copy size={14}/>, run: () => copy(selection, '选中的文字') }] : []),
     ...(text ? [{ label: '复制内容', icon: <Copy size={14}/>, run: () => copy(text, '内容') }] : []),
     ...(event.kind === 'danmaku' && !self ? [{ label: '+1 发送一次', icon: <Repeat2 size={14}/>, disabled: repeating || !selfUid || (event.emoteUrl ? !event.emoteId : !text.trim()),
-      run: () => onRepeat(event.emoteUrl ? { text, emoteId: event.emoteId } : { text }) }] : []),
+      run: () => onRepeat({ eventId: event.id, text, emoteId: event.emoteUrl ? event.emoteId : undefined }) }] : []),
     ...(name ? [{ label: '复制昵称', icon: <Copy size={14}/>, run: () => copy(name, '昵称') }] : []),
     ...(uid > 0 ? [{ label: '查看资料', icon: <UserRound size={14}/>, run: () => onUserCard(uid) }] : []),
     ...(uid > 0 && !self ? [

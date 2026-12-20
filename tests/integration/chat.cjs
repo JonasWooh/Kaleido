@@ -420,17 +420,26 @@ exports.run = async context => {
     await clock.advance(1500)
     await ui.wait('document.querySelector("[data-event-id=repeat] .copy-result")?.textContent===""')
     assert.deepEqual(await plate('repeat'), bothPlate, 'copy feedback releases the extra width')
-    await ui.pointerClick('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
+    const pointAt = async selector => {
+      const at = await ui.evaluate(`(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)
+      win.webContents.sendInputEvent({ type: 'mouseMove', ...at })
+    }
+    const plus = '[data-event-id=repeat] [aria-label=加一发送相同弹幕]'
+    await ui.pointerClick(plus)
     await ui.wait(`document.querySelector('${feedback}.send-status.pending')?.textContent.includes('等待回显')`)
+    await ui.wait(`document.querySelector('${plus}[data-repeat-state=pending] .spin')`)
+    assert.deepEqual(await plate('repeat'), bothPlate, 'waiting for a +1 echo keeps the toolbar compact')
+    assert.deepEqual(await repeatLine(), lineBefore, '+1 feedback leaves the message and time in place')
     data.sendOutcome = { warning: '本次加一被屏蔽' }
     // Inside the room's interval a +1 waits for it (the list greys +1 meanwhile) instead of being refused.
     const repeatsBefore = data.sentDanmaku.length
-    await ui.click('[data-event-id=repeat] [aria-label=加一发送相同弹幕]')
+    await ui.click(plus)
     await ui.wait(`document.querySelector('${column} .event-list[data-repeating]')`); await ui.frames()
+    await ui.wait(`document.querySelector('${plus}[aria-disabled=true][aria-description="等待发送 +1…"] .spin')`)
     assert.equal(data.sentDanmaku.length, repeatsBefore, 'a +1 inside the interval is not sent yet')
     assert.equal(await ui.evaluate(`!!document.querySelector('${feedback}.error')`), false)
     // Meanwhile the room takes no other +1, and every way to one says so. The right-click menu's item is off, and the
-    // row's button, dimmed by the list and passed through by the pointer, is still reached by the keyboard: it is marked
+    // row's button, dimmed by the list, is still reached by the keyboard: it is marked
     // unavailable and says why. (Both looked ready, and the +1 they sent was dropped without a word.)
     send('room:events', [{ roomId: 456, events: [event('repeat-b', '另一句', { uid: 10, uname: '另一位' })] }])
     await ui.wait('document.querySelector("[data-event-id=repeat-b]")')
@@ -443,9 +452,10 @@ exports.run = async context => {
     }
     assert.equal(await menuRepeat(), true, 'the menu\'s +1 is off while another +1 waits')
     await ui.settled('.room-slot')
-    win.webContents.sendInputEvent({ type: 'mouseMove', ...await ui.evaluate('(()=>{const r=document.querySelector("[data-event-id=repeat-b] .text").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()') })
+    await pointAt('[data-event-id=repeat-b] .text')
     const rowRepeat = '[data-event-id=repeat-b] [aria-label=加一发送相同弹幕]'
     await ui.wait(`document.querySelector('${rowRepeat}')`)
+    assert.equal(await ui.evaluate(`document.querySelector('${rowRepeat}').textContent`), '+1', 'the spinner stays with the requested row')
     const repeatState = selector => ui.evaluate(`(()=>{const b=document.querySelector('${selector}');return [b.getAttribute('aria-disabled'),b.getAttribute('title')||b.dataset.tipTitle]})()`)
     assert.deepEqual(await repeatState(rowRepeat), ['true', '上一条 +1 未完成'], 'the row\'s +1 is marked unavailable and says why')
     // The pointer is told too: the dimmed button takes it and its tooltip says why. (It let the pointer through to the
@@ -455,7 +465,7 @@ exports.run = async context => {
       assert.equal(await ui.evaluate(`document.elementFromPoint(${at.x},${at.y})?.closest('button')===document.querySelector('${rowRepeat}')`), true, 'the dimmed +1 is under the pointer')
       win.webContents.sendInputEvent({ type: 'mouseMove', ...at })
       await ui.wait('document.querySelector(".app-tooltip:popover-open")?.textContent==="上一条 +1 未完成"')
-      win.webContents.sendInputEvent({ type: 'mouseMove', ...await ui.evaluate('(()=>{const r=document.querySelector("[data-event-id=repeat-b] .text").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()') })
+      await pointAt('[data-event-id=repeat-b] .text')
       await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
     }
     // As Enter on it would: nothing is queued behind the one waiting.
@@ -472,13 +482,23 @@ exports.run = async context => {
     send('room:events', [{ roomId: 456, events: [event('late-repeat', '重复内容')] }])
     await ui.wait('document.querySelector("[data-event-id=late-repeat]")')
     assert.equal(await ui.evaluate(`document.querySelector('${feedback}').textContent`), '本次加一被屏蔽')
+    await ui.settled('.room-slot')
+    await pointAt('[data-event-id=repeat] .text')
+    await ui.wait(`document.querySelector('${plus}[data-repeat-state=warn][aria-description="本次加一被屏蔽"] svg')`)
     await clock.advance(8000); await ui.wait(`!document.querySelector('${feedback}')`)
+    await ui.wait(`document.querySelector('${plus}')?.textContent==='+1'`)
+    data.sendOutcome = new Error('加一发送失败')
+    await ui.pointerClick(plus)
+    await ui.wait(`document.querySelector('${plus}[data-repeat-state=error] svg')`)
+    assert.deepEqual(await plate('repeat'), bothPlate, 'the error icon also fits the button')
+    await clock.advance(8000)
+    data.sendOutcome = {}
     // The account's own danmaku: copy, but no +1, as in its right-click menu, and no empty place left for it.
     send('room:events', [{ roomId: 456, events: [event('own-row', '自己说的')] }])
     await ui.wait('document.querySelector("[data-event-id=own-row] .message-actions")')
     // The real pointer again: a made-up pointerover lasts only until the next real one, and the colours below are read frames later.
     await ui.settled('.room-slot')
-    win.webContents.sendInputEvent({ type: 'mouseMove', ...await ui.evaluate('(()=>{const r=document.querySelector("[data-event-id=own-row] .text").getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()') })
+    await pointAt('[data-event-id=own-row] .text')
     await ui.wait('document.querySelector("[data-event-id=own-row] [aria-label=复制弹幕]")')
     assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=own-row] [aria-label=加一发送相同弹幕]")'), false, 'no +1 on the account\'s own danmaku')
     const ownPlate = await plate('own-row')
@@ -564,7 +584,7 @@ exports.run = async context => {
     send('room:events', [{roomId:456,events:[event('copy-sticker','房间表情',{uid:9,uname:'别人',emoteId:sticker.id,emoteUrl:image})]}])
     await ui.wait('document.querySelector("[data-event-id=copy-sticker] img.emote")?.naturalWidth>0')
     await ui.settled(stickerRow)
-    win.webContents.sendInputEvent({type:'mouseMove', ...await ui.evaluate(`(()=>{const r=document.querySelector('${stickerRow} img').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)})
+    await pointAt(stickerRow + ' img.emote')
     const stickerCopy = stickerRow + ' [aria-label=复制弹幕]'
     await ui.wait(`document.querySelector('${stickerCopy}')`)
     const stickerLayout = () => ui.evaluate(`(()=>{const row=document.querySelector('${stickerRow}'),r=row.getBoundingClientRect()
@@ -578,6 +598,18 @@ exports.run = async context => {
       await clock.advance(1500)
     }
     assert.equal(data.copied, '房间表情')
+    const stickerPlus = stickerRow + ' [aria-label=加一发送相同弹幕]'
+    await ui.pointerClick(stickerPlus)
+    await ui.wait(`document.querySelector('${stickerPlus}[data-repeat-state=pending] .spin')`)
+    assert.deepEqual(await stickerLayout(), beforeCopy, 'the spinner leaves the sticker and time in place')
+    send('room:events', [{ roomId: 456, events: [event('repeat-sticker-echo', '房间表情', { emoteId: sticker.id, emoteUrl: image })] }])
+    await ui.wait(`document.querySelector('${feedback}.ok')?.textContent==='+1 已出现在直播间'`)
+    await ui.settled('.room-slot')
+    await pointAt(stickerRow + ' img.emote')
+    await ui.wait(`document.querySelector('${stickerPlus}[data-repeat-state=ok] svg')`)
+    assert.deepEqual(await stickerLayout(), beforeCopy, 'the check mark leaves the sticker and time in place')
+    await clock.advance(2400)
+    await ui.wait(`document.querySelector('${stickerPlus}')?.textContent==='+1'`)
   } finally { await clock.restore() }
   const beforeRetry = data.sentDanmaku.length
   data.readConfig = () => { throw Error('模拟发送配置读取失败') }

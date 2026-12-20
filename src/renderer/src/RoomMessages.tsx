@@ -4,7 +4,7 @@ import { memo, type Dispatch, type ReactNode, type SetStateAction, useCallback, 
 import type { RepeatMessage } from './ChatItem'
 import type { MessageMenuState } from './MessageMenu'
 import { MessageRows } from './MessageRows'
-import { MessageActions } from './MessageActions'
+import { MessageActions, type RepeatFeedback } from './MessageActions'
 import { SuperChatBoard } from './SuperChatBoard'
 import { usePresence } from './usePresence'
 import { type RoomView, useRoomSnapshot } from './useRooms'
@@ -31,6 +31,7 @@ interface Props {
   repeat: (message: RepeatMessage) => void
   /** A +1 is on its way: the others wait (a state of the list, so no row renders for it). */
   repeating: boolean
+  repeatFeedback?: RepeatFeedback
   onMessageMenu: (state: MessageMenuState) => void
   /** What the column shows between the SC board and the list (the rank drawer, the floating hints). */
   children?: ReactNode
@@ -42,7 +43,7 @@ interface Props {
  * picture, the composer or the hooks of RoomColumn around it. `children` are the same elements between two batches,
  * which React then skips.
  */
-export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dormant, held, selfUid, preferences, onDisplayChange, repeat, repeating, onMessageMenu, children }: Props) {
+export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dormant, held, selfUid, preferences, onDisplayChange, repeat, repeating, repeatFeedback, onMessageMenu, children }: Props) {
   const room = useRoomSnapshot(roomId, fallback, dormant, held)
   const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newBefore, ordinals,
     stuck, unseen, historyMore, historyLoading, historyError, deletedSuperChats,
@@ -102,7 +103,7 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
       {historyLoading && <li className="history-skeleton" aria-hidden><span /><span /><span /></li>}
       <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} preferences={preferences} ordinals={ordinals} deleted={deletedSuperChats} />
     </ul>
-    <MessageActions list={listRef} find={findEvent} selfUid={selfUid} onRepeat={repeat} waiting={repeating} />
+    <MessageActions list={listRef} find={findEvent} selfUid={selfUid} onRepeat={repeat} waiting={repeating} feedback={repeatFeedback} />
 
     {/* Placed from the list's own end: whatever stands below the list (the composer, open or folded, one line or
         several, with or without a notice) is as tall as it is. */}
