@@ -83,8 +83,9 @@
 /* The buttons exist for one row at a time (MessageActions.tsx puts them into that row's .message-actions). They float
    over the text just before the time instead of taking room, so the row's text wraps the same with and without them
    (tests/integration/chat.cjs checks it). The plate is as wide as the buttons it holds: copy alone on the account's
-   own danmaku, copy and +1 on the others. */
-.message-actions { position: absolute; top: 50%; right: 100%; z-index: 1; display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; opacity: 0; pointer-events: none; transform: translateY(-50%); transition: opacity var(--dur-fast); }
+   own danmaku, copy and +1 on the others. Size it to the buttons even when the timestamp it is anchored to
+   has no width. Copy feedback can then extend left without changing the height or moving +1. */
+.message-actions { position: absolute; top: 50%; right: 100%; z-index: 1; width: max-content; display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; opacity: 0; pointer-events: none; transform: translateY(-50%); transition: opacity var(--dur-fast); }
 /* The plate has no colour of its own. It paints again what is under it, as two flat layers: the row's fill, and the
    centre of the row's bubble artwork, over the surface the rows lie on. So it hides the text it floats over and is
    still the colour of its row, whichever that is: plain, pointed at, the account's own, a bubble colour, a bubble
@@ -122,10 +123,9 @@
    and only the keyboard was told. */
 .event-list[data-repeating] .message-actions button[aria-label^='加一'] { opacity: 0.45; cursor: default; }
 .event-list[data-repeating] .message-actions button[aria-label^='加一']:hover { background: transparent; color: color-mix(in srgb, currentColor 72%, transparent); }
-/* 已复制 or 复制失败, after the icon; while it says nothing it takes no room (a gap of the button's would), and the icon
-   is in the middle. */
-.copy-result { font-size: 11px; }
-.copy-result:not(:empty) { margin-left: 4px; }
+/* Success follows the check mark. The longer failure label replaces the copy icon. */
+.copy-result { font-size: 11px; white-space: nowrap; }
+.is-done .copy-result { margin-left: 4px; }
 /* Copied: the check mark and its text say so, at the row's full text colour. A green of the scheme's could not be
    seen on a green bubble. */
 .message-actions button.is-done { color: inherit; }
