@@ -328,7 +328,8 @@ module.exports = async ({ ui, send, win, url, join, reads }) => {
   // Thirty touchpad steps of 6 px up, a new message with each.
   for (let i = 0; i < 30; i++) {
     previewWheel(6, true)
-    await tell([told(`preview-step-${i}`)])
+    // Replacing a short row with a wrapped one changes the list height in the same frame as the wheel.
+    await tell([{ ...told(`preview-step-${i}`), text: '连续到达的长消息'.repeat(5) }])
     await ui.frames(1)
   }
   await ui.wait(`document.querySelector('${preview} [data-event-id="preview-step-29"]')`)
@@ -352,6 +353,8 @@ module.exports = async ({ ui, send, win, url, join, reads }) => {
   assert(back.fromEnd <= 1 && !back.latest, `scrolling down to the end follows again (${JSON.stringify(back)})`)
   // An upward wheel that moves nothing (a delta under a pixel) pauses nothing: the next message is followed.
   await ui.evaluate(`document.querySelector('${preview}').dispatchEvent(new WheelEvent('wheel',{deltaY:-0.25,bubbles:true,cancelable:true}));void 0`)
+  await tell([{ ...told('preview-during-nudge'), text: '没有滚动时到达的长消息'.repeat(5) }])
+  await ui.wait(`document.querySelector('${preview} [data-event-id="preview-during-nudge"]')`)
   await delay(400)
   await tell([told('preview-after-nudge')])
   await ui.wait(`document.querySelector('${preview} [data-event-id="preview-after-nudge"]')`)

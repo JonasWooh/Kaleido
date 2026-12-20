@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { boxOf, type ListBox } from './followScroll'
+import { boxOf, MIN_USER_SCROLL_PX, type ListBox } from './followScroll'
 import { atEnd, HOLD_SETTLE_MS, watchListScroll } from './listScroll'
 
 /**
@@ -10,8 +10,7 @@ import { atEnd, HOLD_SETTLE_MS, watchListScroll } from './listScroll'
  * An upward wheel or key stops the following in its own task, before the browser scrolls and before the next arrival
  * can pull the list back. Until the list has moved up for it the pause is only held: `reading` stays false, and a
  * gesture that never moves the list (a touchpad delta under a pixel, a wheel latched to another scroller) gives the
- * hold back. New rows may come in under a hold, so whether the list moved is taken from its scroll events and not
- * from where it stands.
+ * hold back. If every scroll coincides with a change in list height, track the same row across arrivals.
  */
 export function useFollowEnd<T extends HTMLElement>(content: unknown): {
   listRef: RefObject<T | null>
@@ -22,6 +21,7 @@ export function useFollowEnd<T extends HTMLElement>(content: unknown): {
   const listRef = useRef<T>(null)
   const baseline = useRef<ListBox>({ top: 0, height: 0, client: 0 })
   const following = useRef(true), holding = useRef(false)
+  const anchor = useRef<{ row: Element; top: number; client: number } | null>(null)
   const holdTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [reading, setReading] = useState(false)
   const keepAtEnd = (): void => {
@@ -32,6 +32,7 @@ export function useFollowEnd<T extends HTMLElement>(content: unknown): {
   }
   const followLatest = (): void => {
     clearTimeout(holdTimer.current)
+    anchor.current = null
     holding.current = false
     following.current = true
     setReading(false)
@@ -41,8 +42,17 @@ export function useFollowEnd<T extends HTMLElement>(content: unknown): {
   const endHold = (): void => {
     clearTimeout(holdTimer.current)
     if (!holding.current) return
+    anchor.current = null
     holding.current = false
     setReading(true)
+  }
+  // The preview drops old rows as it appends new ones. A larger distance from the end alone
+  // proves nothing, but scrolling up moves the previously visible row down in the viewport.
+  const checkAnchor = (): void => {
+    const el = listRef.current, saved = anchor.current
+    if (!el || !saved || el.clientHeight !== saved.client || !el.contains(saved.row)) return
+    const top = saved.row.getBoundingClientRect().top - el.getBoundingClientRect().top
+    if (top - saved.top >= MIN_USER_SCROLL_PX) endHold()
   }
   const pauseFollowing = (): void => {
     following.current = false
@@ -55,11 +65,16 @@ export function useFollowEnd<T extends HTMLElement>(content: unknown): {
       const el = listRef.current
       if (el && !atEnd(el)) { setReading(true); return }
       holding.current = true
+      const row = el?.lastElementChild
+      if (el && row) anchor.current = { row, top: row.getBoundingClientRect().top - el.getBoundingClientRect().top, client: el.clientHeight }
     }
     if (!holding.current) return
     clearTimeout(holdTimer.current)
     // Still held by then: no scroll event moved the list up.
-    holdTimer.current = setTimeout(() => { if (holding.current) followLatest() }, HOLD_SETTLE_MS)
+    holdTimer.current = setTimeout(() => {
+      checkAnchor()
+      if (holding.current) followLatest()
+    }, HOLD_SETTLE_MS)
   }
   useEffect(() => {
     const el = listRef.current
@@ -67,6 +82,9 @@ export function useFollowEnd<T extends HTMLElement>(content: unknown): {
     const stop = watchListScroll(el, baseline, { following: () => following.current, holdForGesture, pauseFollowing, endHold, reachEnd: followLatest, keepAtEnd })
     return () => { stop(); clearTimeout(holdTimer.current) }
   }, [])
-  useLayoutEffect(keepAtEnd, [content])
+  useLayoutEffect(() => {
+    checkAnchor()
+    keepAtEnd()
+  }, [content])
   return { listRef, reading, followLatest }
 }
