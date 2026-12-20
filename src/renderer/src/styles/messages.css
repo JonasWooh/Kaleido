@@ -74,10 +74,12 @@
 /* Only the time takes room at the line's end, so a short message keeps it on its own line. */
 .message-end { position: relative; float: right; display: inline-flex; align-items: center; margin-left: 8px; }
 .ev-danmaku .ev-line::after { content: ''; display: block; clear: both; }
-/* A sticker row is one line as tall as the sticker: its time sits at the bottom, like a text row's last line. */
+/* Reserve the actual controls before hover. The end wraps as one unit, clear of the sticker and repeat count. */
 .ev-danmaku.is-sticker .ev-line { display: flex; flex-wrap: wrap; align-items: center; }
 .ev-danmaku.is-sticker .ev-line::after { content: none; }
-.ev-danmaku.is-sticker .message-end { align-self: flex-end; margin-left: auto; padding-left: 8px; }
+.ev-danmaku.is-sticker .message-end { align-self: flex-end; margin-left: auto; padding-left: 8px; flex: none; gap: 4px; }
+.ev-danmaku.is-sticker .message-actions { position: relative; top: auto; right: auto; transform: none; margin: 0; min-width: 48px; min-height: 22px; }
+.ev-danmaku.is-sticker.self .message-actions, .focus-chat-preview .is-sticker .message-actions { min-width: 22px; }
 /* The buttons exist for one row at a time (MessageActions.tsx puts them into that row's .message-actions). They float
    over the text just before the time instead of taking room, so the row's text wraps the same with and without them
    (tests/integration/chat.cjs checks it). The plate is as wide as the buttons it holds: copy alone on the account's
@@ -87,18 +89,28 @@
    centre of the row's bubble artwork, over the surface the rows lie on. So it hides the text it floats over and is
    still the colour of its row, whichever that is: plain, pointed at, the account's own, a bubble colour, a bubble
    picture, a colour the user chose. What sets it apart is drawn in the row's text colour, the one colour sure to show
-   on that fill: the ring around it, the buttons, and the tint under the button pointed at. Its corners are its row's
-   as well: square in a bubble picture, whose middle is not cut to a rounded corner and would cover the ring there. In
-   the focus preview the plate is the line's end (player.css). */
+   on that fill: the ring around it, the buttons, and the tint under the button pointed at. In the focus preview the
+   plate is the line's end (player.css). */
 .message-actions, .focus-chat-preview .ev-danmaku .message-end {
-  border: 0 solid transparent;
-  border-radius: var(--row-radius, var(--radius-sm));
-  border-image-source: var(--row-art, none);
-  border-image-slice: var(--row-art-slice, 0);
-  border-image-width: 0;
+  border-radius: var(--radius-sm);
+  isolation: isolate;
   background-image: linear-gradient(var(--row-fill, transparent), var(--row-fill, transparent)), linear-gradient(var(--row-base), var(--row-base));
   box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 24%, transparent);
 }
+/* border-image ignores border-radius. Clip only the artwork, leaving the ring and keyboard outlines intact. */
+.has-bubble .message-actions::before, .focus-chat-preview .has-bubble:is(:hover, :focus-within) .message-end::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  clip-path: inset(0 round var(--radius-sm));
+  border: 0 solid transparent;
+  border-image-source: var(--row-art, none);
+  border-image-slice: var(--row-art-slice, 0);
+  border-image-width: 0;
+}
+.focus-chat-preview .has-bubble .message-actions::before { content: none; }
 .message-actions-items { display: contents; }
 .ev:hover .message-actions, .ev:focus-within .message-actions { opacity: 1; pointer-events: auto; }
 /* Each button is a 22 px square around its icon or its two characters, so both sit as far from the ring on every side. */
@@ -241,7 +253,7 @@
 .ev-danmaku.has-color-bubble { margin: 4px 4px; padding: 8px 12px; }
 /* The artwork and its slices are named too (--row-art, --row-art-slice): its centre is one pixel stretched over the
    row, and the plate stretches the same pixel over itself. */
-.ev-danmaku.has-bubble { --row-art: var(--bubble-dark-image); --row-art-slice: var(--bubble-dark-slice); --row-fill: var(--bubble-dark-background); --row-radius: 0; border-style: solid; border-width: 0; border-radius: var(--row-radius); border-image-source: var(--row-art); border-image-slice: var(--row-art-slice); border-image-width: var(--bubble-dark-width); background: var(--row-fill); }
+.ev-danmaku.has-bubble { --row-art: var(--bubble-dark-image); --row-art-slice: var(--bubble-dark-slice); --row-fill: var(--bubble-dark-background); border-style: solid; border-width: 0; border-radius: 0; border-image-source: var(--row-art); border-image-slice: var(--row-art-slice); border-image-width: var(--bubble-dark-width); background: var(--row-fill); }
 :root[data-theme='light'] .ev-danmaku.has-bubble { --row-art: var(--bubble-light-image); --row-art-slice: var(--bubble-light-slice); --row-fill: var(--bubble-light-background); border-image-width: var(--bubble-light-width); }
 .ev-danmaku.has-bubble:hover { --row-fill: transparent; filter: brightness(1.04); }
 .ev-danmaku.has-color-bubble {
@@ -256,13 +268,12 @@
 :is(.room-column, .focus-chat-preview)[data-custom-self-bubble] .ev-danmaku.self {
   --row-fill: var(--self-bubble-bg);
   --row-art: none;
-  --row-radius: var(--radius-sm);
   background: var(--row-fill);
   color: var(--self-bubble-fg);
   /* The longhand, not `border-image: none`: the production CSS minifier writes that shorthand out as an empty
      declaration, and the room's bubble artwork then stays painted over the chosen colour. */
   border-image-source: none;
-  border-radius: var(--row-radius);
+  border-radius: var(--radius-sm);
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--self-bubble-fg) 45%, transparent);
   filter: none;
 }

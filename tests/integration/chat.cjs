@@ -368,6 +368,29 @@ exports.run = async context => {
     await ui.evaluate(`(()=>{const row=document.querySelector("[data-event-id=repeat]"),p=${JSON.stringify(picture)};row.classList.add('has-bubble');for(const mode of ['dark','light'])for(const key in p)row.style.setProperty('--bubble-'+mode+'-'+key,p[key])})()`)
     await ui.wait('getComputedStyle(document.querySelector("[data-event-id=repeat]")).borderImageSource.startsWith("url(")')
     const pictureRow = await painted('repeat', 6)
+    assert.equal(await ui.evaluate('getComputedStyle(document.querySelector("[data-event-id=repeat] .message-actions")).borderRadius'), '8px')
+    // Reuse the live pair of buttons at widths on both sides of the sticker's wrap point.
+    assert.deepEqual(await ui.evaluate(`(()=>{
+      const source=document.querySelector('[data-event-id=repeat]'),lab=document.createElement('div'),errors=[]
+      lab.style.cssText='position:fixed;left:-1000px;top:0';document.body.append(lab)
+      const list=document.createElement('ul');list.className='event-list';lab.append(list)
+      const row=source.cloneNode(true);row.removeAttribute('data-event-id');row.classList.add('is-sticker');list.append(row)
+      const img=document.createElement('span');img.style.cssText='width:56px;height:56px;flex:none'
+      const end=row.querySelector('.message-end'),host=end.querySelector('.message-actions'),buttons=[...host.childNodes]
+      row.querySelector('.ev-line').replaceChildren(img,end)
+      try {
+        for(const hidden of [true,false])for(const width of [128,156,184,212,260]){
+          lab.classList.toggle('hide-message-time',hidden);lab.style.width=width+'px'
+          host.replaceChildren()
+          const height=row.offsetHeight,before=img.getBoundingClientRect()
+          host.append(...buttons)
+          const p=host.getBoundingClientRect(),r=img.getBoundingClientRect()
+          if(row.offsetHeight!==height||before.top!==r.top||before.left!==r.left||p.width<48||
+             (p.top<r.bottom&&p.left<r.right+4)||p.right>row.getBoundingClientRect().right)errors.push({width,hidden})
+        }
+      } finally { lab.remove() }
+      return errors
+    })()`), [], 'sticker and actions stay clear without reflow on hover, with or without the time')
     assert.ok(!sameColour(pictureRow.row, plainRow.row), 'the bubble picture is painted in the row')
     assert.ok(sameColour(pictureRow.plate, pictureRow.row), `the plate of a row in a bubble picture is the picture's middle colour: ${JSON.stringify(pictureRow)}`)
     await shot('plate-bubble-picture')

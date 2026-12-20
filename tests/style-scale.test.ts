@@ -39,11 +39,8 @@ test('padding, margin and gap use the spacing scale', () => {
 
 test('corners use the radius tokens', () => {
   const allowed = /^(0|2px|999px|50%|inherit|var\(--radius(-(2xs|xs|sm|lg|xl|2xl))?\))$/
-  // A chat row names its corner, --row-radius, so that the plate under its copy and +1 buttons takes the same one
-  // (messages.css). The name may stand for a corner, and what it is given is held to the tokens like any corner.
-  const rowCorner = /^var\(--row-radius(, var\(--radius-sm\))?\)$/
-  const off = declarations.filter(d => /^(border(-(top|bottom|start|end)-(left|right|start|end))?-radius|--row-radius)$/.test(d.prop))
-    .filter(d => !rowCorner.test(d.value.trim()) && d.value.replace('!important', '').trim().split(/[\s/]+/).some(part => !allowed.test(part)))
+  const off = declarations.filter(d => /^border(-(top|bottom|start|end)-(left|right|start|end))?-radius$/.test(d.prop))
+    .filter(d => d.value.replace('!important', '').trim().split(/[\s/]+/).some(part => !allowed.test(part)))
   expect(off.map(where), `corner radius written as a number${hint}`).toEqual([])
 })
 
