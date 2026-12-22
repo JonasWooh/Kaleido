@@ -304,6 +304,43 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.wait('!document.querySelector(".settings-modal")')
   assert.equal(await focusMode(), true)
 
+  // Real mouse presses grant browser activation. Run after the dialog checks that need an inactive page.
+  await ui.settled('.is-focused .composer')
+  const sizes = () => ui.evaluate(`(()=>{const room=document.querySelector('.room-slot.is-focused'), row=room.querySelector('.composer .send-row')
+    return [room.querySelector('.room-column').offsetWidth,row.offsetHeight,getComputedStyle(row).display]})()`)
+  const dragDivider = async (axis, dx, dy) => {
+    const start = await at('.focus-divider-' + axis)
+    move(start); await ui.frames()
+    win.webContents.sendInputEvent({ type: 'mouseDown', ...start, button: 'left', clickCount: 1 })
+    const end = { x: start.x + dx, y: start.y + dy }
+    win.webContents.sendInputEvent({ type: 'mouseMove', ...end, button: 'left', modifiers: ['leftButtonDown'] })
+    await ui.frames()
+    win.webContents.sendInputEvent({ type: 'mouseUp', ...end, button: 'left', clickCount: 1 })
+    await ui.frames()
+  }
+  const [initialWidth] = await sizes()
+  assert.deepEqual(await sizes(), [initialWidth, 96, 'grid'])
+  const draftField = slot(458) + ' .danmaku-input textarea'
+  await ui.fill(draftField, '拖动时保留草稿', 'HTMLTextAreaElement')
+  await ui.evaluate(`document.querySelector('${draftField}').focus()`)
+  await dragDivider('height', 0, 32)
+  assert.deepEqual(await sizes(), [initialWidth, 64, 'flex'])
+  await dragDivider('height', 0, -78)
+  await dragDivider('width', -64, 0)
+  assert.deepEqual(await sizes(), [initialWidth + 64, 144, 'grid'])
+  assert.equal(await ui.evaluate('document.activeElement.value'), '拖动时保留草稿')
+  await ui.fill(draftField, '', 'HTMLTextAreaElement')
+  // Constrain the slot without changing the stored preference.
+  await ui.evaluate("document.querySelector('.is-focused.room-slot').style.flex='0 0 800px';void 0")
+  await ui.wait("document.querySelector('.is-focused .room-column').offsetWidth===320")
+  await ui.evaluate("document.querySelector('.is-focused.room-slot').style.removeProperty('flex');void 0")
+  await ui.wait(`document.querySelector('.is-focused .room-column').offsetWidth===${initialWidth + 64}`)
+  await ui.click(slot(458) + ' .composer-toggle')
+  await ui.wait('!document.querySelector(".focus-divider-height").offsetHeight')
+  await ui.click(slot(458) + ' .composer-toggle')
+  await ui.settled('.is-focused .composer')
+  assert.deepEqual(await sizes(), [initialWidth + 64, 144, 'grid'])
+
   // 窗口全屏 shows the window's own state, which the main process reports (windowFullscreen.ts). Switching the focused
   // room keeps it: until 2026-12-17 the old room's stage left full screen as it unmounted, and the next one said
   // 「窗口全屏」 either way. Leaving focus still ends a full screen entered here (checked where focus is left below).
@@ -320,6 +357,10 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.wait(stageFullscreen(458, '退出窗口全屏'))
   await key('Digit1', { altKey: true }); await ui.wait(stageFullscreen(456, '退出窗口全屏'))
   await key('Digit3', { altKey: true }); await ui.wait(stageFullscreen(458, '退出窗口全屏'))
+  assert.deepEqual(await sizes(), [initialWidth + 64, 144, 'grid'], 'focus layout follows the viewer across rooms')
+  await ui.evaluate(`document.querySelectorAll('.focus-divider').forEach(el=>el.dispatchEvent(new MouseEvent('dblclick',{bubbles:true})))`)
+  assert.deepEqual(await sizes(), [initialWidth, 96, 'grid'])
+
   assert.deepEqual(fullscreenAsks, [true], 'switching the focused room keeps the window full screen')
 
   // What leaves stays for its exit, inert and still saying what it said, and is gone right after.

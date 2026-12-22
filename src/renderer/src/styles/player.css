@@ -117,7 +117,7 @@
 .app.is-focus .room-slot:not(.is-focused), .app.is-focus .room-placeholder { display: none; }
 .room-slot.is-focused { flex: 1 1 auto; min-width: 0; }
 .room-slot.is-focused .col-resizer { display: none; }
-.room-slot.is-focused .room-column { flex: 0 0 clamp(320px, 27vw, 440px); border-width: 0 0 0 1px; border-radius: 0; box-shadow: none; }
+.room-slot.is-focused .room-column { --focus-chat-width: clamp(320px, 27vw, 440px); flex: 0 0 var(--focus-chat-width); border-width: 0 0 0 1px; border-radius: 0; box-shadow: none; }
 /* The stage bar shows the room; the column keeps its chips (free gifts, display settings) and drops duplicate actions. */
 .room-slot.is-focused .room-identity, .room-slot.is-focused .room-column .revenue-actions { display: none; }
 .focus-toggle[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent); }
@@ -646,3 +646,13 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 .recorder-room.is-recording small { color: var(--danger-text); }
 .recorder-room.is-error small { color: var(--danger-text); white-space: normal; }
 .recorder-room > button:not(.icon-btn) { flex: none; gap: 4px; min-height: 26px; padding: 2px 10px; font-size: 11px; }
+
+/* The hit areas straddle the existing seams without taking space from either pane. */
+.focus-divider { position: relative; flex: 0 0 10px; z-index: 2; touch-action: none; user-select: none; }
+.focus-divider-width { margin-inline: -6px -4px; cursor: col-resize; }
+.focus-divider-height { margin-block: -4px -6px; cursor: row-resize; }
+.focus-divider-height:has(+ .composer.is-collapsed) { display: none; }
+.focus-divider::before { content: ''; position: absolute; opacity: 0; background: var(--accent); transition: opacity var(--dur-fast); }
+.focus-divider-width::before { inset: 0 3px 0 5px; }
+.focus-divider-height::before { inset: 4px 0; }
+.focus-divider:is(:hover, :focus-visible, .dragging)::before { opacity: 1; }

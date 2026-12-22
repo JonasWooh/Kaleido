@@ -247,3 +247,32 @@
 .auto-send-emoticon .emoticon-grid, .auto-send-emoticon .emoticon-grid.recent { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
 .auto-send-emoticon .emoticon-grid.inline-pack { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
 .auto-send-emoticon .emoticon-scroll { max-height: min(320px, 40vh); }
+
+/* The focus stage keeps the same textarea and draft through compact/expanded layout changes. */
+.is-focused .composer { --focus-input-height: 96px; }
+.is-focused .composer .send-row {
+  height: var(--focus-input-height);
+  padding: 6px 8px;
+  border-radius: var(--radius-lg);
+  align-items: center;
+}
+.is-focused .composer .send-row textarea { font-size: 16px; max-height: 100%; padding: 4px; }
+.is-focused .composer .send-btn { height: 36px; min-height: 36px; }
+.is-focused .composer .send-count { align-self: center; padding-bottom: 0; }
+.is-focused .composer:not([data-compact-input]) .send-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  grid-template-rows: minmax(0, 1fr) 36px;
+  gap: 2px 8px;
+}
+.is-focused .composer:not([data-compact-input]) .send-row textarea {
+  grid-area: 1 / 1 / 2 / -1;
+  field-sizing: fixed;
+  height: 100%;
+  min-height: 0;
+  padding: 0 4px;
+}
+.is-focused .composer:not([data-compact-input]) .emoticon-toggle { grid-area: 2 / 1; justify-self: start; }
+.is-focused .composer:not([data-compact-input]) .send-count { grid-area: 2 / 2; display: block; }
+.is-focused .composer:not([data-compact-input]) .send-btn { grid-area: 2 / 3; padding-inline: 14px; }
+.is-focused .composer:not([data-compact-input]) .send-label { display: inline; }

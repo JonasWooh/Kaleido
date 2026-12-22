@@ -338,6 +338,22 @@ module.exports = async ({ ui, send, win, url, join, reads }) => {
     await shown(prefix + '-incoming-3')
   }
 
+  // Rewrap earlier rows with native anchoring off. The first visible message stays put.
+  precise(1200)
+  await ui.wait(`!document.querySelector('${mainChat}').hasAttribute('data-following')`)
+  await ui.frames(4)
+  const adjust = key => ui.evaluate(`document.querySelector('.focus-divider-width').dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true,cancelable:true}));void 0`)
+  const beforeResize = await ui.evaluate(`(()=>{const l=document.querySelector('${mainChat}'),top=l.getBoundingClientRect().top
+    const row=[...l.querySelectorAll('[data-event-id]')].find(r=>r.getBoundingClientRect().bottom>top)
+    return {id:row.dataset.eventId,y:row.getBoundingClientRect().top,width:l.clientWidth}})()`)
+  for (let n=0;n<4;n++) await adjust('ArrowLeft')
+  await ui.frames(3)
+  assert(await ui.evaluate(`document.querySelector('${mainChat}').clientWidth>${beforeResize.width}`))
+  const afterY = await ui.evaluate(`document.querySelector('${mainChat} [data-event-id="${beforeResize.id}"]').getBoundingClientRect().top`)
+  assert(Math.abs(afterY-beforeResize.y)<2, 'resizing the chat keeps the reading position')
+  await adjust('Home')
+  await ui.click('.room-slot.is-focused .jump-latest')
+  await ui.wait(`document.querySelector('${mainChat}').hasAttribute('data-following')`)
   await ui.evaluate(`document.querySelector('${mainChat}').style.removeProperty('overflow-anchor');void 0`)
   await ui.click('.focus-navigation-toolbar')
   await ui.wait('document.querySelector(".focus-chat-preview")')
