@@ -407,6 +407,12 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 .live-player-bar .listen-toggle.is-labeled[aria-pressed='true'] { background: var(--brand); color: var(--accent-fg, #fff); }
 .listen-toggle.is-labeled .listen-dot { display: none; }
 .live-player-bar .listen-toggle.is-labeled + .player-volume-control { margin-left: 4px; }
+/* Reserve the longer label so switching sound never moves the volume button. */
+.variant-focus .live-player-bar .listen-toggle.is-labeled { width: 76px; flex: none; }
+@container (max-width: 640px) {
+  .variant-focus .live-player-stage:not(:fullscreen) .listen-toggle.is-labeled { width: 28px; padding: 0; }
+  .variant-focus .live-player-stage:not(:fullscreen) .listen-label { display: none; }
+}
 .player-volume-control { display: flex; flex: none; }
 .player-volume-trigger[aria-expanded='true'] { background: rgb(255 255 255 / 16%); }
 .player-volume-panel { align-items: center; gap: 10px; width: 200px; height: 52px; padding: 10px; border-radius: var(--radius); transform-origin: bottom center; }

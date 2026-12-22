@@ -383,8 +383,27 @@ module.exports = async context => {
   await ui.wait(`${video(201)}.volume===0.36`)
   await escapePopover()
   assert.equal(await ui.evaluate('Boolean(document.querySelector(".app.is-focus"))'), true, 'volume Escape preserves focus mode')
+  const focusListen = '.variant-focus .live-player-bar > .listen-toggle'
+  const volumeLeft = () => ui.evaluate(`document.querySelector('${focusListen} + .player-volume-control').getBoundingClientRect().left`)
+  const initialLeft = await volumeLeft()
+  const heard = async on => {
+    await ui.wait(`['${focusListen}', '.focus-bar .listen-toggle', '.variant-focus .player-volume-mute'].every(s=>document.querySelector(s)?.getAttribute('aria-pressed')==='${on}')
+      && document.querySelector('${focusListen} .listen-label').textContent==='${on ? '收听中' : '收听'}'
+      && ${video(201)}.muted===${!on} && ${video(201)}.volume===0.36`)
+  }
+  await ui.click(focusListen); await heard(false)
+  assert.equal(await volumeLeft(), initialLeft, 'muting keeps the volume button in place')
+  await ui.click('.focus-bar .listen-toggle'); await heard(true)
   win.setSize(720, 820)
   await ui.wait('innerWidth<750')
+  await ui.wait(`document.querySelector('${focusListen}').offsetWidth===28 && !document.querySelector('${focusListen} .listen-label').offsetWidth`)
+  assert.equal(await barFits(), true, 'focus audio controls fit the narrow player')
+  await ui.click(focusListen); await heard(false)
+  await win.webContents.executeJavaScript('document.querySelector(".variant-focus [aria-label=全屏]").click()', true)
+  await ui.wait('document.querySelector(".live-player-stage:fullscreen .listen-label")?.offsetWidth>0')
+  await ui.click(focusListen); await heard(true)
+  await ui.click('[aria-label="退出画面全屏"]')
+  await ui.wait('!document.fullscreenElement && document.querySelector(".variant-focus .listen-toggle").offsetWidth===28')
   assert.equal(await ui.evaluate('(()=>{const bar=document.querySelector(".focus-bar"), last=bar.lastElementChild.getBoundingClientRect();return last.right<=bar.getBoundingClientRect().right})()'), true, 'focus controls fit narrow window')
   await ui.click('.focus-bar .playback-menu-trigger'); await checkSoundBars()
   await escapePopover()
@@ -536,6 +555,7 @@ module.exports = async context => {
   await ui.evaluate('document.querySelector(".focus-navigation-join input").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))')
   await ui.wait('document.querySelector(".room-slot.is-focused").dataset.roomId==="202" && !document.querySelector(".focus-navigation")')
   await until(() => views.state().roomId === 202, 'explicit focus switch changes player room')
+  await ui.wait(`document.querySelector('${slot(202)} ${focusListen}:enabled')?.getAttribute('aria-pressed')===String(!${video(202)}?.muted) && ${video(202)}?.currentTime>0`)
   // Return through the same navigation for the remaining player transition checks.
   win.webContents.sendInputEvent({ type: 'mouseMove', x: 2, y: 84 })
   await ui.wait('getComputedStyle(document.querySelector(".focus-navigation-trigger")).opacity==="1"')
