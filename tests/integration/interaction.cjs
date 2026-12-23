@@ -253,6 +253,8 @@ exports.run = async ({ ui, win, send, data, join }) => {
     assert.deepEqual(refreshed, [458])
   } finally { ipcMain.removeHandler('room:refresh') }
   await key('Comma', primary); await ui.wait('document.querySelector("dialog[open] .settings-modal")'); await ui.settled('dialog[open]')
+  // Native dialog backdrops are pseudo-elements. Reading the panel's own style misses their blur.
+  if (mac) assert.equal(await ui.evaluate('getComputedStyle(document.querySelector("dialog[open]"), "::backdrop").backdropFilter'), 'none', 'settings keep video layers separate on macOS')
   await ui.click('[data-settings-tab="filters"]')
   await ui.fill('#blocked-keywords', '还没保存', 'HTMLTextAreaElement')
   await key('Comma', primary); await ui.frames()

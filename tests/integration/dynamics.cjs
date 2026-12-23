@@ -244,6 +244,7 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await ui.click('.reply[data-reply-id="3"] .reply-pictures button')
   await ui.wait(`document.querySelector(".image-viewer .image-viewer-count")?.textContent==="1 / 2" && document.querySelector('${viewerImg}[data-ready]')`)
   await ui.settled('.image-viewer')
+  if (process.platform === 'darwin') assert.equal(await ui.evaluate('getComputedStyle(document.querySelector(".image-viewer-backdrop")).backdropFilter'), 'none', 'the image viewer has no backdrop filter on a Mac')
   await until(async () => { const r = await rect(); return Math.abs(r.w - Math.min(r.iw - 152, (r.ih - 80) * 4 / 3, 1000)) <= 2 }, 'the picture opens fitted to the window')
   const fitted = await label()
   let box = await rect()

@@ -10,14 +10,12 @@
 
    The top bar lies over the page's own background and nothing else, so its filter blurred one flat colour: it looks
    the same without. The entry hint is 94% opaque, and is up most of the time in a busy room.
-   The backdrops of dialogs and the image viewer keep theirs: they are up for a moment, and what they blur is there to
-   be seen.
 
-   The community drawer (直播列表, 动态, 粉丝牌) does not: it stays open for as long as its list is read, over every
-   picture. Measured on 2026-12-19 with four pictures: from the frame the drawer opens to the frame it closes every
-   frame had one candidate (the whole window drawn by Chromium, blur and all), and went back to 46 to 55 layers after;
-   without the filter the frames stayed layers throughout. The user saw the whole window flicker for a while, most
-   often on opening 动态. The dimming stays, and the panel itself is opaque. */
-.topbar { backdrop-filter: none; }
-.entry-hint { backdrop-filter: none; }
-.community-backdrop { backdrop-filter: none; }
+   Drawers, modal dialogs and the image viewer stay over playing video while the user reads. The filter alone
+   forced a full-window draw every frame, even with Settings at rest. Keep each backdrop's dimming and transitions.
+   The native dialog paints its backdrop on the pseudo-element, outside the dialog box. */
+.topbar,
+.entry-hint,
+.community-backdrop,
+.modal-dialog::backdrop,
+.image-viewer-backdrop { backdrop-filter: none; }
