@@ -95,6 +95,7 @@ class FakeWindow {
   on(event: string, fn: () => void) { this.handlers.set(event, [...(this.handlers.get(event) ?? []), fn]); return this }
   emit(event: string) { for (const fn of this.handlers.get(event) ?? []) fn() }
   isDestroyed() { return this.closed }
+  isFullScreen() { return false }
   close() { this.closed = true; this.emit('closed') }
   destroy() { this.close() }
   blur() {}
@@ -117,6 +118,36 @@ function service() {
 }
 
 describe('PopoutService', () => {
+  test.skipIf(process.platform !== 'win32')('picture drags never reuse Windows rounding, even between drags or after reopening', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'popout-test-')), 'popout.json')
+    const deps = { file, publish: () => {}, displays: () => ({ workAreas: [primary], primary }) }
+    const popout = new PopoutService(deps)
+    popout.open({ roomId: 1, title: '甲' })
+    const initial = popout.childBounds()!
+    const win = new FakeWindow(initial)
+    // Reading back the same requested size can add a pixel to either dimension.
+    win.getBounds = () => ({ ...win.bounds, width: win.bounds.width + 1, height: win.bounds.height + 1 })
+    popout.adopt(win as never, initial)
+    for (let drag = 1; drag <= 6; drag++) {
+      for (let step = 1; step <= 10; step++) {
+        popout.drag(1, -step, step, step === 1)
+        expect(win.bounds).toEqual({ ...initial, x: initial.x - (drag - 1) * 10 - step, y: initial.y + (drag - 1) * 10 + step })
+      }
+      win.emit('moved')
+    }
+    win.bounds = { x: 100, y: 120, width: 639, height: 359 }
+    win.emit('resized')
+    popout.drag(1, 10, 20, true)
+    const expected = { x: 110, y: 140, width: 640, height: 360 }
+    expect(win.bounds).toEqual(expected)
+    popout.dispose()
+    const reopened = new PopoutService(deps)
+    await reopened.load()
+    reopened.open({ roomId: 2, title: '乙' })
+    expect(reopened.childBounds()).toEqual(expected)
+    reopened.dispose()
+  })
+
   test('one window: switches rooms, follows status, closes with its room, saves only the position', async () => {
     const windows: FakeWindow[] = []
     const published: unknown[] = []

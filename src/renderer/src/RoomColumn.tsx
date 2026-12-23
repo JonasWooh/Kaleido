@@ -27,6 +27,7 @@ import { OverlayControl } from './OverlayControl'
 import { setPlayerOpen, usePlayerOpen } from './playerOpen'
 import { type EchoWatch, SEND_PROBLEM_MS, UNCONFIRMED, UNCONFIRMED_SAME, UNCONFIRMED_WAIT, watchForEcho } from './sendEcho'
 import { useRoomColumnResize } from './useRoomColumnResize'
+import { FocusDivider } from './FocusDivider'
 import { DanmakuInput, type Feedback } from './DanmakuInput'
 import { RoomComposer, type ComposerControls } from './RoomComposer'
 import { ThumbnailImage } from './ThumbnailImage'
@@ -291,6 +292,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
       <button type="button" onClick={() => onFocusChange(roomId, false)}>返回</button></div>}>
       <Suspense fallback={<div className="focus-stage" aria-busy="true" />}><RoomPlayer focus={{ info, status, title, uid: selfUid, onRevenue: openRevenue, onRevenueIntent: warmRevenue, revenueSource: activeRevenue,
       onRefresh: () => void refresh(), refreshing, onExit: () => onFocusChange(roomId, false), navigation: focusNavigation }}/></Suspense></ErrorBoundary>}
+    {focused && <FocusDivider axis="width"/>}
     <section ref={columnRef} className={`room-column ${live ? 'is-live' : ''}${preferences.chatCompact ? ' density-compact' : ''}${preferences.showMessageTime ? '' : ' hide-message-time'}`} data-custom-self-bubble={preferences.selfBubbleColor ? '' : undefined}
       style={{ '--chat-font': `${preferences.chatFontSize}px`, ...(preferences.selfBubbleColor ? { '--self-bubble-bg': preferences.selfBubbleColor, '--self-bubble-fg': bubbleTextColor(preferences.selfBubbleColor) } : {}) } as CSSProperties} onClick={event=>{
       const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-user-uid]')
@@ -386,6 +388,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
       </div>
       </RoomMessages>
 
+      {focused && <FocusDivider axis="height"/>}
       <RoomComposer key={info.roomId} roomId={info.roomId}>{renderComposer}</RoomComposer>
       {revenue && revenue.uid === selfUid && selfUid !== 0 && <RevenuePanel ref={revenuePanel} onSourceChange={setRevenueSource} key={`${selfUid}:${revenue.id}`} room={info} uid={selfUid} profile={selfProfile} initialSource={revenue.source} initialRead={revenue.read} cache={revenueCache} anchor={revenue.anchor} onClose={() => setRevenue(undefined)} />}
       {messageMenu && <MessageMenu state={messageMenu} selfUid={selfUid} preferences={preferences} repeating={repeating} onClose={closeMessageMenu} onRepeat={message => void repeat(message)} onUserCard={uid => onUserCard(info.roomId, uid)} onDisplayChange={onDisplayChange}/>}

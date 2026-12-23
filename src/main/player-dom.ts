@@ -100,11 +100,11 @@ export function createDomPlayerHost(deps: Deps) {
       markAuxiliaryWindow(child)
       // Said again here: the picture window must keep drawing whatever happens to its opener's window.
       child.webContents.setBackgroundThrottling(false)
-      // A frameless window can come out a few pixels off the size it was created with; reopening would then creep
-      // larger every time (E6 saw 642×361 come back as 646×364). The remembered bounds are applied exactly.
+      // Setting the aspect ratio can itself resize a frameless window on Windows.
+      // Apply the remembered bounds last so the first drag doesn't snap to a different size.
+      child.setAspectRatio(16 / 9)
       const bounds = deps.popout.childBounds()
       if (bounds) child.setBounds(bounds)
-      child.setAspectRatio(16 / 9)
       configureFloatingWindow(child)
       child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       child.webContents.on('will-navigate', event => event.preventDefault())
@@ -112,7 +112,7 @@ export function createDomPlayerHost(deps: Deps) {
       child.webContents.on('before-input-event', (event, input) => {
         if (input.type === 'keyDown' && (isReloadInput(input) || input.code === 'F5')) event.preventDefault()
       })
-      deps.popout.adopt(child as unknown as UiWindow)
+      deps.popout.adopt(child as unknown as UiWindow, bounds)
       if (!child.isDestroyed()) child.showInactive()
     },
   }

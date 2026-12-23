@@ -372,3 +372,6 @@
 }
 .fans-medal.unlit { filter: saturate(0.2); opacity: 0.75; }
 
+/* A short focus chat can leave the preceding chunk at its estimated height. Resolve nearby chunks
+   synchronously when following pauses, while setFollowing can still pin the newest row. */
+.is-focused .room-column .event-list:not([data-following]) > .event-chunk:nth-last-child(-n+3) { content-visibility: visible; }

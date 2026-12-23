@@ -383,8 +383,27 @@ module.exports = async context => {
   await ui.wait(`${video(201)}.volume===0.36`)
   await escapePopover()
   assert.equal(await ui.evaluate('Boolean(document.querySelector(".app.is-focus"))'), true, 'volume Escape preserves focus mode')
+  const focusListen = '.variant-focus .live-player-bar > .listen-toggle'
+  const volumeLeft = () => ui.evaluate(`document.querySelector('${focusListen} + .player-volume-control').getBoundingClientRect().left`)
+  const initialLeft = await volumeLeft()
+  const heard = async on => {
+    await ui.wait(`['${focusListen}', '.focus-bar .listen-toggle', '.variant-focus .player-volume-mute'].every(s=>document.querySelector(s)?.getAttribute('aria-pressed')==='${on}')
+      && document.querySelector('${focusListen} .listen-label').textContent==='${on ? '收听中' : '收听'}'
+      && ${video(201)}.muted===${!on} && ${video(201)}.volume===0.36`)
+  }
+  await ui.click(focusListen); await heard(false)
+  assert.equal(await volumeLeft(), initialLeft, 'muting keeps the volume button in place')
+  await ui.click('.focus-bar .listen-toggle'); await heard(true)
   win.setSize(720, 820)
   await ui.wait('innerWidth<750')
+  await ui.wait(`document.querySelector('${focusListen}').offsetWidth===28 && !document.querySelector('${focusListen} .listen-label').offsetWidth`)
+  assert.equal(await barFits(), true, 'focus audio controls fit the narrow player')
+  await ui.click(focusListen); await heard(false)
+  await win.webContents.executeJavaScript('document.querySelector(".variant-focus [aria-label=全屏]").click()', true)
+  await ui.wait('document.querySelector(".live-player-stage:fullscreen .listen-label")?.offsetWidth>0')
+  await ui.click(focusListen); await heard(true)
+  await ui.click('[aria-label="退出画面全屏"]')
+  await ui.wait('!document.fullscreenElement && document.querySelector(".variant-focus .listen-toggle").offsetWidth===28')
   assert.equal(await ui.evaluate('(()=>{const bar=document.querySelector(".focus-bar"), last=bar.lastElementChild.getBoundingClientRect();return last.right<=bar.getBoundingClientRect().right})()'), true, 'focus controls fit narrow window')
   await ui.click('.focus-bar .playback-menu-trigger'); await checkSoundBars()
   await escapePopover()
@@ -536,6 +555,7 @@ module.exports = async context => {
   await ui.evaluate('document.querySelector(".focus-navigation-join input").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))')
   await ui.wait('document.querySelector(".room-slot.is-focused").dataset.roomId==="202" && !document.querySelector(".focus-navigation")')
   await until(() => views.state().roomId === 202, 'explicit focus switch changes player room')
+  await ui.wait(`document.querySelector('${slot(202)} ${focusListen}:enabled')?.getAttribute('aria-pressed')===String(!${video(202)}?.muted) && ${video(202)}?.currentTime>0`)
   // Return through the same navigation for the remaining player transition checks.
   win.webContents.sendInputEvent({ type: 'mouseMove', x: 2, y: 84 })
   await ui.wait('getComputedStyle(document.querySelector(".focus-navigation-trigger")).opacity==="1"')
@@ -708,6 +728,13 @@ module.exports = async context => {
     const up = (x,y) => panel.webContents.sendInputEvent({type:'mouseUp',x,y,button:'left',clickCount:1})
     const original = panel.getBounds()
     const {width,height} = original
+    // A fractional Windows scale rounds the two edges separately. Compare with the
+    // original on every move, and require identical bounds on revisiting a position.
+    const rounding = process.platform === 'win32' && !Number.isInteger(require('electron').screen.getDisplayMatching(original).scaleFactor) ? 2 : 0
+    const checkSize = bounds => {
+      assert(Math.abs(bounds.width-width)<=rounding && Math.abs(bounds.height-height)<=rounding,
+        `drag changed the picture from ${width}x${height} to ${bounds.width}x${bounds.height}`)
+    }
     // Offscreen macOS gives a hidden child a zero-sized viewport until it is shown.
     const tools = panel.webContents.debugger
     tools.attach()
@@ -722,11 +749,23 @@ module.exports = async context => {
         assert.deepEqual(panel.getBounds(),start,'a slight tremor leaves double-click available')
         await move(-32,-18)
         await until(()=>panel.getBounds().x===start.x-32 && panel.getBounds().y===start.y-18,'dragging the picture moves its window')
+        const firstMove = panel.getBounds()
+        checkSize(firstMove)
+        for (let step=1; step<=10; step++) {
+          await move(-32-step,-18-step)
+          await until(()=>panel.getBounds().x===start.x-32-step && panel.getBounds().y===start.y-18-step,'continuous picture drag')
+          checkSize(panel.getBounds())
+        }
+        await move(-32,-18)
+        await until(()=>panel.getBounds().x===start.x-32 && panel.getBounds().y===start.y-18,'return to the first drag position')
+        assert.deepEqual(panel.getBounds(),firstMove,'moving back to the same point keeps the exact same size')
         await move(-14,-9)
         await until(()=>panel.getBounds().x===start.x-14 && panel.getBounds().y===start.y-9,'screen displacement stays relative to the press')
+        const beforeRelease = panel.getBounds()
+        checkSize(beforeRelease)
         up(x,y)
         await childPage.frames()
-        assert.deepEqual(panel.getBounds(),{...start,x:start.x-14,y:start.y-9},'release keeps size and position')
+        assert.deepEqual(panel.getBounds(),beforeRelease,'release keeps size and position')
       }
       const atRest = panel.getBounds()
       await move(-50,-40); await childPage.frames()
@@ -739,7 +778,8 @@ module.exports = async context => {
       up(Math.floor(width/2),Math.floor(height/2))
       assert.deepEqual(panel.getBounds(),atRest,'dragging a control does not move the window')
     } finally {
-      panel.setPosition(original.x,original.y)
+      const end = panel.getBounds()
+      popout.drag(201, original.x-end.x, original.y-end.y, true)
       await tools.sendCommand('Emulation.clearDeviceMetricsOverride')
       tools.detach()
     }

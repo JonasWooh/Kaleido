@@ -3,7 +3,7 @@ import { playerCommand, usePlayback } from './usePlayback'
 
 /**
  * Which room is heard. Headphones, not a speaker: the speaker belongs to the volume control next to it, and the two
- * looked the same. `labeled` adds 收听 / 收听中 where there is room (the wall's control bar).
+ * looked the same. `labeled` adds 收听 / 收听中 where there is room in the focus and wall control bars.
  */
 export function ListenButton({ roomId, labeled = false }: { roomId: number; labeled?: boolean }) {
   const room = usePlayback().rooms.find(r => r.roomId === roomId)

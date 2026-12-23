@@ -139,7 +139,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         ? <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="暂停直播画面" title={shift ? '暂停' : '暂停（停止拉流）'} onClick={() => { send({action:'pause'}) }}><Pause size={16}/></button>
         : <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="播放直播画面" title="播放" disabled={!live && phase !== 'error' && !shift} onClick={start}><Play size={16}/></button>}
       {canShift && timeline && <button type="button" className="icon-btn shift-back" aria-label="后退 10 秒" title="后退 10 秒" onClick={back}><RotateCcw size={14}/><span aria-hidden>10</span></button>}
-      {variant === 'wall' && <ListenButton roomId={roomId} labeled/>}
+      {(variant === 'wall' || variant === 'focus') && <ListenButton roomId={roomId} labeled/>}
       <PlayerVolume roomId={roomId} volume={volume}/>
       {barSlot && <span className="player-bar-slot" ref={barSlot}/>}
       <span className="live-player-spacer"/>
