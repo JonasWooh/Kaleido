@@ -197,7 +197,7 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .archive-room strong { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A date and a time have no place to break: in the narrowest row they wrap inside their own box instead of running past it. */
 .archive-room small { color: var(--text-3); font-size: 11px; overflow-wrap: anywhere; }
-.archive-room .archive-keep { flex: none; max-width: 168px; min-height: 28px; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); font-size: 11px; }
+.archive-room .archive-keep { flex: none; max-width: 168px; min-height: 28px; padding-block: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background-color: var(--surface-2); color: var(--text-2); font-size: 11px; }
 .archive-room .archive-keep:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .archive-room > button { flex: none; gap: 4px; min-height: 26px; padding: 0 10px; font-size: 12px; }
 .archive-empty { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 16px; color: var(--text-3); font-size: 12px; }

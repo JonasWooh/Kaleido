@@ -14,6 +14,7 @@ const DynamicsFeed = lazy(() => import('./DynamicsFeed'))
 
 export type CommunityTab = 'following' | 'dynamics' | 'medals'
 export interface RoomContext { roomId: number; name: string; title: string; titleUnavailable?: boolean; liveStatus: LiveStatus }
+const roomLabel = (room: RoomContext) => `${room.roomId} · ${room.name}`
 const labels = { following: '直播列表', dynamics: '动态', medals: '粉丝牌' }
 const TABS = [['following', Heart], ['dynamics', Newspaper], ['medals', Medal]] as const
 const errorText = (e: unknown): string => e instanceof Error ? e.message : String(e)
@@ -46,13 +47,14 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, dynamicPo
   const forceReload = useRef(false), medalContext = useRef(0)
   const refresh = () => { forceReload.current=true;setRevision(n=>n+1) }
   const active = Boolean(tab)
+  const selectedRoom = rooms.find(r => r.roomId === roomId)
   const context = tab==='medals' ? roomId : 0
   // Switching pages fades the new one in. Closing (no tab) is the drawer's own exit, not a switch.
   const body = useRef<HTMLDivElement>(null), shownTab = useRef(tab)
   if (tab) shownTab.current = tab
   useSwapIn(body, shownTab.current, 0)
   useEffect(() => { alive.current = true; return () => { alive.current = false; loadGeneration.current++ } }, [])
-  useEffect(() => { if (!rooms.some(r => r.roomId === roomId)) setRoomId(rooms[0]?.roomId ?? 0) }, [rooms, roomId])
+  useEffect(() => { if (!selectedRoom) setRoomId(rooms[0]?.roomId ?? 0) }, [rooms, selectedRoom])
   useEffect(() => {
     const generation = ++loadGeneration.current
     setError(undefined); setMoreError(undefined); setFeedback('')
@@ -112,7 +114,7 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, dynamicPo
       </Suspense>}
       {tab === 'medals' && !uid ? <><Empty icon={Medal} title="登录后才能管理粉丝牌" /><button type="button" className="primary community-login" onClick={onLogin}><QrCode size={16}/>扫码登录</button></> : <>
         {tab === 'medals' && <>
-          {rooms.length ? <div className="community-toolbar"><label className="community-room-select">直播间<select value={roomId} disabled={busy} onChange={e => setRoomId(Number(e.target.value))}>{rooms.map(r=><option key={r.roomId} value={r.roomId}>{r.name} · {r.roomId}</option>)}</select></label>
+          {rooms.length ? <div className="community-toolbar"><label className="community-room-select">直播间<select value={roomId} title={selectedRoom && roomLabel(selectedRoom)} disabled={busy} onChange={e => setRoomId(Number(e.target.value))}>{rooms.map(r=><option key={r.roomId} value={r.roomId}>{roomLabel(r)}</option>)}</select></label>
             <button type="button" className="icon-btn" disabled={loading || busy || !roomId} onClick={refresh} aria-label="刷新粉丝牌" title="刷新"><RefreshCw size={16} className={loading ? 'spin' : undefined} /></button></div>
             : <Empty icon={Medal} title="请先打开一个直播间" />}
           {roomId > 0 && <>

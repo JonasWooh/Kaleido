@@ -217,7 +217,7 @@ export function LiveDiscovery({ rooms, liveRooms, favorites, onOpen, preview }: 
       </div>}
       <div className="discovery-filter">
         {!!subAreas.length && <label className="discovery-sub-area">子分区
-          <select aria-label="二级直播分区" value={area.areaId} onChange={event => pickArea(area.parentId, Number(event.target.value))}>
+          <select aria-label="二级直播分区" title={subAreas.find(item => item.id === area.areaId)?.name} value={area.areaId} onChange={event => pickArea(area.parentId, Number(event.target.value))}>
             <option value={0}>全部</option>
             {subAreas.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select></label>}

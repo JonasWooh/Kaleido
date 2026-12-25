@@ -162,13 +162,14 @@ function StatsTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId:
     return () => { alive = false }
   }, [roomId])
   const session = sessions?.[index]
+  const sessionLabel = (item: HistorySession) => `${dayTime(item.startedAt)} · ${duration(item.endedAt - item.startedAt)}`
   return <>
     <RoomSelect rooms={rooms} value={roomId} onChange={setRoomId}/>
     {error && <p className="error" role="alert">{error}</p>}
     {!sessions && !error && <p className="hint" role="status"><LoaderCircle size={14} className="spin"/> 正在统计，请稍候…</p>}
     {sessions && !sessions.length && <p className="hint">该直播间没有可统计的记录。</p>}
-    {sessions && sessions.length > 0 && <label className="revenue-field">场次<select aria-label="选择场次" value={index} onChange={event => setIndex(Number(event.target.value))}>
-      {sessions.map((item, i) => <option key={item.startedAt} value={i}>{dayTime(item.startedAt)} · {duration(item.endedAt - item.startedAt)}</option>)}
+    {sessions && sessions.length > 0 && <label className="revenue-field">场次<select aria-label="选择场次" title={session && sessionLabel(session)} value={index} onChange={event => setIndex(Number(event.target.value))}>
+      {sessions.map((item, i) => <option key={item.startedAt} value={i}>{sessionLabel(item)}</option>)}
     </select></label>}
     {session && <>
       <dl className="stats-grid">

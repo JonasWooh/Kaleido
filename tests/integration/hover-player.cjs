@@ -13,6 +13,46 @@ module.exports = async ({ ui, win, shift }) => {
   shift.tell([], [{ roomId: 201, tape: 'hover', growing: true, pieces: [{ from: 0, to: 60_000, end: Date.now() }] }])
   await audit.run(async () => {
     await ui.wait(`document.querySelector('${column} .live-player.phase-playing .live-player-bar .shift-back')`)
+    // Cross the actual container boundaries with ten seconds back available. An unselected,
+    // long option also counts towards the select's intrinsic size. Neither icon targets nor
+    // the selected text may be squeezed to make it fit.
+    const player = `${column} .live-player`, controls = player + ' .live-player-bar'
+    const resize = async width => {
+      await ui.evaluate(`document.querySelector('${player}').style.width='${width}px';void 0`)
+      await ui.frames()
+    }
+    const read = () => ui.evaluate(`(()=>{
+      const b=document.querySelector('${controls}'), r=b.getBoundingClientRect()
+      const items=[...b.querySelectorAll(':scope > button,:scope > select,.player-volume-trigger')].filter(e=>e.checkVisibility({visibilityProperty:true}))
+      const rects=items.map(e=>e.getBoundingClientRect())
+      return {choices:items.filter(e=>e.tagName==='SELECT').map(e=>e.getAttribute('aria-label')),
+        fits:rects.every((a,i)=>a.width>=27.5 && a.left>=r.left && a.right<=r.right && (!i||a.left>=rects[i-1].right)),
+        arrow:matchMedia('(forced-colors: active)').matches || items.filter(e=>e.tagName==='SELECT').every(e=>getComputedStyle(e).paddingRight==='24px' && getComputedStyle(e).backgroundImage!=='none')}
+    })()`)
+    for (const width of [338,340,341,360,361,380,381,430,431,500]) {
+      await resize(width)
+      const layout = await read()
+      assert.ok(layout.fits && layout.arrow && layout.choices.includes('清晰度'), 'full targets and quality at ' + width + ': ' + JSON.stringify(layout))
+      if (width === 341) assert.deepEqual(layout.choices, ['清晰度'])
+      if (width === 500) assert.deepEqual(layout.choices, ['延迟模式', '清晰度'])
+    }
+    await resize(341)
+    const quality = controls + ' > select[aria-label="清晰度"]'
+    await ui.evaluate(`document.querySelector('${quality}').add(new Option('超高清高帧率高码率测试画质','test'));void 0`)
+    await ui.wait(`document.querySelector('${quality}').inert`)
+    assert.deepEqual((await read()).choices, [])
+    await ui.click(controls + ' .player-more-trigger')
+    await ui.wait(`document.querySelectorAll('${controls} .player-more-panel:popover-open .player-more-choice select').length===2`)
+    await audit.check('both choices in more', controls + ' .player-more-panel:popover-open')
+    assert.ok(await ui.evaluate(`[...document.querySelectorAll('${controls} .player-more-choice')].every(label=>{
+      const range=new Range();range.selectNodeContents(label.firstChild)
+      return range.getClientRects().length===1 && range.getBoundingClientRect().right+7.5<=label.querySelector('select').getBoundingClientRect().left
+    })`), 'single-line labels clear the controls in the menu')
+    await ui.click(controls + ' .player-more-trigger')
+    await ui.evaluate(`document.querySelector('${quality} option[value=test]').remove();void 0`)
+    await ui.wait(`!document.querySelector('${quality}').inert`)
+    await ui.evaluate(`document.querySelector('${player}').style.removeProperty('width');void 0`)
+    await ui.frames()
     await audit.check('picture in a column', `${column} .live-player`)
     if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'hover-player-shift-back')
     // What the bar opens. Both are inside the bar in the page and drawn in the scheme's colours, so the bar's white

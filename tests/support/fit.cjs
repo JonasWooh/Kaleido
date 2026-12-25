@@ -60,8 +60,13 @@ const probe = `(() => {
         if (need > have + 1 && !truncatesWithTitle(el, el.placeholder)) problems.push('placeholder cut off (' + Math.round(need) + ' > ' + Math.round(have) + '): ' + describe(el))
       }
       if (el.tagName === 'SELECT' && el.selectedOptions[0]) {
-        // Chromium draws the arrow inside the content box; that much of it is not text.
-        const text = el.selectedOptions[0].textContent, need = textWidth(el, text) + arrowWidth(el), have = contentWidth(el)
+        // With a CSS arrow the whole content box is for text. Forced colours use the system picker.
+        const css = getComputedStyle(el), native = matchMedia('(forced-colors: active)').matches
+        if (!native && (css.appearance !== 'none' || css.backgroundImage === 'none' ||
+          css.backgroundPositionX !== 'calc(100% - 6px)' || css.backgroundSize !== '14px 14px' ||
+          parseFloat(css.paddingLeft) < 8 || parseFloat(css.paddingRight) < 6 + 14 + 4 || css.textOverflow !== 'ellipsis'))
+          problems.push('select needs space for its text and chevron: ' + describe(el) + ' ' + css.padding + ' ' + css.backgroundPositionX + ' ' + css.backgroundSize)
+        const text = el.selectedOptions[0].textContent, need = textWidth(el, text) + (native ? arrowWidth(el) : 0), have = contentWidth(el)
         if (need > have + 1 && !truncatesWithTitle(el, text)) problems.push('selected option cut off (' + Math.round(need) + ' > ' + Math.round(have) + '): ' + describe(el))
       }
     }

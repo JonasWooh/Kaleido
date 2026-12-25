@@ -111,7 +111,8 @@
 /* In the control bar, after the sound controls and set off from them by the step 收听 has before the volume: one width,
    never the rest of the bar. The bar keeps its height: a second line of text, or a notice about a send, grows upwards
    over the picture. */
-.player-bar-slot { display: contents; }
+.player-bar-slot { display: flex; flex: none; align-items: center; }
+.player-bar-slot:empty { display: none; }
 /* Holding the keyboard until its field can take it (its send config on its way): nothing to mark. */
 .wall-send:focus { outline: none; }
 .wall-send.is-inline { position: relative; flex: none; width: 280px; height: 30px; margin-left: 4px; }
@@ -152,15 +153,14 @@
 /* Narrow windows: the bar keeps every control, as icons with their names in the tooltip. */
 @media (max-width: 1180px) {
   .wall-bar .wall-bar-label, .wall-layout-choice > span { display: none; }
-  .wall-bar > button { padding-inline: 8px; }
 }
 @media (max-width: 640px) {
   .wall-bar { flex-wrap: wrap; gap: 4px; padding-inline: 8px; }
   .wall-bar-divider, .wall-playback-count { display: none; }
 }
-.wall-bar > button, .wall-layout-choice select { display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 30px; padding: 4px 8px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm);
-  background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
-.wall-bar > button:hover:not(:disabled), .wall-layout-choice select:hover { background: rgb(255 255 255 / 16%); }
+.wall-bar > button, .wall-layout-choice select { display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 30px; padding-block: 4px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm);
+  background-color: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
+.wall-bar > button:hover:not(:disabled), .wall-layout-choice select:hover { background-color: rgb(255 255 255 / 16%); }
 .wall-bar > button:disabled { opacity: .5; }
 .wall-bar .playback-menu { flex: none; }
 .wall-bar .playback-menu-trigger { display: inline-flex; align-items: center; justify-content: center; min-height: 30px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; }
@@ -168,7 +168,8 @@
 .wall-bar .wall-exit:hover:not(:disabled) { background: var(--brand-hover); }
 .wall-bar .playback-menu-trigger:hover:not(:disabled) { background: rgb(255 255 255 / 16%); }
 .wall-layout-choice { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
-.wall-layout-choice select { padding-right: 20px; }
+.wall-bar > button { padding-inline: 8px; }
+.wall-layout-choice select { color-scheme: dark; }
 .wall-layout-choice select option { background: #202228; color: #f3f4f6; }
 .wall-bar .wall-panel-button { position: relative; }
 .wall-bar .wall-panel-button b { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--brand);

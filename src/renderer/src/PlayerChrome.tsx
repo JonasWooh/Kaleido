@@ -11,6 +11,7 @@ import { LotteryBadges } from './LotteryBadges'
 import { queuePlayerLayoutWrite } from './playerLayout'
 import { openPopoutWindow } from './popoutWindow'
 import { usePlayerTransfer } from './usePlayerTransfer'
+import { FOLD_BUFFER, FOLD_LATENCY, FOLD_QUALITY, usePlayerBar } from './playerBar'
 import { PlayerVolume } from './PlayerVolume'
 import { ListenButton } from './ListenButton'
 import { PictureDanmaku, PictureDanmakuControls } from './PictureDanmaku'
@@ -111,6 +112,31 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     else void stage.current?.requestFullscreen().catch(err => toast(`无法进入画面全屏：${errorMessage(err)}`))
   }
 
+  const { bar, fold } = usePlayerBar(variant === 'focus' || inFullscreen)
+  const barChoice = (level: number) => ({
+    className: variant === 'wall' ? 'player-secondary' : undefined, 'data-fold': level, inert: fold >= level,
+  })
+  const hasLatency = !round && !shift
+  const latencyChoice = (where: 'bar' | 'menu') =>
+    <select {...(where === 'bar' ? barChoice(FOLD_LATENCY) : {})} aria-label="延迟模式" title="延迟越低越接近实时，网络不稳时越易卡顿" value={latency}
+      onChange={event => setLatency(event.target.value as LatencyMode)}>
+      {(Object.keys(LATENCY) as LatencyMode[]).map(mode => <option key={mode} value={mode}>{LATENCY[mode].label}</option>)}
+    </select>
+  const quality = qualities.find(q => q.qn === current)
+  const qualityLabel = quality ? `清晰度：${quality.name}` : '清晰度'
+  const qualityTitle = stream ? `${qualityLabel}（当前直播流：${streamLabel(stream)}）` : qualityLabel
+  const qualityChoice = (where: 'bar' | 'menu') => {
+    const props = where === 'bar' ? barChoice(FOLD_QUALITY) : {}
+    if (shift) return <select {...props} aria-label="清晰度" disabled title={savedQuality ? `${savedQuality}（回看中，清晰度同录像）` : '回看中，清晰度同录像'}>
+      <option>{savedQuality ?? '录像'}</option>
+    </select>
+    return <select {...props} aria-label="清晰度" title={qualityTitle} value={quality ? current : ''} disabled={!qualities.length}
+      onChange={event => setQn(Number(event.target.value))}>
+      {!quality && <option value="">{qualities.length ? '自动' : '清晰度'}</option>}
+      {qualities.map(q => <option key={q.qn} value={q.qn}>{q.name}</option>)}
+    </select>
+  }
+
   return <div ref={root} className={`live-player variant-${variant} phase-${phase}${audioOnly ? ' audio-only' : ''}`} data-room-id={roomId}
     style={{ '--player-h': `${height}px` } as CSSProperties}>
     {/* The control bar floats over the picture (shown on hover / focus / when not playing) to leave room for danmaku. */}
@@ -133,7 +159,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       {starting && !state?.shiftNotice && <span className="live-player-tag live-player-buffering" role="status">缓冲中</span>}
       <LotteryBadges roomId={roomId} placement="picture"/>
     {transfer.error && <p className="player-transfer-error" role="alert">{transfer.error}</p>}
-    <div className={`live-player-bar${canShift ? ' has-seek' : ''}`}>
+    <div ref={bar} className={`live-player-bar${canShift ? ' has-seek' : ''}`}>
       {canShift && timeline && <PlayerSeek key={timeline.tape} timeline={timeline} shift={shift} always={phase !== 'playing'} onSeek={(value, tape) => send({ action: 'shift', value, tape })}/>}
       {phase === 'playing' || phase === 'loading'
         ? <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="暂停直播画面" title={shift ? '暂停' : '暂停（停止拉流）'} onClick={() => { send({action:'pause'}) }}><Pause size={16}/></button>
@@ -143,13 +169,10 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       <PlayerVolume roomId={roomId} volume={volume}/>
       {barSlot && <span className="player-bar-slot" ref={barSlot}/>}
       <span className="live-player-spacer"/>
-      {buffer && <span className="live-player-buffer"
+      {buffer && <span className="live-player-buffer" data-fold={FOLD_BUFFER} inert={fold >= FOLD_BUFFER}
         title={`缓冲时长：目标 ${buffer.target.toFixed(1)} 秒${stream?.format === 'hls' ? '（HLS 较 FLV 延迟高 1–2 秒）' : ''}`}>
         {buffer.ahead.toFixed(1)}s</span>}
-      {!round && !shift && <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="延迟模式" title="延迟越低越接近实时，网络不稳时越易卡顿" value={latency}
-        onChange={(event) => { const next = event.target.value as LatencyMode; setLatency(next) }}>
-        {(Object.keys(LATENCY) as LatencyMode[]).map((mode) => <option key={mode} value={mode}>{LATENCY[mode].label}</option>)}
-      </select>}
+      {hasLatency && latencyChoice('bar')}
       {/* 回看: the way back is the one control here that says what it does; the room for it is the latency list's. */}
       {shift
         ? <button type="button" className="shift-live" aria-label={canReturnLive ? '回到最新画面' : '退出回看'} title={canReturnLive ? '回到最新' : '退出回看'} onClick={() => send({ action: 'shift', value: null, tape: shift.tape })}><FastForward size={14}/><span>{canReturnLive ? '回到最新' : '退出回看'}</span></button>
@@ -180,12 +203,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         onKeyDown={event => { if ((event.key === ' ' || event.key === 'Enter') && !event.repeat) { event.preventDefault(); compare(true) } }}
         onKeyUp={event => { if (event.key === ' ' || event.key === 'Enter') compare(false) }}>对比</button>}
       {/* 回看: the picture has the quality it was saved at, which is not to be chosen here. */}
-      {shift ? <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="清晰度" title="回看中，清晰度同录像" value="" disabled onChange={() => {}}><option value="">{savedQuality ?? '录像'}</option></select>
-      : <select className={variant === 'wall' ? 'player-secondary' : undefined} aria-label="清晰度" title={stream ? `清晰度（当前直播流：${streamLabel(stream)}）` : '清晰度'} value={qualities.some((q) => q.qn === current) ? current : ''} disabled={!qualities.length}
-        onChange={(event) => { const next = Number(event.target.value); setQn(next) }}>
-        {!qualities.some((q) => q.qn === current) && <option value="">{qualities.length ? '自动' : '清晰度'}</option>}
-        {qualities.map((q) => <option key={q.qn} value={q.qn}>{q.name}</option>)}
-      </select>}
+      {qualityChoice('bar')}
       {variant !== 'wall' && variant !== 'popout' && variant !== 'overlay' && <button type="button" className="icon-btn" aria-label="小窗播放" title="移到置顶小窗继续播放"
         disabled={!live || transfer.busy} onClick={() => void transfer.run('打开小窗', () => openPopoutWindow(roomId))}><PictureInPicture2 size={16}/></button>}
       {variant !== 'overlay' && <button type="button" className="icon-btn" aria-label={inFullscreen ? '退出画面全屏' : '全屏'} title={inFullscreen ? '退出画面全屏（Esc）' : '全屏（可双击画面）'} disabled={!showVideo}
@@ -203,6 +221,10 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
           top: above ? undefined : Math.max(8, r.bottom + 6),
           maxHeight: Math.max(58, (above ? r.top : display.innerHeight - r.bottom) - 14) })
       }}>
+        {moreOpen && (fold >= FOLD_QUALITY || fold >= FOLD_LATENCY && hasLatency) && <div className="player-more-choices">
+          {fold >= FOLD_QUALITY && <label className="player-more-choice">清晰度{qualityChoice('menu')}</label>}
+          {hasLatency && <label className="player-more-choice">延迟模式{latencyChoice('menu')}</label>}
+        </div>}
         <button type="button" aria-label="仅听声音" title="不解码画面，流量不变" aria-pressed={audioOnly} onClick={() => { send({action:'audio'}); morePanel.current?.hidePopover() }}><AudioLines size={16}/>{audioOnly ? '恢复画面' : '仅听声音'}</button>
         {showPictureDanmaku && <PictureDanmakuControls/>}
         <PlayerDiagnostics key={roomId} roomId={roomId} state={state} menuOpen={moreOpen}/>
