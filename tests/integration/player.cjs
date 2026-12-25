@@ -122,10 +122,11 @@ module.exports = async context => {
   const columnWindowBounds = win.getBounds()
   // From a narrow column: the bar in full screen is laid out for the screen, not for the column it came from (the
   // buffer reading, 小窗播放 and the wide volume slider were left out there).
-  const fullscreenBar = () => ui.evaluate(`(()=>{const stage=document.querySelector('${slot(201)} .live-player-stage'),shown=s=>{const el=stage.querySelector(s);return !!el&&el.checkVisibility()}
+  const fullscreenBar = () => ui.evaluate(`(()=>{const stage=document.querySelector('${slot(201)} .live-player-stage'),shown=s=>{const el=stage.querySelector(s);return !!el&&el.checkVisibility({visibilityProperty:true})}
     return {buffer:shown('.live-player-buffer'),popout:shown('[aria-label=小窗播放]'),wideVolume:!stage.querySelector('.player-volume-panel').classList.contains('is-vertical')}})()`)
   await ui.evaluate(`document.querySelector('${slot(201)} .live-player').style.width='320px';void 0`)
   await ui.wait(`document.querySelector('${slot(201)} .live-player-buffer') && document.querySelector('${slot(201)} .player-volume-panel.is-vertical')`)
+  await ui.frames()
   assert.deepEqual(await fullscreenBar(), { buffer: false, popout: false, wideVolume: false }, 'a 320 px column keeps its bar short')
   await win.webContents.executeJavaScript('document.querySelector(".player-surface [aria-label=全屏]").click()', true)
   await ui.wait('document.querySelector(".live-player-stage:fullscreen [aria-label=画面增强]")')
@@ -144,6 +145,7 @@ module.exports = async context => {
   await ui.wait('!document.fullscreenElement && !document.querySelector("[aria-label=画面增强]")')
   assert.deepEqual(await pageHiddenUnder(), [false, 'visible', 'visible'], 'the page is back after fullscreen')
   await ui.wait(`document.querySelector('${slot(201)} .player-volume-panel.is-vertical')`)
+  await ui.frames()
   assert.deepEqual(await fullscreenBar(), { buffer: false, popout: false, wideVolume: false }, 'back in the narrow column, the short bar again')
   await ui.evaluate(`document.querySelector('${slot(201)} .live-player').style.width='';void 0`)
   await until(() => views.state(201).fullscreen === false, 'column fullscreen exit protocol')
@@ -684,12 +686,13 @@ module.exports = async context => {
     // And past the surface's entrance, which holds the pills in a layer of its own while it runs (with no size, the page
     // drew no frames and the entrance did not end).
     await childPage.wait(`innerWidth===${width} && innerHeight===${height} && document.querySelector('.popout-page .player-surface').getAnimations().every(a=>a.playState!=='running')`)
+    await childPage.frames() // allow the bar's ResizeObserver to apply the new layout
     return childPage.evaluate(`(()=>{const page=document.querySelector('.popout-page'),tag=document.createElement('span');tag.className='live-player-tag shift-tag';tag.textContent='回看 -00:12:34'
       page.querySelector('.live-player-stage').append(tag)
       try{const box=el=>el.getBoundingClientRect(),hit=el=>{const r=box(el);const at=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return el===at||el.contains(at)}
         const bar=page.querySelector('.popout-bar'),controls=page.querySelector('.live-player-bar'),pills=[...page.querySelectorAll('.lottery-pill')]
         // A clipped control must fail even when its centre is still in the window.
-        const buttons=[...controls.querySelectorAll('button,select')].filter(b=>b.checkVisibility())
+        const buttons=[...controls.querySelectorAll('button,select')].filter(b=>b.checkVisibility({visibilityProperty:true}))
         const overlapped=buttons.filter(b=>pills.some(p=>{const a=box(b),c=box(p);return a.left<c.right&&c.left<a.right&&a.top<c.bottom&&c.top<a.bottom}))
         // A pill clear of the control bar is pressed itself; one reaching into it (several in a small window) is under it.
         const clear=pills.filter(p=>box(p).bottom<=box(controls).top)
@@ -701,9 +704,23 @@ module.exports = async context => {
     assert.deepEqual(await popoutCorners(1, 400, 225), { title: true, pillsBelow: true, pills: true, tagBelow: true, controls: true, overlapped: false }, 'one lottery in the picture window')
     assert.deepEqual(await popoutCorners(4, 400, 225), { title: true, pillsBelow: true, pills: true, tagBelow: true, controls: true, overlapped: false }, 'four lotteries in the picture window')
     assert.deepEqual(await popoutCorners(4, 256, 144), { title: true, pillsBelow: true, pills: true, tagBelow: true, controls: true, overlapped: true }, 'four lotteries in the smallest picture window')
+    // At minimum size there is no room for both full selectors. Folded controls stay measurable
+    // but cannot get the keyboard. Change latency in the menu and read it back on the wide bar.
+    const folded = '.player-more-panel:popover-open select[aria-label="延迟模式"]'
+    await childPage.wait('document.querySelector(".live-player-bar > select[aria-label=延迟模式]")?.inert')
     await childPage.click('.player-more-trigger')
-    await childPage.wait('document.querySelector(".player-more-panel:popover-open")?.checkVisibility()')
+    await childPage.wait(`document.querySelector('${folded}')?.checkVisibility({visibilityProperty:true})`)
+    const prior = await childPage.evaluate(`document.querySelector('${folded}').value`)
+    const next = prior === 'low' ? 'stable' : 'low'
+    await childPage.fill(folded, next, 'HTMLSelectElement')
+    await childPage.wait(`document.querySelector('${folded}').value === '${next}'`)
+    assert.equal(await childPage.evaluate(`document.querySelectorAll('.live-player-bar select[aria-label=清晰度]:not([inert])').length`), 1)
     await childPage.click('.player-more-trigger')
+    await childTools.sendCommand('Emulation.setDeviceMetricsOverride', { width: 500, height: 300, deviceScaleFactor: 1, mobile: false })
+    const expanded = '.live-player-bar > select[aria-label="延迟模式"]:not([inert])'
+    await childPage.wait(`document.querySelector('${expanded}')?.value === '${next}'`)
+    await childPage.fill(expanded, prior, 'HTMLSelectElement')
+    await childPage.wait(`document.querySelector('${expanded}').value === '${prior}'`)
   } finally {
     await childTools.sendCommand('Emulation.clearDeviceMetricsOverride').catch(() => {})
     childTools.detach()
@@ -823,16 +840,16 @@ module.exports = async context => {
   assert.equal(await overlayPage.evaluate('getComputedStyle(document.querySelector(".overlay")).backgroundColor'), 'rgba(0, 0, 0, 0)')
   await require('../overlay-video-integration.cjs')({ ui: overlayPage, win: overlayWindow, view: overlayPicture, roomId: 201, ratio: fixtureRatio(context), same })
   // The window's resize corner lies over the picture's control bar: its buttons keep clear of it (a press on the corner
-  // of 更多 used to start resizing the window), at this size and the narrowest. At this size the bar holds every control;
-  // the narrowest is too narrow for them, as it was before.
+  // of 更多 used to start resizing the window), at this size and the narrowest, where choices move to 更多.
   const corner = () => overlayPage.evaluate(`(()=>{const bar=document.querySelector('.overlay .live-player-bar'),grip=document.querySelector('.overlay-grip').getBoundingClientRect(),own=bar.getBoundingClientRect()
-    const items=[...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length&&!el.closest('[popover]')).map(el=>el.getBoundingClientRect())
+    const items=[...bar.querySelectorAll('button,select')].filter(el=>el.checkVisibility({visibilityProperty:true})&&!el.closest('[popover]')).map(el=>el.getBoundingClientRect())
     return {clear:items.every(r=>r.right<=grip.left||r.bottom<=grip.top),fits:items.every(r=>r.left>=own.left-.5&&r.right<=own.right+.5)}})()`)
   const overlayBounds = overlayWindow.getBounds()
   for (const width of [overlayBounds.width, 240]) {
     overlayWindow.setBounds({ ...overlayBounds, width }); await overlayPage.wait(`innerWidth===${width}`)
+    await overlayPage.frames()
     const read = await corner()
-    assert.deepEqual(width === overlayBounds.width ? read : read.clear, width === overlayBounds.width ? { clear: true, fits: true } : true, `overlay ${width} px wide: the picture's controls keep clear of the resize corner: ${JSON.stringify(read)}`)
+    assert.deepEqual(read, { clear: true, fits: true }, `overlay ${width} px wide: the picture's controls keep clear of the resize corner: ${JSON.stringify(read)}`)
   }
   overlayWindow.setBounds(overlayBounds); await overlayPage.wait(`innerWidth===${overlayBounds.width}`)
   await overlayPage.evaluate('window.api.overlay.setLocked(true)')
@@ -875,7 +892,7 @@ module.exports = async context => {
   await escapePopover()
   // The quality's name carries the picture's height (`1080P 原画`): the bar still holds every control in the narrowest column.
   for (let step = 0; step < 12; step++) { await resizeSecond('ArrowLeft'); await ui.frames() }
-  const narrowBar = await ui.evaluate(`(()=>{const bar=document.querySelector('${second} .live-player-bar'),bounds=bar.getBoundingClientRect(),items=[...bar.querySelectorAll('button,select')].filter(el=>el.getClientRects().length&&!el.closest('[popover]')).map(el=>({name:el.getAttribute('aria-label')||el.textContent,left:Math.round(el.getBoundingClientRect().left-bounds.left),right:Math.round(el.getBoundingClientRect().right-bounds.left)})).sort((a,b)=>a.left-b.left);return {width:Math.round(bounds.width),quality:bar.querySelector('select[aria-label="清晰度"]').selectedOptions[0]?.textContent,items}})()`)
+  const narrowBar = await ui.evaluate(`(()=>{const bar=document.querySelector('${second} .live-player-bar'),bounds=bar.getBoundingClientRect(),items=[...bar.querySelectorAll('button,select')].filter(el=>el.checkVisibility({visibilityProperty:true})&&!el.closest('[popover]')).map(el=>({name:el.getAttribute('aria-label')||el.textContent,left:Math.round(el.getBoundingClientRect().left-bounds.left),right:Math.round(el.getBoundingClientRect().right-bounds.left)})).sort((a,b)=>a.left-b.left);return {width:Math.round(bounds.width),quality:bar.querySelector('select[aria-label="清晰度"]').selectedOptions[0]?.textContent,items}})()`)
   assert.ok(narrowBar.width <= 340, 'the column is at its narrowest'); assert.equal(narrowBar.quality, '1080P 原画')
   assert.ok(narrowBar.items[0].left >= 0 && narrowBar.items.at(-1).right <= narrowBar.width && narrowBar.items.every((item, index) => !index || item.left >= narrowBar.items[index - 1].right), `the controls fit the bar of the narrowest column: ${JSON.stringify(narrowBar)}`)
   await resizeSecond('Home')

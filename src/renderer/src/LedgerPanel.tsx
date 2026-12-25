@@ -162,7 +162,7 @@ export function LedgerPanel({ uid, onClose }: { uid: number; onClose: () => void
           <option value="">全部月份</option>
           {view.months.map((key) => <option key={key} value={key}>{monthLabel(key)}</option>)}
         </select>
-        <select aria-label="按主播筛选" value={filter.anchorUid ?? ''} onChange={(e) => pick('anchorUid', e.target.value ? Number(e.target.value) : undefined)}>
+        <select aria-label="按主播筛选" title={view.anchors.find(([uid]) => uid === filter.anchorUid)?.[1]} value={filter.anchorUid ?? ''} onChange={(e) => pick('anchorUid', e.target.value ? Number(e.target.value) : undefined)}>
           <option value="">全部主播</option>
           {view.anchors.map(([uid, name]) => <option key={uid} value={uid}>{name}</option>)}
         </select>

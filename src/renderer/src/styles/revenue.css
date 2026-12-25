@@ -14,14 +14,16 @@
 .revenue-balance { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-2); font-size: 13px; }
 .revenue-balance button { min-height: 26px; padding: 2px 12px; font-size: 12px; }
 .revenue-field { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; color: var(--text-2); font-size: 13px; }
+.revenue-field :is(input, textarea) { padding-inline: 12px; }
+.revenue-field select { padding-inline-start: 12px; }
 .revenue-field input, .revenue-field select, .revenue-field textarea {
   width: 100%;
   min-width: 0;
   min-height: 36px;
-  padding: 6px 12px;
+  padding-block: 6px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: var(--surface-1);
+  background-color: var(--surface-1);
   color: var(--text);
   /* A long room name in a narrow select ends in … (its title has the whole name) instead of being cut mid-character. */
   text-overflow: ellipsis;

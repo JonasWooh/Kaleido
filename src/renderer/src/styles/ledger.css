@@ -12,7 +12,7 @@ button.ledger-card[aria-pressed='true'] { border-color: var(--accent); box-shado
 .ledger-card-unknown { border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: var(--warn-soft); }
 .ledger-card-unknown b, .ledger-card-unknown span { color: var(--warn-text); }
 .ledger-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.ledger-filters select { flex: 1 1 110px; min-width: 0; min-height: 30px; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); font-size: 12px; }
+.ledger-filters select { flex: 1 1 110px; min-width: 0; min-height: 30px; padding-block: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background-color: var(--surface-2); font-size: 12px; }
 .ledger-reset { min-height: 30px; padding: 4px 12px; font-size: 12px; }
 .ledger-result { margin: 8px 0 0; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .ledger-ranking { display: grid; gap: 4px; margin: 12px 0 0; padding: 10px 12px; list-style: none; border-radius: var(--radius); background: var(--surface-2); font-size: 13px; }

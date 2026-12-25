@@ -86,8 +86,9 @@
 @media (prefers-reduced-motion: reduce) { .live-player-seek-thumb.is-jumping::after { animation: fade-in 1ms 150ms forwards; } }
 .live-player-spacer { flex: 1; }
 .live-player-buffer { padding: 0 4px; color: rgb(255 255 255 / 75%); font: 11px var(--font-num); font-variant-numeric: tabular-nums; }
-.live-player-bar select { flex: none; min-height: 26px; padding: 2px 2px 2px 6px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm);
-  background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; }
+.live-player-bar select { flex: none; min-height: 26px; padding-block: 2px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm);
+  background-color: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; }
+.live-player-bar > select, .interpolation-control select { color-scheme: dark; }
 /* 超分: a button that reads like the selects beside it, and its menu in two levels (EnhancementMenu.tsx). */
 .live-player-bar .enhancement-trigger { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 4px 2px 8px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
 .live-player-bar .enhancement-trigger:hover:not(:disabled) { border-color: rgb(255 255 255 / 55%); background: rgb(0 0 0 / 60%); }
@@ -344,9 +345,10 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 /* The bar's buttons must stay clickable inside the dragged window. It is drawn above the lottery pills, which reach
    down to it in a short window with several. */
 .variant-popout .live-player-bar { z-index: 3; -webkit-app-region: no-drag; }
-/* A long option sets the natural width of the select. Share the remaining space between the lists. */
-.variant-popout .live-player-bar > select { flex-shrink: 1; min-width: 0; }
-.variant-popout .live-player-bar > .icon-btn { flex-shrink: 0; }
+/* Keep the click targets intact. The optional controls are measured at their natural width
+   even while they are available only in 更多. */
+.live-player-bar > .icon-btn, .live-player-buffer { flex-shrink: 0; }
+.live-player-bar > [data-fold][inert] { position: absolute; left: 0; width: max-content; visibility: hidden; }
 /* The picture's marks in its top corners stand below the title bar. At the top, the lottery pills (a layer above the
    bar, community.css) lay over 关闭 and took its presses; the tags lay under the title. */
 .variant-popout :is(.lottery-badges, .live-player-tag) { top: 52px; }
@@ -355,7 +357,7 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 
 /* Volume stays available at every width but a narrow wall tile's (wall.css, 360 px and less); compact players use its
    vertical popover. */
-@container (max-width: 430px) { .live-player-stage:not(:fullscreen) .live-player-buffer { display: none; } }
+@container (max-width: 430px) { .variant-focus .live-player-stage:not(:fullscreen) .live-player-buffer { display: none; } }
 @container (max-width: 340px) { .live-player-stage:not(:fullscreen) .live-player-bar [aria-label='小窗播放'] { display: none; } }
 .live-player-bar select option { background: var(--surface-1); color: var(--text); }
 
@@ -386,7 +388,7 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 .playback-modes button[aria-checked='true'] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 28%, transparent); background: var(--accent-soft); }
 .playback-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 2px; color: var(--text-2); font-size: 11px; }
 .playback-limit { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 8px 2px; color: var(--text-2); font-size: 11px; }
-.playback-limit select { width: 90px; height: 30px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text); font-size: 11px; }
+.playback-limit select { width: 90px; height: 30px; padding-block: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background-color: var(--surface-1); color: var(--text); font-size: 11px; }
 .playback-custom-limit { display: flex; align-items: center; gap: 8px; padding: 8px 8px 2px; }
 .playback-custom-limit input { flex: 1; width: 0; min-width: 0; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); }
 .playback-custom-limit button { min-height: 26px; padding: 2px 10px; font-size: 11px; }
@@ -494,6 +496,9 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 .wall-tile .live-player-stage:fullscreen .player-more-trigger { display: inline-flex; }
 .player-more-panel:popover-open { flex-direction: column; overflow: auto; box-sizing: border-box; }
 .player-more-panel > * { flex: none; }
+.player-more-choices { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 8px; padding-inline: 10px; font-size: 12px; }
+.player-more-choice { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding-block: 4px; white-space: nowrap; }
+.live-player-bar .player-more-choice select { width: 100%; min-width: 0; }
 .player-diagnostics { width: 100%; min-width: 0; font-size: 12px; }
 .player-diagnostics > summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border-radius: var(--radius-sm); list-style: none; cursor: pointer; transition: background-color var(--dur-fast); }
 .player-diagnostics > summary::-webkit-details-marker { display: none; }
@@ -525,7 +530,7 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 .player-diagnostics-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 .player-more-panel .player-diagnostics-actions button { flex: 1 1 auto; justify-content: center; gap: 4px; width: auto; min-height: 26px; padding: 2px 8px; border: 1px solid var(--border-strong); font-size: 11px; }
 .player-diagnostics-actions label { flex: 1 1 auto; display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--text-3); font-size: 12px; }
-.live-player-bar .player-more-panel select { height: 26px; min-height: 26px; padding: 2px 6px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font-size: 11px; }
+.live-player-bar .player-more-panel select { height: 26px; min-height: 26px; padding-block: 2px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background-color: var(--surface-2); color: var(--text); font-size: 11px; }
 .player-diagnostics-content > p { display: flex; align-items: center; gap: 4px; color: var(--accent); font-size: 12px; }
 .player-diagnostics-content > p[data-tone='error'] { color: var(--danger-text); }
 .player-more-panel .player-diagnostics-copy { justify-content: center; gap: 4px; min-height: 26px; padding: 2px 8px; background: var(--surface-2); color: var(--text-2); font-size: 11px; }
@@ -610,7 +615,7 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 .record-panel-options { display: grid; gap: 8px; min-width: 0; }
 .record-panel-fields { display: flex; gap: 10px; }
 .record-panel-fields label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; color: var(--text-2); font-size: 11px; }
-.record-panel-fields select { width: 100%; min-width: 0; min-height: 30px; padding: 4px 6px 4px 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-1); color: var(--text); font-size: 12px; text-overflow: ellipsis; cursor: pointer; transition: border-color var(--dur-fast); }
+.record-panel-fields select { width: 100%; min-width: 0; min-height: 30px; padding-block: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background-color: var(--surface-1); color: var(--text); font-size: 12px; cursor: pointer; transition: border-color var(--dur-fast); }
 .record-panel-fields select:hover:not(:disabled) { border-color: var(--text-3); }
 .record-panel-fields select:disabled { opacity: 0.55; cursor: not-allowed; }
 .record-panel-kept { display: flex; align-items: center; gap: 4px; }
