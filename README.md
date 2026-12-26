@@ -30,7 +30,7 @@
 - 已安装 `1.2.0` 或更新版本，可在「设置 → 关于」依次点「检查更新」「下载并更新」「立即重启」。
 - `1.1.0` 及更早版本需手动升级。`1.2.11` 及更早版本只能从 GitHub 检查更新，无法连接时也可手动升级。先退出 Kaleido，再用上表的安装版覆盖安装，或将 ZIP 完整解压到新目录。
 - 安装包暂未做代码签名，Windows 可能会提示「未知发布者」。应用内更新会校验签名和文件完整性，更新后启动失败时自动退回上一版。
-- macOS 版本（需 macOS 13 及以上）目前在 [macos-port](https://github.com/JonasWooh/Kaleido/tree/macos-port) 分支开发，处于实验阶段。
+- macOS 版本（需 macOS 13 及以上）在 [macos-port 分支](https://github.com/JonasWooh/Kaleido/tree/macos-port#mac-版)单独开发和发布，仍处于实验阶段。
 
 <details>
 <summary>应用内更新后，Windows 里显示的版本号没变？</summary>
@@ -157,7 +157,7 @@ bun node_modules/electron/install.js   # 首次运行需下载 Electron
 bun run dev
 ```
 
-测试、打包和发布见[开发说明](docs/development.md)。
+测试、打包和发布见[开发说明](docs/development.md)。开发计划见[路线图](docs/roadmap.md)，功能说明和历史记录见[文档导航](docs/index.md)。
 
 ## 致谢
 

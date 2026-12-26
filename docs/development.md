@@ -58,5 +58,5 @@ React 界面通过 `src/preload/` 暴露的 `window.api` 调用主进程。`src/
 ## 文档
 
 - [文档导航](index.md) · [功能细则](features.md) · [首次启动引导](onboarding.md)
-- [功能路线](roadmap.md) · [启动测量](startup.md) · [性能检查](performance.md)
+- [本轮优先级与验收条件](roadmap.md) · [历史设计、审查与测量](index.md#历史记录)
 - [界面文字](ui-text-style.md) · [样式刻度](ui-scale.md) · [底色与描边](ui-surface.md)
