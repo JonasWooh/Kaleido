@@ -2099,11 +2099,12 @@ test('an open room names its recording\'s folder without a status read, also whi
     await until(() => w.state(1)?.phase === 'recording' && w.state(2)?.phase === 'recording', 'recording')
     // Before 2026-12-17 the folder was 房间_1 whenever the read was refused.
     expect(w.state(1)?.name).toBe('开着的主播')
+    // Recording progress can arrive before the queued mkdir and open have completed.
+    await w.recorder.stopAll()
     expect(readdirSync(join(dir, '开着的主播_1')).length).toBe(1)
     // A room that is not open still asks, and with the read refused is named by its number as before.
     expect(existsSync(join(dir, '房间_2'))).toBe(true)
     expect(w.asked.rooms).toBe(1)
-    await w.recorder.stopAll()
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 

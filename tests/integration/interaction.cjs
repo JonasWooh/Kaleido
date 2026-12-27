@@ -70,7 +70,8 @@ exports.run = async ({ ui, win, send, data, join }) => {
   move(rest); await ui.wait(`document.querySelector('${toggle}').title===${JSON.stringify(toggleTitle)}`)
 
   send('room:status', { roomId: 456, state: 'connected', audience: 5000 })
-  await ui.wait(`[...document.querySelectorAll('${slot(456)} .room-meta .chip')].some(chip=>chip.title==='房间观众 5,000')`)
+  // The connecting chip leaves on this same update. Its exit moves the audience chip under a stationary pointer.
+  await ui.wait(`!document.querySelector('${slot(456)} .room-meta .conn') && [...document.querySelectorAll('${slot(456)} .room-meta .chip')].some(chip=>chip.title==='房间观众 5,000')`)
   await ui.evaluate(`[...document.querySelectorAll('${slot(456)} .room-meta .chip')].find(chip=>chip.title==='房间观众 5,000').id='watched-chip';void 0`)
   const chipPoint = await at('#watched-chip')
   move(chipPoint); await ui.wait(`${shownText}==='房间观众 5,000'`)

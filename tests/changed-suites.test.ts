@@ -32,18 +32,21 @@ test('renderer edits keep web checks, file readers and mixed tests, with a full 
     expect(plan.logic).toContain('tests/' + name + '.test.ts')
   }
   expect(plan.logic).not.toContain('tests/update-mirror.test.ts')
-  const renderer = 'src/renderer/src/'
-  const other = planFor(['ErrorBoundary.tsx', 'displayPreferences.ts', 'roomEvents.ts'].map(name => renderer + name))
-  for (const name of ['error-boundary', 'community', 'app-shell']) expect(other.logic).toContain('tests/' + name + '.test.ts')
-  // app-shell imports sendEcho, which in turn imports roomEvents.
-  expect(planFor([renderer + 'roomEvents.ts']).logic).toContain('tests/app-shell.test.ts')
   const unit = 'tests/rooms.test.ts'
   expect(plan.logic).not.toContain(unit)
-  expect(planFor([ui, unit]).logic).toContain(unit)
+  const mixed = planFor(['src/renderer/src/ErrorBoundary.tsx', 'src/renderer/src/displayPreferences.ts', unit])
+  for (const name of ['error-boundary', 'community', 'app-shell']) expect(mixed.logic).toContain('tests/' + name + '.test.ts')
+  expect(mixed.logic).toContain(unit)
   for (const file of ['src/shared/types.ts', 'src/main/rooms.ts', 'src/preload/index.ts', 'src/renderer/src/env.d.ts']) {
     expect(planFor([ui, file])).toMatchObject({ typecheck: true, logic: 'all', full: [file] })
   }
   expect(planFor([ui], { deleted: [ui] }).logic).toBe('all')
+})
+
+test('a renderer edit selects tests through indirect imports alone', () => {
+  // app-shell imports sendEcho, which in turn imports roomEvents. It also imports displayPreferences directly.
+  const plan = planFor(['src/renderer/src/roomEvents.ts'])
+  expect(plan.logic).toContain('tests/app-shell.test.ts')
 })
 
 test('dedicated test inputs select their consumers once and do not start unrelated scenarios', () => {

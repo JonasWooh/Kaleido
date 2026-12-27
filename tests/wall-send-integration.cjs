@@ -18,16 +18,12 @@ const { until } = require('./support/ui.cjs')
 module.exports = async ({ win, ui }) => {
   const sent = []
   let release
-  const image = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="pink"/></svg>').toString('base64')
-  const catalog = { roomId: 201, uid: 123, packs: [{ id: 'pack', name: '表情包', cover: image, recentIds: [],
-    emoticons: [{ id: 'inline:[笑]', name: '笑', image, kind: 'inline', text: '[笑]', allowed: true, width: 60, height: 60 }] }] }
   ipcMain.handle('room:send-danmaku', async (_event, id, text) => {
     sent.push([id, text])
     // Held until the test lets it go, then refused: a send still under way when its card closes.
     if (text === '关掉也要报') { await new Promise(resolve => { release = resolve }); return { ok: false, error: '发送过于频繁' } }
     return { ok: true, data: {} }
   })
-  ipcMain.handle('room:emoticons', async () => ({ ok: true, data: catalog }))
   const altW = () => ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"w",code:"KeyW",altKey:true,bubbles:true,cancelable:true}));void 0')
   const key = (selector, init) => ui.evaluate(`(()=>{const event=new KeyboardEvent('keydown',{bubbles:true,cancelable:true,...${JSON.stringify(init)}});document.querySelector(${JSON.stringify(selector)}).dispatchEvent(event);return event.defaultPrevented})()`)
   const altDigit = index => ui.evaluate(`(()=>{const event=new KeyboardEvent('keydown',{key:'${index + 1}',code:'Digit${index + 1}',altKey:true,bubbles:true,cancelable:true});window.dispatchEvent(event);return event.defaultPrevented})()`)
@@ -358,6 +354,6 @@ module.exports = async ({ win, ui }) => {
     await altW(); await ui.wait(`!${inWall}`)
     console.log('PASS: a wall tile sends from a field in its control bar, or from a card where there is no room for one; Esc, T and Alt+N, the emoticon panel and the draft shared with the column hold.')
   } finally {
-    ipcMain.removeHandler('room:send-danmaku'); ipcMain.removeHandler('room:emoticons')
+    ipcMain.removeHandler('room:send-danmaku')
   }
 }
