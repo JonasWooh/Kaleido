@@ -14,6 +14,7 @@ export function ListenButton({ roomId, labeled = false }: { roomId: number; labe
   const canSolo = playback.mode !== 'single' && playback.rooms.some(r => r.roomId !== roomId && r.playing)
   const hold = useRef<{ id: number; timer: ReturnType<typeof setTimeout>; active: boolean }>(undefined)
   const skipClick = useRef(false)
+  const button = useRef<HTMLButtonElement>(null)
   const send = (value: boolean) => void window.api.player.command({ roomId, action: 'solo', value }).catch(err => toast(errorMessage(err)))
   const release = (id?: number) => {
     const current = hold.current
@@ -23,12 +24,19 @@ export function ListenButton({ roomId, labeled = false }: { roomId: number; labe
     if (current.active) send(false)
   }
   useEffect(() => {
+    // The picture window is a portal. Its focus can change independently of the main window.
+    const owner = button.current?.ownerDocument.defaultView
     const stop = () => release()
-    window.addEventListener('blur', stop)
-    return () => { window.removeEventListener('blur', stop); stop() }
+    owner?.addEventListener('blur', stop)
+    owner?.addEventListener('pagehide', stop)
+    return () => {
+      owner?.removeEventListener('blur', stop)
+      owner?.removeEventListener('pagehide', stop)
+      stop()
+    }
   }, [roomId, room?.playing, canSolo])
   if (!room) return null
-  return <button type="button" className={`icon-btn listen-toggle${labeled ? ' is-labeled' : ''}`} aria-label={room.listening ? '静音直播间' : '收听直播间'} aria-pressed={room.listening} disabled={!room.playing}
+  return <button ref={button} type="button" className={`icon-btn listen-toggle${labeled ? ' is-labeled' : ''}`} aria-label={room.listening ? '静音直播间' : '收听直播间'} aria-pressed={room.listening} disabled={!room.playing}
     title={solo ? '松开恢复收听' : (room.listening ? '点击静音' : '点击收听') + (canSolo ? '，长按临时独听' : '')}
     onPointerDown={e => {
       if (e.button !== 0 || !e.isPrimary) return
