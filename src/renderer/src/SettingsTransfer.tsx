@@ -4,6 +4,7 @@ import { PREFERENCE_GROUPS, mergePreferences, selectGroups, type ImportMode, typ
 import { PALETTES } from '@shared/palette'
 import { applyPreferenceImport, collectPreferenceReport, mergeBlockedBy } from './preferencesTransfer'
 import { errorMessage, toast } from './toasts'
+import { useWallView } from './WallViewProvider'
 
 function summary(file: PreferenceFile, group: PreferenceGroup): string {
   const data = file.groups
@@ -20,10 +21,13 @@ function summary(file: PreferenceFile, group: PreferenceGroup): string {
   return '文件未包含'
 }
 export function SettingsTransfer({ onBusy, onApplied }: { onBusy: (busy: boolean) => void; onApplied: (settings: AppSettings) => void }) {
+  const { view } = useWallView()
   const [busy, setBusy] = useState(false), [error, setError] = useState<string>()
   const [exportGroups, setExportGroups] = useState<PreferenceGroup[]>(PREFERENCE_GROUPS.map(group => group.id))
   const [file, setFile] = useState<PreferenceFile>(), [current, setCurrent] = useState<PreferenceFile>()
   const [selected, setSelected] = useState<PreferenceGroup[]>([]), [mode, setMode] = useState<ImportMode>('merge')
+  // Ctrl+, opens settings over the wall. Importing a playback mode takes effect immediately.
+  const blockedByWall = view === 'wall' && selected.includes('player') && file?.groups.player?.playbackMode === 'single'
   const [skipped, setSkipped] = useState<PreferenceGroup[]>([])
   const [omittedRooms, setOmittedRooms] = useState(0)
   const previewElement = useRef<HTMLDivElement>(null)
@@ -91,7 +95,8 @@ export function SettingsTransfer({ onBusy, onApplied }: { onBusy: (busy: boolean
         {omittedRooms > 0 && selected.includes('player') && <p className="hint transfer-omitted-rooms"> {omittedRooms} 个直播间的播放偏好超出上限，不在备份中（合并保留，替换移除）。</p>}
         {preview.error && <p className="error" role="alert">无法合并：{preview.error}。请取消异常分组或改用「替换」。</p>}
         <p className="hint">导入后关闭设置并丢弃未保存修改；音量和清晰度下次打开画面时生效。</p>
-        <button type="button" className="primary" disabled={busy || !preview.file} onClick={() => void run(async () => {
+        {blockedByWall && <p className="error" role="alert">监控室需要多画面，请取消勾选「播放偏好」</p>}
+        <button type="button" className="primary" disabled={busy || !preview.file || blockedByWall} onClick={() => void run(async () => {
           const settings = await applyPreferenceImport(localStorage, window.api.settings, file, selected, mode, value => window.api.preferences.backup(value))
           window.dispatchEvent(new StorageEvent('storage', { key: null }))
           onApplied(settings)

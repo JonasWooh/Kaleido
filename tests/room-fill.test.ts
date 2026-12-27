@@ -14,7 +14,7 @@ const full: RoomInfo = { roomId: 456, shortId: 0, anchorUid: 789, anchorName: '�
 const view = (info: RoomInfo, superChats = [] as RoomView['superChats']): RoomView =>
   ({ info, status: { roomId: info.roomId, state: 'connected', liveStatus: info.liveStatus }, events: [], superChats, received: 0, limit: 100 })
 
-test('only a room read through the fallback lacks its pinned SCs', () => {
+test('a fallback lookup lacks its pinned SCs, a full lookup can return an empty list', () => {
   expect(lacksPinned(fallback)).toBe(true)
   expect(lacksPinned({ ...fallback, superChats: [] })).toBe(false)
 })
@@ -57,11 +57,12 @@ test('a column\'s 刷新 goes through that rule: the name and avatar stay, the l
   expect(untouched).toBe(other)
 })
 
-function harness() {
+function harness(online?: () => boolean) {
   const timers = new Map<number, () => void>(), reads: number[] = [], applied: RoomInfo[] = []
   let next = 0
   const answers: { roomId: number; resolve: (info: RoomInfo) => void; reject: (error: Error) => void }[] = []
   const filler = new RoomFiller({
+    online,
     read: roomId => { reads.push(roomId); return new Promise((resolve, reject) => answers.push({ roomId, resolve, reject })) },
     apply: info => applied.push(info),
     delay: () => 30_000,
@@ -71,6 +72,40 @@ function harness() {
   const fire = () => { const due = [...timers.values()]; timers.clear(); for (const run of due) run() }
   return { filler, timers, reads, applied, answers, fire }
 }
+
+test('a reclaimed room waits for a network and retries only a failed correction, including an online event mid-read', async () => {
+  let connected = false
+  const { filler, timers, reads, applied, answers } = harness(() => connected)
+  const info = { ...fallback, resumed: true as const }
+  filler.sync([info])
+  expect([timers.size, reads.length]).toEqual([0, 0])
+  connected = true; filler.online()
+  filler.online(); filler.online()
+  expect(reads).toEqual([456])
+  answers[0].reject(new Error('was offline')); await Promise.resolve()
+  expect(reads).toEqual([456, 456])
+  answers[1].reject(new Error('still offline')); await Promise.resolve()
+  filler.sync([info])
+  expect(reads).toHaveLength(2)
+  filler.online(); filler.online()
+  answers[2].resolve(full); await Promise.resolve()
+  filler.online()
+  expect(reads).toHaveLength(3)
+  expect(applied).toEqual([full])
+  filler.dispose()
+})
+
+test('a restore corrects at most three rooms at once and skips closed rooms, including a queued one', async () => {
+  const { filler, reads, applied, answers } = harness()
+  const rooms = [1, 2, 3, 4, 5].map(roomId => ({ ...fallback, roomId, resumed: true as const }))
+  filler.sync(rooms)
+  expect(reads).toEqual([1, 2, 3])
+  filler.sync([rooms[1], rooms[2], rooms[4]])
+  answers[0].resolve({ ...full, roomId: 1 }); await Promise.resolve()
+  expect(applied).toEqual([])
+  expect(reads).toEqual([1, 2, 3, 5])
+  filler.dispose()
+})
 
 test('one read per opening, only for rooms that lack them; closing before or during the read drops it', async () => {
   const { filler, timers, reads, applied, answers, fire } = harness()

@@ -2,6 +2,7 @@ import { StrictMode, useLayoutEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { watchIdleMotion } from './idleMotion'
 import { declarePlayerHost } from './playerMode'
+import { WallViewProvider } from './WallViewProvider'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 
 /** Kept here too because `preferencesTransfer` only loads when an import needs recovering. */
@@ -47,7 +48,7 @@ export async function mount(): Promise<void> {
     watchIdleMotion()
     probe?.installPlayerProbe()
     // Beside the app, not inside it: keys and clicks in the picture window must not bubble into the app's handlers.
-    page = <><Ready><App /></Ready><DomPlayers /></>
+    page = <WallViewProvider><Ready><App /></Ready><DomPlayers /></WallViewProvider>
   }
   createRoot(document.getElementById('root')!).render(<StrictMode>{page}</StrictMode>)
 }

@@ -76,6 +76,8 @@ export interface RoomInfo {
   titleUnavailable?: boolean
   /** An already-connected reservation socket may be reused while opening a column. */
   connectionState?: ConnState
+  /** This page reclaimed a connected column. Its details and pinned messages still need a fresh read. */
+  resumed?: true
   /** Explanatory room switches; account tiers and the payment endpoint remain authoritative. */
   superChatCapability?: 'enabled' | 'disabled' | 'unknown'
   roomId: number
@@ -542,7 +544,7 @@ export interface BiliApi {
     discover(scope: string, intent: number, query: import('./liveDiscovery').LiveDiscoveryQuery): Promise<import('./liveDiscovery').LiveDiscoveryResult>
     cancelDiscovery(scope: string, intent: number): Promise<void>
     /** `background` (with `refresh`): a risk refusal fails at once, without the room_init fallback. */
-    room(input: string, refresh?: boolean, background?: boolean): Promise<RoomInfo>
+    room(input: string, refresh?: boolean, background?: boolean | 'resume'): Promise<RoomInfo>
     /** Up to 100 rooms' live states, twenty to a request, without avatars. */
     roomStates(roomIds: number[], refresh?: boolean): Promise<RoomStates>
     following(refresh?: boolean): Promise<FollowingList>

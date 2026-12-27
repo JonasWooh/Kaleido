@@ -41,10 +41,16 @@ dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
 dialog.showErrorBox = (_title, message) => { throw Error(message) }
 const fixtureRoomId = 456, sockets = []
 let fixtureLive = 0, fixtureTitle = '收包集成测试'
+let offline = false, pins = [], lookups = 0
+const joins = []
 let signedIn = false, orders = 0, finishOrder, spiReads = 0
 safeStorage.isAsyncEncryptionAvailable = async () => false
 global.fetch = async input => {
   const path = new URL(input).pathname
+  if (path.endsWith('/getInfoByRoom') || path.endsWith('/room_init')) {
+    lookups++
+    if (offline) throw new TypeError('fixture offline')
+  }
   // The device id cannot be read at first: the room still opens, and its connection reads it again.
   if (path === '/x/frontend/finger/spi' && spiReads++ === 0) throw new TypeError('fetch failed')
   if (path === '/x/passport-login/web/qrcode/generate') return Response.json({ code: 0, data: { url: 'https://fixture.invalid', qrcode_key: 'fixture' } })
@@ -65,6 +71,7 @@ global.fetch = async input => {
     '/xlive/web-room/v1/index/getInfoByRoom': {
       room_info: { room_id: fixtureRoomId, short_id: 0, uid: 789, live_status: fixtureLive, title: fixtureTitle },
       anchor_info: { base_info: { uname: '测试主播' } },
+      super_chat_info: { message_list: pins },
     },
     '/xlive/web-room/v1/index/getDanmuInfo': { token: 'fixture-token', host_list: [{ host: 'fixture.invalid', wss_port: 443 }] },
     '/xlive/lottery-interface/v1/lottery/getLotteryInfoWeb': {},
@@ -98,6 +105,7 @@ ipcMain.handle = (channel, listener) => {
   channels.set(channel, listener)
   register(channel, (event, ...args) => {
     if (channel === 'settings:update') settingsUpdates.push(args[0])
+    if (channel === 'room:join') return listener(event, ...args).then(answer => { joins.push(structuredClone(answer)); return answer })
     return listener(event, ...args)
   })
 }
@@ -247,9 +255,31 @@ app.whenReady().then(async () => {
     assert.equal(await ui.evaluate(`window.api.ledger.${call}.then(() => false, () => true)`), true, `signed out: ${call} must fail`)
   }
   assert.equal(await ui.evaluate('window.ledgerUpdates.length'), 1, 'a refused clear sends no update')
-  // Reload keeps the same window and reuses the registered IPC handlers.
+  // A reload without a network can still reclaim a column and page back to the messages saved before the reload.
+  assert.equal(joins.length, 1)
+  assert(lookups > 0, 'a cold join reads the room')
+  offline = true
   await new Promise(resolve => { win.webContents.once('did-finish-load', resolve); win.webContents.reload() })
   await ui.wait('document.querySelector(".account > button.primary")')
+  await until(() => joins.length === 2, 'reloaded room answered')
+  assert.equal(joins[1].ok, true, 'an offline reload must reclaim the open room without a successful HTTP lookup')
+  assert.equal(joins[1].data.connectionState, 'connected')
+  assert(joins[1].data.historyBefore > joins[0].data.historyBefore, 'the restored boundary includes this run')
+  await ui.wait('document.querySelector(".room-sub")?.title==="收包集成测试" && document.querySelector(".history-more button")')
+  await ui.click('.history-more button')
+  await ui.wait('[...document.querySelectorAll(".ev-danmaku")].some(row=>row.textContent.includes("关闭后收到的口令"))')
+  const sc = { id: 77, uid: 1, price: 30, message: '重载后收到', time: 120, user_info: { uname: '甲' } }
+  socket.receive({ cmd: 'SUPER_CHAT_MESSAGE', data: sc })
+  await ui.wait('document.querySelector(".sc-chip[data-sc-id=sc-77]")')
+  fixtureLive = 1; fixtureTitle = '联网后更新'; pins = [sc, { ...sc, id: 78, message: '仅在置顶列表中' }]; offline = false
+  await ui.evaluate('window.dispatchEvent(new Event("online"))')
+  // Wait for the second pin too: the status push can arrive before the HTTP list has actually been merged.
+  await ui.wait('document.querySelector(".room-sub")?.title==="联网后更新" && document.querySelector(".live-badge") && document.querySelector(".sc-chip[data-sc-id=sc-78]")')
+  assert.equal(await ui.evaluate('document.querySelectorAll(".sc-chip[data-sc-id=sc-77]").length'), 1)
+  assert.equal(joins.length, 2, 'going online refreshes the metadata without another join')
+  assert.equal(sockets.length, 1, 'the same connection serves both pages')
+  assert.equal(orders, 0)
+  assert.deepEqual(await ui.evaluate('window.api.scReservations.list()'), [])
   assert.equal(await ui.evaluate('!!document.querySelector(".tour")'), false, 'the guide appears only once')
   assert.equal((await ui.evaluate('window.api.settings.get()')).saveIntervalSeconds, 19)
   assert.equal((await ui.evaluate('window.api.player.playbackState()')).mode, 'single')

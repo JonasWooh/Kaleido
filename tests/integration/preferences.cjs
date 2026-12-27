@@ -84,6 +84,24 @@ exports.run = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPath,
   await ui.button('.settings-modal .modal-actions', '关闭'); await ui.wait('!document.querySelector(".settings-modal")')
   await ui.evaluate(`for(let i=0;i<1005;i++)localStorage.removeItem('player.volume.v1.'+(9000000+i));void 0`)
 
+  // Settings can open above the wall via Ctrl+Comma. Never apply a single-picture mode behind it.
+  const beforePlayer = settingsStore.get().playbackMode
+  await writeFile(incomingPath, JSON.stringify({ ...exported, groups: {
+    player: { ...exported.groups.player, playbackMode: 'single' }, filters: exported.groups.filters,
+  } }))
+  await ui.click('.wall-trigger'); await ui.wait('document.querySelector(".monitor-wall")')
+  await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:",",code:"Comma",ctrlKey:true,bubbles:true}));void 0')
+  await ui.click('[data-settings-tab=transfer]'); await pick()
+  await ui.wait('document.querySelector(".transfer-preview") && !document.querySelector("[data-settings-tab=transfer]").disabled')
+  assert.equal(await ui.evaluate('document.querySelector(".transfer-preview button.primary").disabled'), true)
+  assert.match(await ui.evaluate('document.querySelector(".transfer-preview [role=alert]").textContent'), /监控室.*播放偏好/)
+  await ui.click('[aria-label=导入播放偏好]')
+  await ui.button('.transfer-preview', '导入并关闭设置')
+  await ui.wait('!document.querySelector(".settings-modal") && document.querySelector(".app.is-wall")')
+  assert.equal(settingsStore.get().playbackMode, beforePlayer)
+  assert.equal(settingsStore.get().blockLotteryDanmaku, true, 'other groups still apply')
+  await ui.click('.wall-exit'); await ui.wait('!document.querySelector(".monitor-wall")')
+
   // Interrupt a persisted import and reload: recovery runs before normal hooks can write old state back.
   const oldInterval = settingsStore.get().saveIntervalSeconds
   const journal = { version: 1, before: { themePreference: 'dark' }, settings: { saveIntervalSeconds: oldInterval, blockLotteryDanmaku: false } }

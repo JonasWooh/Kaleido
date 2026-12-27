@@ -180,7 +180,27 @@
   "kind": "说明文字",
   "what": "只有部分房间在保存时显示；数字是在保存的和打开的房间数，末尾是关闭或开启"
  },
- "src/renderer/src/App.tsx\u0001App › 属性 label\u0001直播间 ${room.info.roomId}\u00010": {
+ "src/renderer/src/App.tsx\u0001App › <p>\u0001直播间 {roomId} 显示出错\u00010": {
+  "where": "直播间 → 房间栏显示出错",
+  "kind": "报错",
+  "what": "标明出错的直播间号"
+ },
+ "src/renderer/src/App.tsx\u0001App › <button>\u0001重试\u00010": {
+  "where": "直播间 → 房间栏显示出错",
+  "kind": "按钮文字",
+  "what": "重新显示这一个房间，保留弹幕草稿"
+ },
+ "src/renderer/src/App.tsx\u0001App › <button>\u0001退出聚焦\u00010": {
+  "where": "直播间 → 房间栏显示出错",
+  "kind": "按钮文字",
+  "what": "返回房间列表，保留故障栏"
+ },
+ "src/renderer/src/App.tsx\u0001App › <button>\u0001关闭直播间\u00010": {
+  "where": "直播间 → 房间栏显示出错",
+  "kind": "按钮文字",
+  "what": "按正常关房流程检查付款和独轮车状态"
+ },
+ "src/renderer/src/App.tsx\u0001App › 属性 label\u0001直播间 ${roomId}\u00010": {
   "where": "直播间 → 加载占位",
   "kind": "标签",
   "what": "房间栏还在加载、又没有主播名时代替直播间名；后面是房间号"
@@ -385,6 +405,26 @@
   "where": "聚焦模式 → 窗口左边缘",
   "kind": "悬停提示",
   "what": "鼠标停在左边缘的小按钮上时显示，带快捷键"
+ },
+ "src/renderer/src/App.tsx\u0001App › 属性 aria-label\u0001聚焦模式直播导航\u00010": {
+  "where": "聚焦 → 直播导航显示出错",
+  "kind": "标签",
+  "what": "朗读导航面板的名称"
+ },
+ "src/renderer/src/App.tsx\u0001App › <p>\u0001直播导航出错\u00010": {
+  "where": "聚焦 → 直播导航显示出错",
+  "kind": "报错",
+  "what": "说明直播导航未能显示"
+ },
+ "src/renderer/src/App.tsx\u0001App › <button>\u0001重试\u00011": {
+  "where": "聚焦 → 直播导航显示出错",
+  "kind": "按钮文字",
+  "what": "重新打开导航，保留当前聚焦的房间"
+ },
+ "src/renderer/src/App.tsx\u0001App › <button>\u0001收起直播导航\u00010": {
+  "where": "聚焦 → 直播导航显示出错",
+  "kind": "按钮文字",
+  "what": "收起出错的面板，继续观看"
  },
  "src/renderer/src/App.tsx\u0001App › <div>\u0001正在打开直播导航…\u00010": {
   "where": "聚焦模式 → 直播导航",
@@ -2977,6 +3017,11 @@
   "where": "设置 → 设置搬运 → 导入预览",
   "kind": "按钮文字",
   "what": "读取、导出或导入正在进行时，导入按钮上临时显示的字"
+ },
+ "src/renderer/src/SettingsTransfer.tsx\u0001SettingsTransfer › <p>\u0001监控室需要多画面，请取消勾选「播放偏好」\u00010": {
+  "where": "设置 → 设置搬运 → 导入预览",
+  "kind": "报错",
+  "what": "文件里选择了单画面，在监控室里取消勾选播放偏好后仍可导入其他分组"
  },
  "src/renderer/src/SettingsTransfer.tsx\u0001SettingsTransfer › <button>\u0001导入并关闭设置\u00010": {
   "where": "设置 → 设置搬运 → 导入预览",
@@ -12212,10 +12257,10 @@
   "kind": "确认框",
   "what": "界面自己崩溃后弹出的对话框标题句，让用户选重新加载还是退出"
  },
- "src/main/app-lifecycle.ts\u0001installAppLifecycle › detail\u0001重新加载后直播间会重新连接。进行中的独轮车和预约已取消。\u00010": {
+ "src/main/app-lifecycle.ts\u0001installAppLifecycle › detail\u0001重新加载后会恢复直播间。进行中的独轮车和预约已取消。\u00010": {
   "where": "界面崩溃时 → 系统对话框",
   "kind": "确认框",
-  "what": "崩溃对话框的小字：说明重新加载后会重连，独轮车和预约已被取消",
+  "what": "说明重新加载会恢复直播间，独轮车和预约已被取消",
   "before": "重新加载后，已打开的直播间会重新连接；进行中的独轮车和预约已取消。"
  },
  "src/main/app-lifecycle.ts\u0001installAppLifecycle › buttons\u0001重新加载界面\u00010": {
@@ -13796,6 +13841,11 @@
   "where": "录像面板、设置里的录像",
   "kind": "标题",
   "what": "点更改录像保存位置后，系统选文件夹窗口的标题"
+ },
+ "src/main/index.ts\u0001new Error()\u0001直播间已关闭\u00010": {
+  "where": "刷新窗口 → 接回直播间",
+  "kind": "报错",
+  "what": "读取历史边界时，原房间已关闭或不再属于当前页面"
  },
  "src/main/index.ts\u0001new Error()\u0001无效的预览参数\u00010": {
   "where": "独轮车面板 → 发送预览",

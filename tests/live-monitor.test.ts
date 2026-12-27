@@ -16,6 +16,22 @@ function fixture(load: (id: number) => Promise<RoomInfo> = async id => room(id))
   return { monitor, notices, changes, advance: (ms: number) => { now += ms } }
 }
 
+test('a restored column corrects the baseline without signalling a reservation or reporting a new start', async () => {
+  const published: string[] = [], notices: LiveStartedNotice[] = []
+  const monitor = new LiveMonitor({ load: async id => room(id), autoPoll: false,
+    notify: n => notices.push(n), publish: ([info], source) => published.push((source ?? 'normal') + ':' + info.title) })
+  monitor.configure({ ...DEFAULT_LIVE_REMINDERS, enabled: true, opened: true })
+  monitor.open(room(456, 0, '旧标题'))
+  await monitor.refresh(456, async () => room(456, 1, '新标题'), 'resume')
+  expect(published).toEqual(['normal:旧标题', 'resume:新标题'])
+  expect(monitor.snapshots()[0]).toMatchObject({ title: '新标题', liveStatus: 1 })
+  expect(notices).toEqual([])
+  monitor.status({ roomId: 456, state: 'connected', liveStatus: 0 })
+  monitor.status({ roomId: 456, state: 'connected', liveStatus: 1 })
+  expect(notices).toHaveLength(1)
+  monitor.dispose()
+})
+
 test('opened rooms establish a baseline; live pushes notify once and share favorite deduplication/cooldown', () => {
   const { monitor, notices, changes, advance } = fixture()
   monitor.setFavorites([{ roomId: 456, name: '晚间频道' }])

@@ -446,14 +446,14 @@ app.whenReady().then(() => {
   const liveMonitor = new LiveMonitor({
     load: (roomId) => community.roomInfo(String(roomId), true, true),
     loadMany: roomsBaseInfo,
-    publish: (snapshots) => {
+    publish: (snapshots, source) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.liveRooms, snapshots)
       for (const snapshot of snapshots) {
         const { roomId, liveStatus } = snapshot, title = snapshot.titleUnavailable ? undefined : snapshot.title
         popout.observe(roomId, liveStatus, title)
         overlay.observe(roomId, liveStatus)
         // Published only on a change, for open and favourite rooms alike; reservations recheck over HTTP before acting.
-        reservations.observe(roomId, liveStatus, title)
+        if (source !== 'resume') reservations.observe(roomId, liveStatus, title)
         const info = rooms.info(roomId)
         if (!info) continue
         // A push has already patched the room. Only a fresh HTTP correction advances the background baseline here.
@@ -558,8 +558,10 @@ app.whenReady().then(() => {
   handle(IPC.communityFollowing, (refresh?: boolean) => community.following(refresh))
   handle(IPC.communityFollowingPage, (page?: number) => community.followingPage(page))
   // `background`: a risk refusal fails at once instead of trying room_init (the column's later read of its pinned SCs).
-  handle(IPC.communityRoom, (input: string, refresh?: boolean, background?: boolean) => refresh
-    ? liveMonitor.refresh(parseRoomInput(input), () => community.roomInfo(input, true, background === true)) : community.roomInfo(input))
+  handle(IPC.communityRoom, (input: string, refresh?: boolean, background?: boolean | 'resume') => refresh
+    ? liveMonitor.refresh(parseRoomInput(input), () => community.roomInfo(input, true, background === true || background === 'resume'),
+      background === 'resume' ? 'resume' : undefined)
+    : community.roomInfo(input))
   handle(IPC.communityRoomStates, (roomIds: unknown, refresh?: unknown) => community.roomStates(roomIds, refresh === true))
   handle(IPC.communityUser, (roomId: number, uid: number) => community.user(roomId, uid))
   handle(IPC.communityMedals, (roomId: number, page?: number, refresh?: boolean) => community.medals(roomId, page, refresh))
@@ -713,9 +715,27 @@ app.whenReady().then(() => {
   const roomPaying = (roomId: number): boolean => revenue.isPaying(roomId) ||
     reservations.list().some(item => item.roomId === roomId && item.action === 'superchat' && item.phase === 'sending')
   const reconciler = createRoomReconciler({ openRooms: () => rooms.openRooms(), close: roomId => closeRoom(roomId), busy: roomPaying })
+  // Include the old page's last batches, even when no new socket will be opened. Never reuse an old boundary.
+  const savedBoundary = async (roomId: number): Promise<number | undefined> => {
+    try {
+      const before = await archive.boundaryWithin(roomId, ROOM_JOIN_RECORDS_MS)
+      if (before === undefined) console.warn(`[archive] room ${roomId} opened before its saved records answered`)
+      return before
+    } catch (error) { console.error('[archive] unavailable', error); return undefined }
+  }
   handle(IPC.roomJoin, async (input: string, wallOnly?: unknown) => {
     // A reload while the room is read or opened leaves no page waiting for it: see `orphaned` below.
     const page = reconciler.page()
+    const id = parseRoomInput(input)
+    const existing = wallOnly !== true && reconciler.inherited(id) && !wallOnlyRooms.has(id) && rooms.info(id)
+    if (existing) {
+      reconciler.claimed(id)
+      rooms.flushPending(id)
+      const historyBefore = await savedBoundary(id)
+      if (page !== reconciler.page() || existing !== rooms.info(id) || wallOnlyRooms.has(id)) throw new Error('直播间已关闭')
+      // Copy after the wait so pushes win. The original list of pins could be hours old or contain deleted SCs.
+      return { ...existing, historyBefore, superChats: undefined, resumed: true }
+    }
     const info = await resolveRoom(input, false, { base: true })
     if (reconciler.page() === page) reconciler.claimed(info.roomId)
     // Marked before the connection starts, so not one batch of a wall-only room reaches the archive. For a room that
@@ -723,21 +743,14 @@ app.whenReady().then(() => {
     rooms.flushPending(info.roomId)
     if (wallOnly === true) wallOnlyRooms.add(info.roomId)
     else wallOnlyRooms.delete(info.roomId)
-    await Promise.all([
+    void archive.remember(info.roomId, info.anchorName).catch(error => console.error('[archive] unavailable', error))
+    const [, before] = await Promise.all([
       // One of the risk-control inputs, not a condition: the room was read already and connects without it. The
       // connection asks for it again (`RoomConnection.connect`).
       auth.ensureBuvid().catch((error: unknown) => console.warn('[auth] buvid unavailable, connecting without it', error)),
-      // Where the saved records end, if the records answer within 2 s (they may be compacting); otherwise the room opens
-      // without it, as when they cannot be read.
-      (async () => {
-        void archive.remember(info.roomId, info.anchorName).catch(error => console.error('[archive] unavailable', error))
-        try {
-          const before = await archive.boundaryWithin(info.roomId, ROOM_JOIN_RECORDS_MS)
-          if (before === undefined) console.warn(`[archive] room ${info.roomId} opened before its saved records answered`)
-          else info.historyBefore = before
-        } catch (error) { console.error('[archive] unavailable', error) }
-      })(),
+      savedBoundary(info.roomId),
     ])
+    if (before !== undefined) info.historyBefore = before
     liveMonitor.open(info)
     sessionRank.open(info.roomId, info.liveStatus)
     rooms.join(info)

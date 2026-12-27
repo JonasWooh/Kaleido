@@ -1,15 +1,16 @@
 import { AudioLines, Check, ChevronDown, Monitor, PanelsTopLeft, Volume2, VolumeX } from '@icons'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { PLAYBACK_MODES, validPlaybackLimit, type PlaybackMode } from '@shared/player'
 import { playerCommand, usePlayback } from './usePlayback'
 import { errorMessage, toast } from './toasts'
 import { ConfirmActions } from './ConfirmActions'
+import { useWallView } from './WallViewProvider'
+import { subscribeWallMorph, wallHeading } from './wallMorph'
 
-export function PlaybackMenu({ compact = false, wall = false }: {
-  compact?: boolean
-  /** In the monitor wall: every tile is a picture of its own, so 单画面 cannot be chosen there. */
-  wall?: boolean
-}) {
+export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
+  const { view, viewNow } = useWallView()
+  const heading = useSyncExternalStore(subscribeWallMorph, wallHeading)
+  const wall = view === 'wall' || heading === 'wall'
   const state = usePlayback(), id = useId()
   const button = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -38,7 +39,7 @@ export function PlaybackMenu({ compact = false, wall = false }: {
   /** 单画面 keeps one picture (the one heard last) and stops the rest, which do not come back with 多画面. */
   const stopping = Math.max(0, playing - 1)
   const unavailable = (mode: PlaybackMode): boolean => wall && mode === 'single'
-  const asking = confirmSingle && stopping > 0 && state.mode !== 'single'
+  const asking = confirmSingle && !wall && stopping > 0 && state.mode !== 'single'
   /**
    * The keyboard stays in the menu: a choice disables the modes for a moment, and the question's row goes once answered,
    * either of which leaves the focus on the page. Set before the render that does so; `chosen` once a mode is set.
@@ -54,12 +55,13 @@ export function PlaybackMenu({ compact = false, wall = false }: {
     const radio = want.chosen && menu.querySelectorAll<HTMLButtonElement>('[role=radio]')[PLAYBACK_MODES.findIndex(m => m.value === want.chosen)]
     ;(radio && !radio.disabled ? radio : menu.querySelector<HTMLButtonElement>('[role=radio][tabindex="0"]:not(:disabled)'))?.focus()
   })
-  // Nothing would stop any more, or 单画面 came from elsewhere: the question no longer stands.
+  // Entering the wall also invalidates an earlier question in the picture window, even after returning.
   useEffect(() => {
     if (confirmSingle && !asking) { refocus.current = {}; setConfirmSingle(false) }
   }, [confirmSingle, asking])
   const choose = async (mode: PlaybackMode, confirmed = false) => {
-    if (mode === state.mode || unavailable(mode)) return
+    // Recheck the live view even for an activation queued before the menu rerendered.
+    if (mode === state.mode || (mode === 'single' && (viewNow.current === 'wall' || wallHeading() === 'wall'))) return
     if (mode === 'single' && !confirmed && stopping > 0) { setConfirmSingle(true); return }
     setConfirmSingle(false)
     setBusy(true)

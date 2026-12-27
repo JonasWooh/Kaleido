@@ -17,6 +17,8 @@ export interface RoomReconciler {
   page(): number
   /** The page is being replaced: every room open now was the old page's. */
   pageReplaced(): void
+  /** Still open from the previous page, before this page has claimed it or finished its restore. */
+  inherited(roomId: number): boolean
   /** The current page asked for this room: it is its own now. */
   claimed(roomId: number): void
   /**
@@ -44,6 +46,7 @@ export function createRoomReconciler(deps: {
       asked = new Set()
       reported = false
     },
+    inherited: roomId => inherited.has(roomId),
     claimed(roomId) {
       inherited.delete(roomId)
       asked.add(roomId)
