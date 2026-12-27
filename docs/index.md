@@ -35,7 +35,7 @@
 
 | 查什么 | 从哪里开始 |
 | --- | --- |
-| 版本变化和验证结果 | [Windows 1.3.11](release-1.3.11.md)及同目录下的 `release-<版本>.md`。Mac 在 [macos-port](https://github.com/JonasWooh/Kaleido/tree/macos-port#mac-版) 单独发布和验证。 |
+| 版本变化和验证结果 | [Windows 1.3.12](release-1.3.12.md)及同目录下的 `release-<版本>.md`。Mac 在 [macos-port](https://github.com/JonasWooh/Kaleido/tree/macos-port#mac-版) 单独发布和验证。 |
 | 功能当初为什么这样做 | [设计与实施档案](roadmap-history.md)收录截至 2026-12-20 的工程记录。以后的行为说明见上表。 |
 | 12 月审查与修复 | [四阶段复测](audit-1.3.0-fixes.md)及[原报告](audit-1.3.0-four-stages.md) · [12 月 15 日复查](audit-2026-12-15.md) · [回看复查](review-timeshift-2026-12-15.md) · [分模块修复进度](audit-2026-12-17-modules.md#7-修复进度2026-12-17) · [前端三轮复核](audit-2026-12-18-fixes-and-frontend.md#3-已处理和没做的) |
 | 监控室与收藏动态 | [实施记录与设计偏离](dev-monitor-wall-and-dynamics-2026-11-25.md) · [最初方案](plan-dynamics-and-monitor-wall-2026-11-25.md) · [动态接口探测](community.md#收藏动态监控的接口探测)。旧[交接记录](https://github.com/JonasWooh/Kaleido/blob/1190676ba3df8447339845caa95daddb63a71cb7/docs/handoff-dynamics-2026-11-26.md)仅保留在 Git 历史中。 |
