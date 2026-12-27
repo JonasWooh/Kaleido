@@ -41,12 +41,13 @@ test('portable collection and JSON round trip include only explicit preferences,
   const s = setup()
   s.store.setItem('player.volume.v1.123', '0.2')
   s.store.setItem('player.qn.v1.123', '250')
+  s.store.setItem('player.height.v1.123', '244')
   s.store.setItem('panel.position', '{"x":9999}')
   const file = collectPreferences(s.store, s.settings()), json = JSON.stringify(file)
   expect(sanitizePreferences(JSON.parse(json))).toEqual(file)
   expect(json).not.toContain('private-session'); expect(json).not.toContain('private draft')
   expect(json).not.toContain('openRooms'); expect(json).not.toContain('panel.position')
-  expect(file.groups.player!.rooms).toEqual([{ roomId: 123, volume: 0.2, quality: 250 }])
+  expect(file.groups.player!.rooms).toEqual([{ roomId: 123, volume: 0.2, quality: 250, height: 244 }])
 })
 
 test('export carries exactly the settings SETTINGS_TRANSFER lets through, so import and export never drift apart', () => {

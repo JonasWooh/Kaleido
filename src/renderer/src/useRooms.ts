@@ -524,6 +524,14 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     return work
   }, [startJoin])
   joinRef.current = join
+  // Keep failed restore placeholders in their slots. Reserve the old position again after a successful join.
+  const reopen = useCallback(async (id: number, index: number) => {
+    const { roomId } = await join(String(id))
+    const next = orderRef.current.filter(value => value !== roomId)
+    if (!orderRef.current.includes(roomId)) return
+    next.splice(index, 0, roomId)
+    saveOrder(next)
+  }, [join, saveOrder])
 
   /** Connects the parked wall-only rooms again (the wall is opening). A room that fails stays listed and says so. */
   const wakeWallRooms = useCallback(() => {
@@ -703,5 +711,5 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     if (roomId && !openIds.current.includes(roomId)) saveOrder(orderRef.current.filter(id => id !== roomId))
     letGo([roomId])
   }
-  return { rooms: ordered, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending, retryFailed }
+  return { rooms: ordered, wallRooms, parkedRooms, columns, join, reopen, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending, retryFailed }
 }

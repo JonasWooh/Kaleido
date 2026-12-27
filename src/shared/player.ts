@@ -41,6 +41,8 @@ export const validPlaybackMode = (value: unknown): value is PlaybackMode => PLAY
 export const DEFAULT_PLAYING_LIMIT = 3
 export const validPlaybackLimit = (value: unknown): value is number | null => value === null || (Number.isSafeInteger(value) && Number(value) > 0)
 export interface PlaybackState {
+  canRestoreSound?: boolean
+  soloRoom?: number
   mode: PlaybackMode
   limit: number | null
   rooms: { roomId: number; title: string; playing: boolean; listening: boolean; replaying?: boolean }[]
@@ -117,6 +119,7 @@ export interface PlayerUiState {
 export type PlayerCommand = { roomId: number } & (
   /** `resume`: the system's 播放 key after its 暂停 key; the room's sound comes back with it, as it does in 回看. */
   { action: 'play'; resume?: boolean } |
+  { action: 'solo'; value: boolean } |
   { action: 'pause' | 'mute' | 'catchup' | 'audio' | 'refresh' } |
   { action: 'volume' | 'quality'; value: number } |
   { action: 'latency'; value: PlayerUiState['latency'] }

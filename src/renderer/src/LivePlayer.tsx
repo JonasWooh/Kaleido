@@ -10,7 +10,7 @@ import {
 } from './latencyController'
 import { errorMessage, toast } from './toasts'
 import { shiftTimeline, useShiftTape } from './recorder'
-import { claimMediaKeys } from './mediaKeys'
+import { claimMediaKeys, followSystemPause, onMac } from './mediaKeys'
 import { watchShift, type ShiftPosition } from './shiftPlayback'
 import { livePlace, ShiftClock, SHIFT_MIN_MS } from '@shared/shift-scale'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
@@ -699,12 +699,40 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const plays = useRef(0)
   useEffect(() => { if (phase === 'playing') plays.current++ }, [phase])
   const audible = listening && level > 0
+  // macOS can pause the element directly on output changes, even without a MediaSession action.
+  // Resume that same decoder only while this is still a requested live stream.
+  useEffect(() => {
+    const el = soundElement()
+    if (!onMac() || !el || round || !wanted || !requested || phase !== 'playing') return
+    let timer: ReturnType<typeof setTimeout> | undefined, stopped = false
+    let since = 0, attempts = 0
+    const resume = (retry: boolean) => {
+      if (stopped || !mounted.current || !el.paused || !el.isConnected || el.ended || el.error || holding.current ||
+          phaseNow.current !== 'playing' || shiftRef.current !== undefined || followSystemPause()) return
+      void el.play().catch(() => {
+        if (!stopped && retry) timer = setTimeout(() => resume(false), 500)
+      })
+    }
+    const recover = () => {
+      if (holding.current || shiftRef.current !== undefined || followSystemPause()) return
+      // Several changes can arrive together. Allow a second interruption without retrying forever.
+      const now = Date.now()
+      if (now - since > 3000) { since = now; attempts = 0 }
+      if (attempts >= 3) return
+      clearTimeout(timer)
+      timer = setTimeout(() => { attempts++; resume(true) }, 100)
+    }
+    el.addEventListener('pause', recover)
+    return () => { stopped = true; clearTimeout(timer); el.removeEventListener('pause', recover) }
+  }, [phase, wanted, requested, round, hls, audioOnly, roomId])
   useEffect(() => {
     const el = soundElement()
     if (phase !== 'playing' || !audible || !el || !('mediaSession' in navigator)) return
     const keys = claimMediaKeys(navigator.mediaSession, {
       next: () => catchUpRef.current(),
       pause: () => {
+        // The pause action carries no source. Keep the handler installed to suppress the browser default.
+        if (!round && shiftRef.current === undefined && !followSystemPause()) return
         const since = plays.current
         void window.api.player.command({ roomId, action: 'pause' }).catch(err => toast(errorMessage(err)))
         // Played again (even paused once more since) or closed some other way in between: the key brings nothing back.

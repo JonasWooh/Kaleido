@@ -62,7 +62,7 @@ export class PlayerViewService {
   }
   playbackState(): PlaybackState {
     const policy = this.policy.snapshot()
-    return { mode: policy.mode, limit: this.policy.limit, revision: this.revision, rooms: [...this.sessions.values()].map(s => ({
+    return { mode: policy.mode, limit: this.policy.limit, canRestoreSound: this.policy.canRestoreSound, soloRoom: this.policy.soloRoom, revision: this.revision, rooms: [...this.sessions.values()].map(s => ({
       roomId: s.roomId, title: this.deps.room(s.roomId)?.anchorName || `直播间 ${s.roomId}`,
       playing: policy.playing.includes(s.roomId), listening: policy.listening.includes(s.roomId),
       ...(s.ui?.shift ? { replaying: true } : {}),
@@ -76,9 +76,12 @@ export class PlayerViewService {
   // Lowering the user limit governs admission; already admitted rooms retain their reconnect slot.
   get streamLimit(): number | null { return this.limit === null ? null : Math.max(this.limit, this.policy.snapshot().playing.length) }
   setLimit(limit: number | null): PlaybackState { this.policy.setLimit(limit); this.publishPlayback(); return this.playbackState() }
-  muteAll(): void {
-    for (const session of this.sessions.values()) session.resumeSound = false
-    this.policy.muteAll()
+  muteAll(restore = false): void {
+    if (restore === true) this.policy.restoreSound()
+    else if (restore === false) {
+      for (const session of this.sessions.values()) session.resumeSound = false
+      this.policy.muteAll()
+    } else return
     this.applyPolicy()
   }
   report(sender: WebContents, state: PlayerUiState): void {
@@ -108,7 +111,7 @@ export class PlayerViewService {
     // The 播放 key brings back only a room it stopped; one already playing is not started again.
     const resume = command.action === 'play' && command.resume === true
     if (resume && session.requested) return
-    if (!['play', 'pause', 'mute', 'catchup', 'audio', 'volume', 'quality', 'latency', 'enhancement', 'interpolation', 'compare', 'switch-line', 'codec', 'shift'].includes(command.action)) return
+    if (!['play', 'pause', 'mute', 'solo', 'catchup', 'audio', 'volume', 'quality', 'latency', 'enhancement', 'interpolation', 'compare', 'switch-line', 'codec', 'shift'].includes(command.action)) return
     if (command.action === 'shift') {
       if (typeof command.tape !== 'string' || !command.tape) return
       // A late End from a previous broadcast must not displace the room that is playing now.
@@ -120,6 +123,10 @@ export class PlayerViewService {
     if (command.action === 'volume' && (!Number.isFinite(command.value) || command.value < 0 || command.value > 1)) return
     if (command.action === 'quality' && !session.ui?.qualities.some(q => q.qn === command.value)) return
     if (command.action === 'latency' && !['low', 'normal', 'stable'].includes(command.value)) return
+    if (command.action === 'solo') {
+      if (typeof command.value === 'boolean') { this.policy.soloListen(command.roomId, command.value); this.applyPolicy() }
+      return
+    }
     if (command.action === 'mute') { this.policy.listen(command.roomId); this.applyPolicy(); return }
     const toLive = command.action === 'shift' && command.value === null
     if (!session.requested && (command.action === 'play' || toLive)) {
@@ -138,7 +145,7 @@ export class PlayerViewService {
     }
     // The player hears of a pause asked for by hand before the policy takes its picture away: 回看 keeps the place then.
     if (command.action === 'pause') {
-      if (session.requested) session.resumeSound = session.value.listening
+      if (session.requested) session.resumeSound = this.policy.isSelected(command.roomId)
       player.send(IPC.playerCommand, command); this.policy.pause(command.roomId); this.applyPolicy(); return
     }
     player.send(IPC.playerCommand, command)
@@ -260,7 +267,7 @@ export class PlayerViewService {
     clearTimeout(s.detachTimer)
     this.sessions.delete(roomId); this.policy.pause(roomId)
     s.value = { roomId, variant: 'column', revision: this.revision, listening: false }
-    this.publish(s); this.publishPlayback()
+    this.publish(s); this.applyPolicy()
   }
   reset(): void { this.refused.clear(); for (const id of [...this.sessions.keys()]) this.destroySession(id); this.policy.reset(); this.publishPlayback() }
   dispose(): void { this.disposed = true; this.surfaces.clear(); this.reset() }

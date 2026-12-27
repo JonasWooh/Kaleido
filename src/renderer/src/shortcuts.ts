@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react'
 
 /** Shown in Settings. Ctrl+R / Ctrl+Shift+R reload the window in the main process, which asks first when work would be lost. */
 export const SHORTCUTS: [keys: string, action: string][] = [
+  ['Ctrl+F', '在当前房间查找弹幕或昵称'],
+  ['Ctrl+Shift+T', '重新打开刚关闭的直播间'],
   ['Ctrl+L', '定位到房间号输入框；聚焦时打开直播导航'],
   ['Ctrl+Tab', '切换到下一个直播间，加 Shift 切换到上一个'],
   ['Alt+1 … 9', '定位到第 1–9 个直播间的输入框'],
@@ -20,8 +22,19 @@ export const SHORTCUTS: [keys: string, action: string][] = [
   ['Esc', '关闭最上层的面板或对话框'],
 ]
 
+// The drawer stays mounted inside a hidden, inert container after it closes.
+function modalOpen(): boolean {
+  return [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].some(element => {
+    if (element.closest('[hidden], [inert]')) return false
+    const bounds = element.getBoundingClientRect()
+    return bounds.width > 0 && bounds.height > 0 && getComputedStyle(element).visibility !== 'hidden'
+  })
+}
+
 /** Window-level shortcuts. `closeTop` returns whether it closed something. */
 export function useShortcuts(actions: {
+  findMessages: () => void
+  reopenRoom: () => void
   focusJoin: () => void
   toggleWall: () => void
   refreshWall: (roomId: number) => void
@@ -51,13 +64,7 @@ export function useShortcuts(actions: {
       const plainCtrl = event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
       const plainAlt = event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey
       if (plainAlt && event.code === 'KeyW') {
-        // A panel that is closing (its container already hidden and inert, still on screen for its exit) blocks nothing:
-        // counting it kept Alt+W from working for a while after the room list drawer was closed.
-        const modalOpen = [...document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')].some(element => {
-          const bounds = element.getBoundingClientRect()
-          return bounds.width > 0 && bounds.height > 0 && getComputedStyle(element).visibility !== 'hidden' && !element.closest('[hidden], [inert]')
-        })
-        if (modalOpen) return
+        if (modalOpen()) return
         event.preventDefault()
         latest.current.toggleWall()
         return
@@ -66,6 +73,15 @@ export function useShortcuts(actions: {
       if (plainAlt && event.code === 'KeyD') {
         event.preventDefault()
         latest.current.toggleDynamics()
+        return
+      }
+      if ((plainCtrl && event.code === 'KeyF') || (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === 'KeyT')) {
+        if (modalOpen() || document.querySelector(':popover-open:not(.app-tooltip)')) return
+        event.preventDefault()
+        if (!event.repeat) {
+          if (event.code === 'KeyF') latest.current.findMessages()
+          else latest.current.reopenRoom()
+        }
         return
       }
       if (plainCtrl && event.code === 'KeyL') {

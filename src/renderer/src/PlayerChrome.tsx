@@ -17,7 +17,7 @@ import { ListenButton } from './ListenButton'
 import { PictureDanmaku, PictureDanmakuControls } from './PictureDanmaku'
 import { PlayerDiagnostics } from './PlayerDiagnostics'
 import { errorMessage, toast } from './toasts'
-import { PLAYER_HEIGHT, playerHeight, useSharedPreference } from './playerPreferences'
+import { PLAYER_HEIGHT, usePlayerHeight } from './playerPreferences'
 const { default: DEFAULT_HEIGHT, min: MIN_HEIGHT, max: MAX_HEIGHT } = PLAYER_HEIGHT
 const LATENCY = { low: { label: '低延迟' }, normal: { label: '标准' }, stable: { label: '稳定' } }
 type UiCommand<T = PlayerCommand> = T extends PlayerCommand ? Omit<T, 'roomId'> : never
@@ -54,8 +54,8 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
   const root = useRef<HTMLDivElement>(null)
   const cancelResize = useRef<() => void>(undefined)
   useEffect(() => () => cancelResize.current?.(), [])
-  /** Picture height in px, shared by all columns: set on one, every other column follows. CSS also caps it at 16:9 of the column width. */
-  const height = useSharedPreference(playerHeight)
+  /** Only this room changes height. CSS also caps it at 16:9 of the column width. */
+  const [height, saveHeight] = usePlayerHeight(roomId)
   const heightRef = useRef(height)
   heightRef.current = height
   const drag = useRef<{ pointer: number; y: number; height: number; moved: boolean }>(undefined)
@@ -65,7 +65,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     if (element) cancelResize.current = queuePlayerLayoutWrite(element, () => element.style.setProperty('--player-h', `${value}px`))
     if (save) {
       heightRef.current = value
-      playerHeight.write(value)
+      saveHeight(value)
     }
   }
   const cancelDrag = (pointer: number): void => {

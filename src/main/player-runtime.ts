@@ -52,7 +52,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, shif
   })
   handleWithEvent(IPC.playerUiState, (_event, roomId?: number) => ({ ok: true, data: playerView.uiState(roomId) }))
   handle(IPC.playbackState, () => playerView.playbackState())
-  handle(IPC.playbackMuteAll, () => playerView.muteAll())
+  handle(IPC.playbackMuteAll, (restore?: boolean) => playerView.muteAll(restore))
   handle(IPC.playbackMode, async (mode: PlaybackMode) => {
     await sessionReady
     await settings.update({ playbackMode: mode })

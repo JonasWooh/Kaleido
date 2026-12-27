@@ -184,7 +184,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'player:view-state': (_event, id) => views.state(id), 'player:ui-state': (_event, id) => views.uiState(id),
     'player:playback-state': () => views.playbackState(), 'player:playback-mode': (_event, mode) => views.setMode(mode),
     'player:playback-limit': (_event, limit) => views.setLimit(limit),
-    'player:mute-all': () => views.muteAll(),
+    'player:mute-all': (_event, restore) => views.muteAll(restore),
     'player:ui-report': (event, state) => { if (round) console.log('ROUND UI',state.roomId,state.phase,state.message ?? ''); return views.report(event.sender, state) },
     'player:command': (event, command) => {
       const next = gates.gateSwitch(command, { fromWindow: !!uiWindow(event.sender), diagnostics: id => proxy.diagnostics(id),

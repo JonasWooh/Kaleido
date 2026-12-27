@@ -901,8 +901,10 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     }, distance <= QUICK_EDGE ? 95 : 140)
   }
 
+  const restoreSound = playback.canRestoreSound && playback.soloRoom === undefined
+  const muteLabel = restoreSound ? '恢复收听' : '全部静音'
   function muteAll(): void {
-    void window.api.player.muteAll().catch(error => toast(errorMessage(error)))
+    void window.api.player.muteAll(restoreSound).catch(error => toast(errorMessage(error)))
   }
 
   const movingRoom = moving && rooms.find(room => room.info.roomId === moving.room)
@@ -954,7 +956,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
         const liveOnly = event.target.checked
         arrange(() => updateWallPreferences({ liveOnly }))
       }}/>只看开播中</label>
-      <button type="button" onClick={muteAll} aria-label="全部静音" title="全部静音" disabled={!playback.rooms.some(room => room.listening)}>{playback.rooms.some(room => room.listening) ? <VolumeX size={16}/> : <Volume2 size={16}/>}<span className="wall-bar-label">全部静音</span></button>
+      <button type="button" onClick={muteAll} aria-label={muteLabel} title={muteLabel} disabled={!restoreSound && !playback.rooms.some(room => room.listening)}>{playback.rooms.some(room => room.listening) ? <VolumeX size={16}/> : <Volume2 size={16}/>}<span className="wall-bar-label">{muteLabel}</span></button>
       <PlaybackMenu compact/>
       <button type="button" aria-label={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} title={windowFullscreen ? '退出窗口全屏' : '窗口全屏'} onClick={() => toggleWindowFullscreen('wall')}>
         {windowFullscreen ? <Shrink size={16}/> : <Expand size={16}/>}<span className="wall-bar-label">窗口全屏</span>

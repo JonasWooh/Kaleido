@@ -12,6 +12,7 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
   const heading = useSyncExternalStore(subscribeWallMorph, wallHeading)
   const wall = view === 'wall' || heading === 'wall'
   const state = usePlayback(), id = useId()
+  const restoreSound = state.canRestoreSound && state.soloRoom === undefined
   const button = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [position, setPosition] = useState<CSSProperties>()
@@ -104,7 +105,8 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
         <input type="number" min={1} step={1} aria-label="自定义播放上限" value={customLimit} onChange={e => setCustomLimit(e.target.value)}/><small>路</small><button type="submit" disabled={busy || !validPlaybackLimit(Number(customLimit)) || Number(customLimit) === state.limit}>应用</button>
       </form>}
       {state.limit !== null && playing > state.limit && <p className="playback-limit-hint">已有画面继续播放</p>}
-      <div className="playback-sources"><div className="playback-sources-caption"><span>收听</span><small>{audible.length ? `${audible.length} 路` : '未开启声音'}</small></div>
+      <div className="playback-sources"><div className="playback-sources-caption"><span>收听 · {audible.length ? `${audible.length} 路` : '未开启声音'}</span>
+        {(restoreSound || audible.length > 0) && <button type="button" className="text-btn" onClick={() => void window.api.player.muteAll(restoreSound).catch(err => toast(errorMessage(err)))}>{restoreSound ? '恢复收听' : '全部静音'}</button>}</div>
         {state.rooms.filter(r => r.playing).map(room => <button type="button" className="playback-source" key={room.roomId} data-listen-room={room.roomId} aria-pressed={room.listening} onClick={() => playerCommand(room.roomId, 'mute')}>
           {room.listening ? <Volume2 size={16}/> : <VolumeX size={16}/>}<span>{room.title}</span>{room.listening && <span className="sound-bars" aria-hidden><i/><i/><i/></span>}
         </button>)}

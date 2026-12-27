@@ -10,6 +10,8 @@ export const STORAGE_KEYS = {
   playerVolume: 'player.volume.v1',
   playerQuality: 'player.qn.v1',
   playerHeight: 'player.height.v1',
+  /** Local to this Mac and its audio devices. */
+  systemPause: 'player.systemPause.v1',
   /** 超分: the strength last chosen, for every room (never the mode: that is off until chosen again). Belongs to this computer's graphics card, so the settings transfer does not carry it. */
   wallLayout: 'wall.layout.v1',
   wallMain: 'wall.main.v1',

@@ -596,7 +596,7 @@ module.exports = async context => {
   await ui.click(`${slot(201)} .room-header .focus-toggle`); await ui.wait(`document.querySelector('${slot(201)}.is-focused') && !document.documentElement.classList.contains('focus-morphing')`)
   await ui.evaluate('window.landing={};void 0')
   await ui.click(`${slot(201)} .focus-exit`); await ui.wait('!document.querySelector(".app.is-focus") && !document.documentElement.classList.contains("focus-morphing")')
-  const landing = await ui.evaluate('(()=>{window.landingObserver.disconnect();document.startViewTransition=undefined;localStorage.removeItem("player.height.v1");return window.landing})()')
+  const landing = await ui.evaluate('(()=>{window.landingObserver.disconnect();document.startViewTransition=undefined;return window.landing})()')
   const reducedMotion = await ui.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
   const stage = reducedMotion ? await ui.evaluate(`(()=>{const r=document.querySelector('${slot(201)} .room-column .live-player-stage')?.getBoundingClientRect();return r?[r.x,r.y,r.width,r.height]:null})()`) : landing.stage
   assert(stage, 'the column picture is mounted after leaving focus')
@@ -613,7 +613,7 @@ module.exports = async context => {
   await same('focus and back with the transition')
   // The usual height again for what follows.
   await heightKeys('ArrowUp'); await ui.wait(`${grip}.getAttribute('aria-valuenow') === ${JSON.stringify(usualHeight)}`)
-  await ui.evaluate('localStorage.removeItem("player.height.v1");document.activeElement?.blur();void 0')
+  await ui.evaluate('localStorage.removeItem("player.height.v1.201");document.activeElement?.blur();void 0')
   await ui.settled()
 
   // The panels over the picture: the drawer and a modal dialog leave the picture in view and playing (the page draws no
@@ -814,7 +814,7 @@ module.exports = async context => {
   await inPlace(201, 'column 201', 'taken back, the picture is in its column again')
   assert.equal(await columnHeight(), heldHeight, 'and the same height again')
   await heightKeys('ArrowUp'); await ui.wait(`${grip}.getAttribute('aria-valuenow') === ${JSON.stringify(usualHeight)}`)
-  await ui.evaluate('localStorage.removeItem("player.height.v1");document.activeElement?.blur();void 0')
+  await ui.evaluate('localStorage.removeItem("player.height.v1.201");document.activeElement?.blur();void 0')
   await until(() => ui.evaluate(`${video(201)}.currentTime>${startTime + 0.1}`), 'video advances across moves')
 
   // The always-on-top window can show the same player under its messages, as an option. The picture is a page this page
@@ -896,6 +896,11 @@ module.exports = async context => {
   assert.ok(narrowBar.width <= 340, 'the column is at its narrowest'); assert.equal(narrowBar.quality, '1080P 原画')
   assert.ok(narrowBar.items[0].left >= 0 && narrowBar.items.at(-1).right <= narrowBar.width && narrowBar.items.every((item, index) => !index || item.left >= narrowBar.items[index - 1].right), `the controls fit the bar of the narrowest column: ${JSON.stringify(narrowBar)}`)
   await resizeSecond('Home')
+  const otherHeight = `document.querySelector('${second} .live-player-resize').getAttribute('aria-valuenow')`
+  const initialOther = await ui.evaluate(otherHeight)
+  await heightKeys('ArrowDown'); await ui.wait(`${grip}.getAttribute('aria-valuenow') === '280'`)
+  assert.equal(await ui.evaluate(otherHeight), initialOther, 'each column keeps its own picture height')
+  await heightKeys('ArrowUp'); await ui.wait(`${grip}.getAttribute('aria-valuenow') === ${JSON.stringify(usualHeight)}`)
   // What is heard: the page mutes each room's own element, in the order the main process says (playerRegistry.ts).
   const muted = id => ui.evaluate(`${video(id)}.muted`)
   await ui.click(second + ' .listen-toggle')
@@ -910,6 +915,16 @@ module.exports = async context => {
   await ui.wait(`!${video(201)}.muted && !${video(202)}.muted`)
   await checkSoundBars()
   await escapePopover()
+  const ear = await centre(second + ' .listen-toggle')
+  win.webContents.sendInputEvent({ type: 'mouseMove', ...ear }); await ui.frames()
+  win.webContents.sendInputEvent({ type: 'mouseDown', ...ear, button: 'left', clickCount: 1 })
+  await ui.wait(`${video(201)}.muted && !${video(202)}.muted`)
+  win.webContents.sendInputEvent({ type: 'mouseUp', ...ear, button: 'left', clickCount: 1 })
+  await ui.wait(`!${video(201)}.muted && !${video(202)}.muted`)
+  await ui.evaluate('window.api.player.muteAll()')
+  await ui.wait(`${video(201)}.muted && ${video(202)}.muted`)
+  await ui.evaluate('window.api.player.muteAll(true)')
+  await ui.wait(`!${video(201)}.muted && !${video(202)}.muted`)
   // In the picture window the room's own element goes on sounding; the window's mirror is silent.
   await ui.click(second + ' [aria-label=小窗播放]')
   await until(() => views.state(202).variant === 'popout' && Boolean(context.popoutChild()), 'second room moves to picture window')
@@ -1069,7 +1084,9 @@ module.exports = async context => {
   const beforeRapid = roomConnections.get(202)
   // The media keys' handlers as the browser gets them, to press them as the system would (nothing is heard now, so
   // they are set again once something is).
-  await ui.evaluate(`(()=>{const media=navigator.mediaSession,set=media.setActionHandler
+  await ui.evaluate(`(()=>{Object.defineProperty(navigator,'platform',{value:'MacIntel',configurable:true})
+    localStorage.removeItem('player.systemPause.v1')
+    const media=navigator.mediaSession,set=media.setActionHandler
     media.setActionHandler=function(action,handler){if(action==='pause')window.pauseMedia=handler;if(action==='play')window.playMedia=handler;return set.call(this,action,handler)}
     window.restoreMedia=()=>{delete media.setActionHandler;delete window.pauseMedia;delete window.playMedia}})()`)
   await ui.evaluate('[202,203].forEach(id=>document.querySelector(`.room-slot[data-room-id="${id}"] .player-toggle`).click())')
@@ -1081,6 +1098,14 @@ module.exports = async context => {
   try {
     if (!views.playbackState().rooms.find(room => room.roomId === 203)?.listening) await ui.click(`${slot(203)} .listen-toggle`)
     await ui.wait('typeof window.pauseMedia==="function" && typeof window.playMedia==="function"')
+    // Same media action as a device change on macOS, then a native pause independent of the action.
+    const connectionsBeforePause = roomConnections.get(203)
+    await ui.evaluate(`window.pauseMedia({action:'pause'});${video(203)}.pause()`)
+    await delay(250)
+    await ui.wait(`!${video(203)}.paused`)
+    assert.equal(views.canStream(203), true)
+    assert.equal(roomConnections.get(203), connectionsBeforePause)
+    await ui.evaluate("localStorage.setItem('player.systemPause.v1','true')")
     const secondLevel = views.uiState(202)?.volume?.volume
     await ui.evaluate('window.api.player.command({roomId:202,action:"volume",value:0}).then(()=>true)')
     await until(() => views.uiState(202)?.volume?.volume === 0, 'the second room is silent')
@@ -1092,7 +1117,7 @@ module.exports = async context => {
     await delay(500)
     assert.deepEqual([views.uiState(202)?.phase, views.uiState(203)?.phase, views.canStream(203)], ['playing', 'paused', false], 'the 播放 key does not take the one picture back')
     if (secondLevel !== undefined) await ui.evaluate(`window.api.player.command({roomId:202,action:"volume",value:${secondLevel}}).then(()=>true)`)
-  } finally { await ui.evaluate('window.restoreMedia?.();delete window.restoreMedia;void 0') }
+  } finally { await ui.evaluate("delete navigator.platform;localStorage.removeItem('player.systemPause.v1');window.restoreMedia?.();delete window.restoreMedia;void 0") }
   for (const roomId of [202, 203]) await ui.click(`${slot(roomId)} [aria-label=关闭直播间]`)
   await until(() => closed(202) && closed(203), 'rapid switch cleanup')
   await ui.wait('!document.querySelector(".room-slot") && !document.querySelector(".player-source")')

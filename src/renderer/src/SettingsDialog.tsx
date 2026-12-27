@@ -10,11 +10,13 @@ import { RecorderSettings } from './RecorderSettings'
 import { Modal, type ModalHandle } from './Modal'
 import { SettingsAbout } from './SettingsAbout'
 import { UpdateMark } from './UpdateNotice'
+import { SettingsFind } from './SettingsFind'
 import { SettingsGuide } from './SettingsGuide'
 import { SettingsTransfer } from './SettingsTransfer'
 import { PaymentSetting } from './PaymentSetting'
 import { bubbleTextColor, normalizeDisplay, validBubbleColor } from './displayPreferences'
 import { Bell, BookOpen, Check, Database, Info, Keyboard, Layers3, ListFilter, MessageSquareText, Monitor, MonitorPlay, Moon, Palette, PanelTop, ShieldCheck, Sun } from '@icons'
+import { followSystemPause, onMac, saveSystemPause } from './mediaKeys'
 import { SHORTCUTS } from './shortcuts'
 import { MAX_LIVE_POLL_SECONDS, MIN_LIVE_POLL_SECONDS, normalizeLiveReminders, type LiveReminderPosition } from '@shared/live'
 import { MAX_DYNAMIC_POLL_SECONDS, MIN_DYNAMIC_POLL_SECONDS, REMINDABLE_KINDS, REMINDABLE_LABELS, normalizeDynamicReminders } from '@shared/dynamics'
@@ -68,6 +70,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const [blockedWords, setBlockedWords] = useState(preferences.blockedKeywords.join('\n')), [blockedPeople, setBlockedPeople] = useState(userLines(preferences.blockedUsers))
   const [markedWords, setMarkedWords] = useState(preferences.highlightKeywords.join('\n')), [markedPeople, setMarkedPeople] = useState(userLines(preferences.highlightUsers))
   const [chatFont, setChatFont] = useState(preferences.chatFontSize), [compact, setCompact] = useState(preferences.chatCompact), [showTime, setShowTime] = useState(preferences.showMessageTime)
+  const [systemPause, setSystemPause] = useState(followSystemPause)
   const [restorePlayers, setRestorePlayers] = useState(preferences.restorePlayers)
   const [mentions, setMentions] = useState(preferences.highlightMentions)
   const [alerts, setAlerts] = useState(preferences.highlightAlerts)
@@ -147,7 +150,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const valid = !Object.values(problems).some(Boolean)
   // Everything 保存 writes, as typed. Esc or a click on the backdrop with any of it changed asks first (取消 does not:
   // it says what it does). Compared only when asked to close, so typing costs nothing.
-  const draft = [blockedWords, blockedPeople, markedWords, markedPeople, chatFont, compact, showTime, restorePlayers, mentions, alerts, fullSpeed,
+  const draft = [blockedWords, blockedPeople, markedWords, markedPeople, chatFont, compact, showTime, restorePlayers, systemPause, mentions, alerts, fullSpeed,
     sentLimit, enabled, blockLotteryDanmaku, seconds, keepDays, messageLimit, hints, merge, mergeSeconds, minCount, maxGap, giftMode, giftThreshold,
     ticker, tickerFree, tickerSeconds, lotteryIcon, lotteryPopup, customBubble, bubbleColor, reminders, pollSeconds, dynamicReminders, dynamicPoll]
   const [openedDraft] = useState(() => JSON.stringify(draft))
@@ -207,6 +210,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
       if (JSON.stringify(dynamic) !== JSON.stringify(normalizeDynamicReminders(settings.dynamicReminders))) patch.dynamicReminders = dynamic
       await onSave(patch, normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftDisplayMode:giftMode,giftInlineMinGold:inlineMinGold ?? preferences.giftInlineMinGold,giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,highlightMentions:mentions,highlightAlerts:alerts,
         sentHistoryLimit:Number(sentLimit),blockedKeywords:parseWords(blockedWords),blockedUsers:knownUsers(parsedBlocked),highlightKeywords:parseWords(markedWords),highlightUsers:knownUsers(parsedMarked)}))
+      saveSystemPause(systemPause)
       close()
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
     finally { setBusy(false) }
@@ -235,8 +239,8 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
         </div>
       </aside>
       <div className="settings-content">
+        <SettingsFind sections={SECTIONS} label={current.label} select={setSection} busy={busy}/>
         <div className="settings-body" role="tabpanel" aria-label={current.label} key={section}>
-          <h3 className="settings-title">{current.label}</h3>
 
           {section === 'appearance' && <>
             <section className="settings-group">
@@ -357,6 +361,10 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             <h4>启动</h4>
             <label className="entry-setting"><span><strong>重启后恢复打开的画面</strong><small>启动时重新打开上次的画面，会立即占用网络和解码资源</small></span><input type="checkbox" aria-label="重启后恢复打开的画面" checked={restorePlayers} disabled={busy} onChange={e=>setRestorePlayers(e.target.checked)}/></label>
             <p className="hint">播放模式和同时播放数量在顶栏的播放菜单里设置。</p>
+            {onMac() && <>
+              <h4>音频设备</h4>
+              <label className="entry-setting"><span><strong>直播响应系统暂停键</strong><small>开启后，摘下耳机也可能暂停直播</small></span><input type="checkbox" aria-label="直播响应系统暂停键" checked={systemPause} disabled={busy} onChange={e => setSystemPause(e.target.checked)}/></label>
+            </>}
             {/* Windows only: elsewhere nothing slows an app for being in the background. */}
             {/Windows/.test(navigator.userAgent) && <>
               <h4>流畅度</h4>

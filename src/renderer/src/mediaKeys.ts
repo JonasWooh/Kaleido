@@ -1,3 +1,14 @@
+import { STORAGE_KEYS } from '../../shared/storageKeys'
+
+export function onMac(): boolean { return /^Mac/.test(navigator.platform) }
+export function followSystemPause(): boolean {
+  if (!onMac()) return true
+  try { return localStorage.getItem(STORAGE_KEYS.systemPause) === 'true' } catch { return false }
+}
+export function saveSystemPause(value: boolean): void {
+  if (onMac() && value !== followSystemPause()) localStorage.setItem(STORAGE_KEYS.systemPause, String(value))
+}
+
 /** MediaSession belongs to the document. A room may stop or change its title while another room is in front. */
 type Session = Pick<MediaSession, 'metadata' | 'setActionHandler'>
 export interface MediaKeyRoom {

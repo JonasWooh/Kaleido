@@ -1,7 +1,7 @@
 import { isPaying } from './paymentGuard'
 import './styles.css'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
-import { ArrowUpRight, Cctv, CircleAlert, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, RefreshCw, Settings, Sun, Wrench } from '@icons'
+import { ArrowUpRight, Cctv, CircleAlert, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, RefreshCw, Search, Settings, Sun, Wrench } from '@icons'
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
@@ -193,7 +193,7 @@ export default function App() {
     window.api.settings.recordRoom(roomId, on).then(setSettings)
       .catch(err => toast(`${on ? '开始' : '停止'}保存本地记录失败：${errorMessage(err)}`))
   }, [])
-  const { rooms, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending, retryFailed } = useRooms(preferences, settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
+  const { rooms, wallRooms, parkedRooms, columns, join, reopen, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending, retryFailed } = useRooms(preferences, settings?.liveMessageLimit, auth?.loggedIn ? auth.user.uid : 0)
   /** A wall-only room that gets a column may first have to connect again. */
   const keepWallRoom = useCallback((roomId: number) => keepAsColumn(roomId).catch(err => { toast(`加入房间栏失败：${errorMessage(err)}`); throw err }), [keepAsColumn])
   const keepFromWall = useCallback((roomId: number) => { void keepWallRoom(roomId).catch(() => {}) }, [keepWallRoom])
@@ -371,13 +371,19 @@ export default function App() {
   const [leaving, setLeaving] = useState<ReadonlySet<number>>(() => new Set())
   const leavingRef = useRef(leaving)
   leavingRef.current = leaving
+  // Only explicit closes count. No account data, drafts or tasks are carried over.
+  const closed = useMemo(() => ({ stack: [] as { id: number; index: number }[], busy: false }), [selfUid])
   const closeRoom = (roomId: number): void => {
     if (leavingRef.current.has(roomId)) return
     if (isPaying(roomId)) { toast('付款正在处理，请等待结果后再关闭直播间'); return }
+    const index = rooms.findIndex(room => room.info.roomId === roomId)
     setLeaving((current) => new Set(current).add(roomId))
     const finish = (): void => {
       reorder.capturePositions()
-      void leave(roomId).then(() => setPlayerOpen(roomId, false)).catch((err) => toast(`关闭直播间失败：${errorMessage(err)}`)).finally(() => {
+      void leave(roomId).then(() => {
+        setPlayerOpen(roomId, false)
+        if (index >= 0) closed.stack = [...closed.stack.filter(row => row.id !== roomId).slice(-19), { id: roomId, index }]
+      }).catch((err) => toast(`关闭直播间失败：${errorMessage(err)}`)).finally(() => {
         setLeaving((current) => { const next = new Set(current); next.delete(roomId); return next })
       })
     }
@@ -517,7 +523,35 @@ export default function App() {
 
   const joinInput = useRef<HTMLInputElement>(null)
   const refreshingWall = useRef(new Set<number>())
+  function findMessages(roomId?: number) {
+    if (wallActive) return
+    const slot = roomId ? document.querySelector(`.room-slot[data-room-id="${roomId}"]`)
+      : document.querySelector('.room-slot.is-focused') ?? document.activeElement?.closest('.room-slot')
+        ?? document.querySelector('.room-slot:hover') ?? [...document.querySelectorAll('.room-slot')].find(el => {
+          const r = el.getBoundingClientRect()
+          return r.right > 0 && r.left < innerWidth && r.width > 0
+        })
+    const list = slot?.querySelector<HTMLElement>('.event-list')
+    if (!list) return
+    setCommunityTab(undefined)
+    slot?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'instant' })
+    list.dispatchEvent(new Event('find-messages'))
+  }
   useShortcuts({
+    findMessages,
+    reopenRoom: () => {
+      if (wallActive || closed.busy) return
+      const open = new Set([...rooms, ...wallRooms].map(r => r.info.roomId))
+      let last = closed.stack.pop()
+      while (last && open.has(last.id)) last = closed.stack.pop()
+      if (!last) { toast('没有刚关闭的直播间', 'info'); return }
+      const entry = last
+      closed.busy = true
+      void reopen(entry.id, entry.index).then(() => {
+        if (focused !== undefined) switchFocus(entry.id)
+        else requestAnimationFrame(() => spotlightRoom(entry.id))
+      }).catch(err => { closed.stack.push(entry); toast(errorMessage(err)) }).finally(() => { closed.busy = false })
+    },
     switchLayout: (index) => layoutMenu.current?.switchTo(index),
     toggleWall,
     refreshWall: id => {
@@ -854,6 +888,7 @@ export default function App() {
         {roomMenu && rooms.some(room => room.info.roomId === roomMenu.roomId) && <ContextMenu x={roomMenu.x} y={roomMenu.y} label="直播间操作" onClose={closeRoomMenu} items={[
           ...(focused === undefined ? [{ label: '转到该直播间', icon: <ArrowUpRight size={14}/>, run: () => { setCommunityTab(undefined); spotlightRoom(roomMenu.roomId) } }]
             : focused !== roomMenu.roomId ? [{ label: '切换聚焦到这里', icon: <ArrowUpRight size={14}/>, run: () => switchFocus(roomMenu.roomId) }] : []),
+          ...(!wallActive && (focused === undefined || focused === roomMenu.roomId) ? [{ label: '查找弹幕', icon: <Search size={14}/>, run: () => findMessages(roomMenu.roomId) }] : []),
           { label: '在浏览器打开', icon: <ExternalLink size={14}/>, run: () => { window.open(`https://live.bilibili.com/${roomMenu.roomId}`, '_blank', 'noreferrer') } },
           { label: '复制房间号', icon: <Copy size={14}/>, run: () => { window.api.clipboard.copy(String(roomMenu.roomId)).then(() => toast('已复制房间号', 'ok', { duration: 1400 })).catch(err => toast(`复制失败：${errorMessage(err)}`)) } },
           { label: '关闭直播间', icon: <X size={14}/>, danger: true, run: () => requestRoomClose(roomMenu.roomId) },
