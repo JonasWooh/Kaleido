@@ -14,6 +14,8 @@ bun run dev
 
 ## 常用命令
 
+仅修改 README、AGENTS 或 `docs/` 下的说明和文档图片时，校对内容和链接即可。日常代码改动只需 `bun run test:changed`，推送钩子会复用近期通过的相同检查。其余测试命令按需选用。
+
 | 命令 | 用途 |
 | --- | --- |
 | `bun run test:changed` | 按改动运行检查，推送前自动执行 |

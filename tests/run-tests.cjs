@@ -21,10 +21,17 @@ const options = plan ? { suites: plan.suites, repeat: 1 } : mode === 'quick' ? {
 if (plan) {
   console.log(`Changed files: ${plan.files.length} (base ${base.slice(0, 8)})`)
   if (plan.version) console.log('Version check: package.json, README.md and release notes')
-  if (plan.typecheck) console.log('Typecheck + all logic tests:', plan.full.join(', '))
-  else if (plan.logic.length) console.log('Logic tests:', plan.logic.join(', '))
+  if (plan.logic === 'all') console.log('Typecheck + all logic tests:', plan.full.join(', '))
+  else {
+    if (plan.typecheck) console.log('Typecheck: tsconfig.web.json')
+    if (plan.logic.length) console.log(`Logic tests (${plan.logic.length}):`, plan.logic.join(', '))
+  }
   for (const [suite, paths] of Object.entries(plan.reasons)) console.log(`  ${suite} ← ${paths.join(', ')}`)
-  if (!plan.version && !plan.logic.length && !plan.suites.length) console.log('No checks needed: ' + (plan.files.length ? 'documentation only' : 'no changes'))
+  // No work means no report either. In particular, don't evict the last successful code check.
+  if (!plan.version && !plan.typecheck && !plan.logic.length && !plan.suites.length) {
+    console.log('No checks needed: ' + (plan.files.length ? 'documentation only' : 'no changes'))
+    process.exit(0)
+  }
   if (preview) process.exit(0)
 }
 // Keep the logs of a temporary checkout after the hook removes it.
@@ -85,8 +92,9 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
 ;(async () => { try {
   save()
   if (plan?.version) await run('version', 'bun', ['run', 'release', 'version'])
-  const full = mode === 'quick' || mode === 'all' || plan?.typecheck
+  const full = mode === 'quick' || mode === 'all' || plan?.logic === 'all'
   if (full) await run('typecheck', 'bun', ['run', 'typecheck'])
+  else if (plan?.typecheck) await run('typecheck', 'bun', ['run', 'tsc', '--noEmit', '-p', 'tsconfig.web.json'])
   if (full || plan?.logic.length) {
     const tests = full ? [] : plan.logic.map(file => './' + file)
     await run('logic', 'bun', ['test', ...(tests.length === 1 ? [] : ['--parallel=4']), ...tests])

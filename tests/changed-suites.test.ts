@@ -18,9 +18,39 @@ test('documentation, unit tests and version bumps have separate fast paths', () 
   const files = ['tests/shift-scale.test.ts', 'tests/update-mirror.test.ts']
   expect(planFor([...files, 'docs/features.md'])).toMatchObject({ logic: files, suites: [], typecheck: false })
   expect(planFor(files, { deleted: files.slice(0, 1) }).logic).toBe('all')
-  for (const file of ['package.json', 'bun.lock', 'scripts/release.mts', 'src/main/archive.ts', 'tests/support/changes.cjs']) {
+  for (const file of ['package.json', 'bun.lock', 'scripts/release.mts', 'src/main/archive.ts', 'tests/support/changes.cjs', 'docs/example.ts']) {
     expect(planFor([file])).toMatchObject({ typecheck: true, logic: 'all' })
   }
+})
+
+test('renderer edits keep web checks, file readers and mixed tests, with a full fallback across layers', () => {
+  const ui = 'src/renderer/src/useRooms.ts'
+  const plan = planFor([ui, 'README.md'])
+  expect(plan).toMatchObject({ typecheck: true, full: [], suites: ['rooms'] })
+  expect(plan.logic).not.toBe('all')
+  for (const name of ['room-fill', 'ipc-handler', 'style-surface', 'ui-text-rules', 'palette']) {
+    expect(plan.logic).toContain('tests/' + name + '.test.ts')
+  }
+  expect(plan.logic).not.toContain('tests/update-mirror.test.ts')
+  const renderer = 'src/renderer/src/'
+  const other = planFor(['ErrorBoundary.tsx', 'displayPreferences.ts', 'roomEvents.ts'].map(name => renderer + name))
+  for (const name of ['error-boundary', 'community', 'app-shell']) expect(other.logic).toContain('tests/' + name + '.test.ts')
+  // app-shell imports sendEcho, which in turn imports roomEvents.
+  expect(planFor([renderer + 'roomEvents.ts']).logic).toContain('tests/app-shell.test.ts')
+  const unit = 'tests/rooms.test.ts'
+  expect(plan.logic).not.toContain(unit)
+  expect(planFor([ui, unit]).logic).toContain(unit)
+  for (const file of ['src/shared/types.ts', 'src/main/rooms.ts', 'src/preload/index.ts', 'src/renderer/src/env.d.ts']) {
+    expect(planFor([ui, file])).toMatchObject({ typecheck: true, logic: 'all', full: [file] })
+  }
+  expect(planFor([ui], { deleted: [ui] }).logic).toBe('all')
+})
+
+test('dedicated test inputs select their consumers once and do not start unrelated scenarios', () => {
+  const inputs = ['tests/fixtures/dynamics/feed.json', 'tests/dynamics.test.ts', 'tests/ui-text-known.json',
+    'tests/research/stream-prefix.ts', 'tests/research/video-in-dom/summary.cjs', 'tests/support/page-probe.cjs']
+  expect(planFor(inputs)).toMatchObject({ typecheck: false, suites: [],
+    logic: ['dynamics', 'stream-prefix-research', 'test-support', 'ui-text-rules', 'video-in-dom-summary'].map(name => 'tests/' + name + '.test.ts') })
 })
 
 test('styles retain file-based checks and both hover passes without recording video', () => {
@@ -31,7 +61,9 @@ test('styles retain file-based checks and both hover passes without recording vi
     'tests/style-surface.test.ts', 'tests/ui-text-rules.test.ts'])
   expect(plan.suites).toEqual(['hover', 'hoverplayer'])
   const mix = planFor(['src/renderer/src/App.tsx', css, 'tests/integration/hover.cjs'])
-  expect(mix).toMatchObject({ typecheck: true, logic: 'all', suites: ['fit', 'hover', 'hoverplayer'] })
+  expect(mix).toMatchObject({ typecheck: true, full: [], suites: ['fit', 'hover', 'hoverplayer'] })
+  expect(mix.logic).toContain('tests/ipc-handler.test.ts')
+  expect(mix.logic).toEqual([...new Set(mix.logic)])
   expect(mix.reasons.hover).toEqual(['src/renderer/src/App.tsx', css, 'tests/integration/hover.cjs'])
 })
 
@@ -104,6 +136,19 @@ test('ordinary components keep layout, hover and relevant feature coverage', () 
   expect(forChanges(['src/main/bili/revenue.ts', 'src/main/sc-reservations.ts'])).toEqual(['payment'])
 })
 
+test('specialized surfaces select the scenarios that actually open them', () => {
+  const renderer = 'src/renderer/src/'
+  expect(forChanges([renderer + 'FollowEgg.tsx'])).toEqual(['egg'])
+  expect(forChanges([renderer + 'OnboardingTour.tsx'])).toEqual(['shell'])
+  expect(forChanges([renderer + 'FocusDivider.tsx'])).toEqual(['hover', 'interaction'])
+  for (const file of ['DynamicDetail.tsx', 'ReplyEmotePicker.tsx', 'ImageViewer.tsx', 'styles/viewer.css']) {
+    expect(forChanges([renderer + file]), file).toEqual(['dynamics'])
+  }
+  // The feed and shared styles still need the general walks, including in a mixed change.
+  expect(forChanges([renderer + 'DynamicsFeed.tsx', renderer + 'DynamicDetail.tsx'])).toEqual(['fit', 'hover', 'dynamics'])
+  expect(forChanges([renderer + 'styles/onboarding.css', renderer + 'FollowEgg.tsx'])).toEqual(['egg', 'hover', 'hoverplayer'])
+})
+
 test('each background scenario selects itself, including shared and differently named entries', () => {
   const entries = readdirSync(join(import.meta.dir, 'integration')).map(file => 'tests/integration/' + file)
   entries.push('tests/research/player-round-local.cjs')
@@ -153,6 +198,9 @@ test('only recent successful checks on identical inputs can be reused', () => {
     writeFileSync(join(dir, 'a.ts'), 'one')
     const key = fingerprint(dir, plan, {})
     expect(key).toBeTruthy()
+    const withDocs = { ...plan, files: [...plan.files, 'README.md', 'AGENTS.md', 'docs/notes.md'] }
+    expect(fingerprint(dir, withDocs, {})).toBe(key)
+    expect(fingerprint(dir, { ...withDocs, version: true }, {})).toBeNull()
     expect(fingerprint(dir, plan, { KALEIDO_TEST_GPU: '1' })).toBeNull()
     expect(fingerprint(dir, { ...plan, base: 'other' }, {})).not.toBe(key)
     writeFileSync(join(dir, 'a.ts'), 'two')

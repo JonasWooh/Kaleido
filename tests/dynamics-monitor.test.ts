@@ -36,7 +36,15 @@ class MemoryStore implements DynamicsPersistence {
   get() { return structuredClone(this.data) }
   save(data: DynamicsData) { this.data = structuredClone(data) }
 }
-const settle = () => new Promise(resolve => setTimeout(resolve, 2))
+// Only the in-memory gateway's promise chain needs to settle.
+const settle = () => new Promise<void>(resolve => setImmediate(resolve))
+
+// Join a round already started by the timer. A missing timer must fail before poll() can start one.
+function advanceToPoll(monitor: DynamicsMonitor, ms: number) {
+  jest.advanceTimersByTime(ms)
+  expect(monitor.state().checking).toBe(true)
+  return monitor.poll()
+}
 const ON = { ...DEFAULT_DYNAMIC_REMINDERS, enabled: true }
 const FAVORITES = [{ roomId: 1, name: '甲' }, { roomId: 2, name: '乙' }]
 
@@ -409,22 +417,22 @@ test('a "not logged in" the login check does not confirm is a failed round, and 
 })
 
 test('after a "not logged in" the login check did not confirm, the next round waits five minutes rather than the interval', async () => {
-  jest.useFakeTimers()
-  const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve() }
   const gateway = new FakeGateway(), store = new MemoryStore()
   store.data = { ...emptyDynamicsData({ 1: 1001 }), account: 10, baseline: '100' }
   let checks = 0
   const monitor = new DynamicsMonitor({ gateway, store, uid: () => 10, resolveUid: async () => 1001, loginRejected: async () => { checks++ },
     publish: () => {}, notify: () => {}, random: () => 0.5, pause: async () => {}, publishMs: 0, log: () => {} })
+  jest.useFakeTimers()
   try {
     monitor.configure(ON); monitor.setFavorites([FAVORITES[0]])
     gateway.error = new BiliApiError(-101, '账号未登录')
-    jest.advanceTimersByTime(1500); await flush()
+    await advanceToPoll(monitor, 1500)
     expect([gateway.calls, checks]).toEqual([['update:100'], 1])
     // The interval is two minutes; past it, nothing yet.
-    jest.advanceTimersByTime(4 * 60_000); await flush()
+    jest.advanceTimersByTime(4 * 60_000)
+    expect(monitor.state().checking).toBeUndefined()
     expect(gateway.calls).toHaveLength(1)
-    jest.advanceTimersByTime(60_000); await flush()
+    await advanceToPoll(monitor, 60_000)
     expect(gateway.calls).toHaveLength(2)
     expect(checks).toBe(2)
   } finally { monitor.dispose(); jest.useRealTimers() }
@@ -998,6 +1006,7 @@ test('the first check of a run follows the favorites at once instead of waiting 
   const states: DynamicsState[] = []
   const monitor = new DynamicsMonitor({ gateway, store, uid: () => 10, resolveUid: async () => 1001, publish: state => states.push(state), notify: () => {},
     random: () => 0.5, pause: async () => {}, publishMs: 0, log: () => {} })
+  jest.useFakeTimers()
   try {
     monitor.configure(ON)
     // The last check of an earlier run is shown until this run's first one ends.
@@ -1006,7 +1015,10 @@ test('the first check of a run follows the favorites at once instead of waiting 
     await monitor.poll()
     expect(gateway.calls).toEqual([])
     monitor.setFavorites([{ roomId: 1, name: '甲' }])
-    await new Promise(resolve => setTimeout(resolve, 800))
+    jest.advanceTimersByTime(499)
+    expect(monitor.state().checking).toBeUndefined()
+    expect(gateway.calls).toEqual([])
+    await advanceToPoll(monitor, 1)
     expect(gateway.calls).toEqual(['update:100'])
     expect(monitor.state().checkedAt).toBeGreaterThan(123)
     expect(store.data.checkedAt).toBe(monitor.state().checkedAt)
@@ -1016,9 +1028,13 @@ test('the first check of a run follows the favorites at once instead of waiting 
     // Later favorites changes leave the schedule alone.
     gateway.calls = []
     monitor.setFavorites([{ roomId: 1, name: '甲' }, { roomId: 2, name: '乙' }])
-    await new Promise(resolve => setTimeout(resolve, 800))
+    await Promise.resolve() // resolve the new favorite's uid
+    jest.advanceTimersByTime(ON.pollSeconds * 1000 - 1)
+    expect(monitor.state().checking).toBeUndefined()
     expect(gateway.calls).toEqual([])
-  } finally { monitor.dispose() }
+    await advanceToPoll(monitor, 1)
+    expect(gateway.calls).toEqual(['update:100'])
+  } finally { monitor.dispose(); jest.useRealTimers() }
 })
 
 test('notifications follow current subscriptions even during a feed read', async () => {

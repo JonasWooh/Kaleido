@@ -336,8 +336,8 @@ test('the recent list is not waited for long, not asked for without a login, and
     const manager = new RoomManager({ ensureChecked: async () => {}, uid } as any, { get: () => '' } as any, value => batches.push(...value), () => {}, undefined, undefined, undefined, recent)
     const next = pending.length
     manager.join({ ...roomInfo })
-    await Bun.sleep(0); pending[next].resolve({ address: 'wss://example.invalid', key: 'x' })
-    await Bun.sleep(0)
+    await Promise.resolve(); pending[next].resolve({ address: 'wss://example.invalid', key: 'x' })
+    await Promise.resolve()
     return { manager, ws: sockets.at(-1)!, shown: () => { manager.flushPending(); return batches.flatMap(batch => batch.events).map(event => event.id) } }
   }
   // Without a login the server's list is empty: not asked, nothing held.
@@ -348,17 +348,21 @@ test('the recent list is not waited for long, not asked for without a login, and
   const failing = await run(123, async () => { throw new Error('offline') })
   try { failing.ws.emit(pushOf('bbbbbbbb02')); await Bun.sleep(0); expect(failing.shown()).toEqual(['dm-bbbbbbbb02']) } finally { failing.manager.dispose() }
   // A read that takes too long: the pushes go out after the hold, and the late list is dropped rather than shown out of order.
-  let late!: (events: ChatEvent[]) => void
-  const slow = await run(123, () => new Promise<ChatEvent[]>(resolve => { late = resolve }))
+  jest.useFakeTimers()
   try {
-    slow.ws.emit(pushOf('bbbbbbbb04'))
-    expect(slow.shown()).toEqual([])
-    await Bun.sleep(1600)
-    expect(slow.shown()).toEqual(['dm-bbbbbbbb04'])
-    late([recentOf('bbbbbbbb03')])
-    await Bun.sleep(0)
-    expect(slow.shown()).toEqual(['dm-bbbbbbbb04'])
-  } finally { slow.manager.dispose() }
+    let late!: (events: ChatEvent[]) => void
+    const slow = await run(123, () => new Promise<ChatEvent[]>(resolve => { late = resolve }))
+    try {
+      slow.ws.emit(pushOf('bbbbbbbb04'))
+      jest.advanceTimersByTime(1499)
+      expect(slow.shown()).toEqual([])
+      jest.advanceTimersByTime(1)
+      expect(slow.shown()).toEqual(['dm-bbbbbbbb04'])
+      late([recentOf('bbbbbbbb03')])
+      await Promise.resolve()
+      expect(slow.shown()).toEqual(['dm-bbbbbbbb04'])
+    } finally { slow.manager.dispose() }
+  } finally { jest.useRealTimers() }
   // The room is left while the list is on its way: nothing arrives for it afterwards.
   let gone!: (events: ChatEvent[]) => void
   const left = await run(123, () => new Promise<ChatEvent[]>(resolve => { gone = resolve }))

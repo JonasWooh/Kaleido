@@ -254,7 +254,8 @@ PlayerChrome ─player:command─▶ 主进程 ─转发─▶ 主界面里的 L
 
 | 入口 | 文件 | 覆盖 |
 | --- | --- | --- |
-| `bun run test` | `tests/*.test.ts` | 纯逻辑：解析、时间线窗口、布局匹配、独轮车、预约、账本、播放策略等。 |
+| `bun run test:changed` | [检查范围](../tests/support/changes.cjs)、[集成场景](../tests/support/suites.cjs) | 日常开发和推送共用，纯文档跳过。 |
+| `bun run test` | `tests/*.test.ts` | 全部类型和逻辑检查，覆盖解析、时间线窗口、布局匹配、独轮车、预约、账本、播放策略等。 |
 | `bun run test:integration` | [tests/integration.cjs](../tests/integration.cjs)、`tests/integration/*.cjs`、[tests/support/app.cjs](../tests/support/app.cjs) | 隐藏窗口里的真实界面，主进程服务用本地夹具替换 B 站接口。 |
 | 同上（`player`、`round`） | [tests/player-integration.cjs](../tests/player-integration.cjs)、[tests/integration/player.cjs](../tests/integration/player.cjs) | 真实视频解码、画面在屏幕上且在动、同一个 `<video>` 跨位置和窗口移动。 |
 | `bun run test:desktop` | [tests/integration/desktop.cjs](../tests/integration/desktop.cjs) | 会显示窗口的桌面操作，需要手动运行。 |

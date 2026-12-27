@@ -25,12 +25,12 @@ const helpers = [
 // supplies preview frames as well as the two real playback formats.
 const source = [
   [/^main\/update-/, ['egg']],
-  [/^renderer\/src\/(SettingsAbout|automaticUpdates|FollowEgg)\./, ['egg']],
+  [/^renderer\/src\/(SettingsAbout|automaticUpdates)\./, ['egg']],
   [/^main\/(bili\/revenue(-api)?|payment-consent|sc-reservations)\.ts$/, ['payment']],
   [/^shared\/(payments|money|superChatEligibility|scReservation)\.ts$/, ['payment']],
   [/^renderer\/src\/(PaymentSetting|paymentLock|paymentGuard|RevenueDialog|RevenuePanel|ScReservationSetup)\.tsx?$/, ['payment']],
   [/^renderer\/src\/(SuperChatBoard|PlayerVolume)\.tsx$/, ['interaction']],
-  [/^renderer\/src\/(onboarding\.ts|OnboardingTour\.tsx)$/, ['shell']],
+  [/^renderer\/src\/onboarding\.ts$/, ['shell']],
   [/^main\/(bili\/stream|stream-proxy)\.ts$|^renderer\/src\/streamRetry\.ts$/, ['hls']],
   [/^main\/(recorder\/(capture|part|shift)|shift-playback|player-view)\.ts$/, ['shift', 'shifthls']],
   // 回到最新 from the recording's connection: the tap the capture feeds, and the proxy's start from it.
@@ -84,8 +84,15 @@ function suitesFor(file, fallback = true) {
   const path = file.slice(4)
   const selected = source.filter(([pattern]) => pattern.test(path)).flatMap(([, names]) => names)
   if (path.startsWith('renderer/')) {
+    // The standard walks start after the guide, with the follow card already marked as seen.
+    if (path === 'renderer/src/FollowEgg.tsx') selected.push('egg')
+    else if (path === 'renderer/src/OnboardingTour.tsx') selected.push('shell')
+    // Only dynamics opens the comments and image viewer and checks their hover states.
+    else if (/^renderer\/src\/((DynamicDetail|ReplyEmotePicker|ImageViewer)\.tsx|styles\/viewer\.css)$/.test(path)) selected.push('dynamics')
+    // fit never enters focus mode. interaction drags both dividers and resets them.
+    else if (path === 'renderer/src/FocusDivider.tsx') selected.push('hover', 'interaction')
     // The menu/layout tour has no running video. Controls over a real picture live in hoverplayer.
-    if (/\/(PlayerChrome|PlayerVolume|WallSend|EnhancementMenu|PictureDanmaku)\.tsx$/.test(path)) selected.push('hoverplayer')
+    else if (/\/(PlayerChrome|PlayerVolume|WallSend|EnhancementMenu|PictureDanmaku)\.tsx$/.test(path)) selected.push('hoverplayer')
     else if (/\/(MonitorWall\.tsx|icons\.ts)$/.test(path) || path.endsWith('.css')) selected.push('hover', 'hoverplayer')
     else if (path.endsWith('.tsx') && !/\/(LivePlayer|PlayerSeek)\.tsx$/.test(path)) selected.push('fit', 'hover')
   }
