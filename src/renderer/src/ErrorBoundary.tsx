@@ -1,11 +1,23 @@
-import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { Component, type ErrorInfo, type FunctionComponent, lazy, type ReactNode, Suspense, useState } from 'react'
+
+/** A rejected React.lazy stays rejected. Use a fresh one after a failed load, while keeping already loaded views
+ * synchronous (opening another column or the navigation should not show a loading placeholder again). */
+export function lazySection<P extends object>(load: () => Promise<{ default: FunctionComponent<P> }>) {
+  let loaded: FunctionComponent<P> | undefined
+  return function Section({ pending, ...props }: P & { pending: ReactNode }) {
+    const [View] = useState<FunctionComponent<P>>(() => loaded ?? lazy(async () => {
+      const module = await load()
+      loaded = module.default
+      return module
+    }))
+    return <Suspense fallback={pending}><View {...props as P}/></Suspense>
+  }
+}
 
 /**
- * Keeps a failure while drawing one part of the window (the monitor wall, a focus stage) to that part: without it React
- * unmounts the whole window, and the room columns, unsent input and the 独轮车 go with it. The part shows `fallback` in
- * its place until it is left; mounted again, it starts afresh.
+ * Only the failed section unmounts. Retrying mounts it from scratch without leaving the room or reopening its siblings.
  */
-export class ErrorBoundary extends Component<{ where: string; fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+export class ErrorBoundary extends Component<{ where: string; fallback: ReactNode | ((retry: () => void) => ReactNode); children: ReactNode }, { failed: boolean }> {
   state = { failed: false }
 
   static getDerivedStateFromError(): { failed: boolean } {
@@ -17,6 +29,8 @@ export class ErrorBoundary extends Component<{ where: string; fallback: ReactNod
   }
 
   render(): ReactNode {
-    return this.state.failed ? this.props.fallback : this.props.children
+    if (!this.state.failed) return this.props.children
+    const { fallback } = this.props
+    return typeof fallback === 'function' ? fallback(() => this.setState({ failed: false })) : fallback
   }
 }

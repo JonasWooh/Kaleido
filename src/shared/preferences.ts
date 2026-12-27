@@ -33,7 +33,7 @@ export interface PlayerPreferences {
   volume: number
   quality: number
   height: number
-  rooms: { roomId: number; volume?: number; quality?: number }[]
+  rooms: { roomId: number; volume?: number; quality?: number; height?: number }[]
 }
 export interface PreferenceData {
   /** `dynamicReminders` is absent in files from before it existed; reading those fills in the default. */
@@ -174,8 +174,8 @@ export function sanitizePreferences(value: unknown): PreferenceFile {
     check(Array.isArray(v.rooms) && v.rooms.length <= MAX_PREFERENCE_ROOMS, '房间播放偏好数量')
     const rooms = (v.rooms as unknown[]).map(item => {
       const r = record(item)
-      check(roomId(r.roomId) && (r.volume === undefined || (typeof r.volume === 'number' && r.volume >= 0 && r.volume <= 1)) && (r.quality === undefined || integer(r.quality, 1, 100_000)), '房间播放偏好')
-      return pick(r, ['roomId', 'volume', 'quality']) as PlayerPreferences['rooms'][number]
+      check(roomId(r.roomId) && (r.volume === undefined || (typeof r.volume === 'number' && r.volume >= 0 && r.volume <= 1)) && (r.height === undefined || integer(r.height, 96, 900)) && (r.quality === undefined || integer(r.quality, 1, 100_000)), '房间播放偏好')
+      return pick(r, ['roomId', 'volume', 'quality', 'height']) as PlayerPreferences['rooms'][number]
     })
     check(new Set(rooms.map(room => room.roomId)).size === rooms.length, '重复房间播放偏好')
     groups.player = { ...pick(v, ['playbackMode', 'playbackLimit', 'restorePlayers', 'latency', 'volume', 'quality', 'height']), rooms } as PlayerPreferences

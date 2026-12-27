@@ -76,6 +76,8 @@ export interface RoomInfo {
   titleUnavailable?: boolean
   /** An already-connected reservation socket may be reused while opening a column. */
   connectionState?: ConnState
+  /** This page reclaimed a connected column. Its details and pinned messages still need a fresh read. */
+  resumed?: true
   /** Explanatory room switches; account tiers and the payment endpoint remain authoritative. */
   superChatCapability?: 'enabled' | 'disabled' | 'unknown'
   roomId: number
@@ -110,7 +112,7 @@ export interface AppSettings {
   historyKeepDays?: number
   /** Rooms with a limit of their own, in days; 0 keeps that room's records for good. Only the exceptions are stored. */
   historyKeepRooms?: Record<string, number>
-  /** Check once a day unless explicitly switched off. */
+  /** Check periodically unless explicitly switched off. */
   checkUpdates?: boolean
   /** Absent on older installs: use both official sources. */
   updateSource?: UpdateSource
@@ -543,7 +545,7 @@ export interface BiliApi {
     discover(scope: string, intent: number, query: import('./liveDiscovery').LiveDiscoveryQuery): Promise<import('./liveDiscovery').LiveDiscoveryResult>
     cancelDiscovery(scope: string, intent: number): Promise<void>
     /** `background` (with `refresh`): a risk refusal fails at once, without the room_init fallback. */
-    room(input: string, refresh?: boolean, background?: boolean): Promise<RoomInfo>
+    room(input: string, refresh?: boolean, background?: boolean | 'resume'): Promise<RoomInfo>
     /** Up to 100 rooms' live states, twenty to a request, without avatars. */
     roomStates(roomIds: number[], refresh?: boolean): Promise<RoomStates>
     following(refresh?: boolean): Promise<FollowingList>
@@ -702,7 +704,7 @@ export interface BiliApi {
     playbackState(): Promise<PlaybackState>
     setMode(mode: PlaybackMode): Promise<PlaybackState>
     setLimit(limit: number | null): Promise<PlaybackState>
-    muteAll(): Promise<void>
+    muteAll(restore?: boolean): Promise<void>
     onPlaybackChanged(listener: (state: PlaybackState) => void): () => void
     /**
      * Live status and qualities for the room; the stream itself is read from `streamUrl()`. `decoders` says which codecs
@@ -758,6 +760,8 @@ export interface BiliApi {
     relaunch(): Promise<void>
     /** The About page reads the cache only. A manual check (true) always asks and reports errors. */
     checkUpdate(repository: string, force?: boolean | 'cached'): Promise<UpdateInfo>
+    notifyUpdate(version: string): Promise<void>
+    onUpdateOpen(listener: () => void): () => void
     /**
      * Downloads the code of release `tag` and checks it; resolves once it is ready for the next start. Only on the
      * user's request, and only for a release whose check said `code`. Nothing is installed while the app runs.

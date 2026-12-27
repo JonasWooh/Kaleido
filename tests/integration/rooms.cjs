@@ -1262,6 +1262,11 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     } finally { room.historyBefore = 1; data.historyRead = readBefore }
   }
   await ui.click(`${column} [aria-label=关闭直播间]`); await until(() => !overlay.state().open, 'closing its room closes the overlay')
+  await ui.wait(`!document.querySelector('${column}')`)
+  await ui.evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', ctrlKey: window.api.platform !== 'darwin', metaKey: window.api.platform === 'darwin', shiftKey: true, bubbles: true, cancelable: true }))")
+  await ui.wait(`document.querySelector('${column} .event-list')`)
+  assert.equal(overlay.state().open, false, 'reopen does not restart the overlay')
+  await ui.click(`${column} [aria-label=关闭直播间]`); await ui.wait(`!document.querySelector('${column}')`)
   // A window under 1000 px: 直播列表 keeps only its icon, square like 动态 beside it (an older rule for the bar outweighed
   // its own); under 980 px a login not yet confirmed still says so beside its 重试 (it was hidden with the anonymous note).
   const bounds = win.getBounds()

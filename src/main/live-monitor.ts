@@ -35,7 +35,7 @@ export class LiveMonitor {
     load: (roomId: number) => Promise<RoomInfo>
     /** States of up to twenty rooms in one request; rooms it leaves out fall back to `load`. */
     loadMany?: (roomIds: number[]) => Promise<Map<number, RoomBase>>
-    publish: (rooms: LiveRoomSnapshot[]) => void
+    publish: (rooms: LiveRoomSnapshot[], source?: 'resume') => void
     notify: (notice: LiveStartedNotice) => void
     now?: () => number
     autoPoll?: boolean
@@ -121,16 +121,16 @@ export class LiveMonitor {
   snapshots(): LiveRoomSnapshot[] { return [...this.entries.values()].flatMap(e => e.info ? [{ ...e.info }] : []) }
 
   /** Explicit fresh reads share the push baseline; an in-flight read cannot roll metadata backwards. */
-  async refresh(roomId: number, load: () => Promise<RoomInfo>): Promise<RoomInfo> {
+  async refresh(roomId: number, load: () => Promise<RoomInfo>, source?: 'resume'): Promise<RoomInfo> {
     const entry = this.entries.get(roomId), revision = entry?.revision
     const info = await load()
     if (this.disposed || info.roomId !== roomId) return info
     const latest = this.entries.get(roomId)
-    if (entry && latest === entry && entry.revision === revision) this.accept(entry, info)
+    if (entry && latest === entry && entry.revision === revision) this.accept(entry, info, source)
     return { ...info, title: latest?.info?.title ?? info.title, titleUnavailable: latest?.info ? latest.info.titleUnavailable : info.titleUnavailable, liveStatus: latest?.info?.liveStatus ?? info.liveStatus }
   }
 
-  private accept(entry: WatchedRoom, info: Pick<RoomInfo, 'roomId' | 'anchorName' | 'title' | 'titleUnavailable' | 'liveStatus' | 'anchorFace'>): void {
+  private accept(entry: WatchedRoom, info: Pick<RoomInfo, 'roomId' | 'anchorName' | 'title' | 'titleUnavailable' | 'liveStatus' | 'anchorFace'>, source?: 'resume'): void {
     if (![0, 1, 2].includes(info.liveStatus)) return
     const previous = entry.info
     const next: LiveRoomSnapshot = { roomId: info.roomId, anchorName: info.anchorName || previous?.anchorName || '',
@@ -138,11 +138,11 @@ export class LiveMonitor {
       ...(info.titleUnavailable && (!previous || previous.titleUnavailable) ? { titleUnavailable: true } : {}), anchorFace: info.anchorFace || previous?.anchorFace,
       liveStatus: info.liveStatus, updatedAt: this.now() }
     const eligible = this.eligible(entry)
-    const started = eligible && entry.armed && previous && previous.liveStatus !== 1 && next.liveStatus === 1
+    const started = source !== 'resume' && eligible && entry.armed && previous && previous.liveStatus !== 1 && next.liveStatus === 1
     entry.info = next; entry.revision++; entry.armed = eligible
     // Heartbeats never reach here. Unchanged polling results do not rerender the application.
     if (!previous || ['title', 'titleUnavailable', 'liveStatus', 'anchorName', 'anchorFace'].some(key => previous[key as keyof LiveRoomSnapshot] !== next[key as keyof LiveRoomSnapshot])) {
-      this.deps.publish([next])
+      this.deps.publish([next], source)
     }
     if (started && (entry.notifiedAt === undefined || this.now() - entry.notifiedAt >= REMINDER_COOLDOWN_MS)) {
       entry.notifiedAt = this.now()

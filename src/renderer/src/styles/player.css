@@ -31,9 +31,13 @@
 .live-player-tag { position: absolute; top: 8px; left: 8px; padding: 1px 8px; border-radius: 999px; background: rgb(0 0 0 / 55%); color: #fff; font-size: 11px; }
 /* Floats over the bottom of the picture; visible while hovering, focused, or whenever the picture is not playing. */
 .live-player-bar { position: absolute; right: 0; bottom: 0; left: 0; display: flex; align-items: center; gap: 2px; padding: 16px 6px 4px;
-  background: linear-gradient(transparent, rgb(0 0 0 / 72%)); color: #fff; opacity: 0; transition: opacity var(--dur); }
+  background: linear-gradient(transparent, rgb(0 0 0 / 72%)); color: #fff; opacity: 0; transition: opacity 180ms var(--ease-out); }
 .live-player-stage:hover .live-player-bar, .live-player-bar:focus-within, .live-player:not(.phase-playing) .live-player-bar,
-.live-player.audio-only .live-player-bar { opacity: 1; }
+.live-player.audio-only .live-player-bar { opacity: 1; transition-duration: 120ms; }
+/* A brief excursion across the edge should not flash the controls. Keep their hit targets fixed. */
+@media (prefers-reduced-motion: no-preference) {
+  .live-player.phase-playing:not(.audio-only) .live-player-stage:not(:hover) .live-player-bar:not(:focus-within) { transition-delay: 70ms; }
+}
 .live-player.audio-only .live-player-bar { padding-top: 4px; }
 .live-player-bar .icon-btn { width: 28px; height: 28px; color: #fff; }
 .live-player-bar .icon-btn:hover:not(:disabled) { background: rgb(255 255 255 / 16%); }
@@ -63,9 +67,14 @@
 .live-player-seek-thumb.is-jumping::after { content: ''; position: absolute; inset: -4px; border: 2px solid rgb(255 255 255 / 85%); border-top-color: transparent; border-radius: 50%; opacity: 0;
   animation: fade-in 120ms 150ms forwards, player-seek-turn 1s 150ms linear infinite; }
 @keyframes player-seek-turn { to { rotate: 360deg; } }
-.live-player-seek-tip { position: absolute; bottom: 100%; left: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 8px; border-radius: var(--radius-sm); background: rgb(24 24 28 / 94%); color: #fff;
+.live-player-seek-tip { --fine-at: 50%; position: absolute; bottom: 100%; left: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 8px; border-radius: var(--radius-sm); background: rgb(24 24 28 / 94%); color: #fff;
   font: 600 12px var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .live-player-seek-tip[hidden], .live-player-seek-tip canvas[hidden] { display: none; }
+.live-player-seek-tip .fine-track { display: none; }
+.live-player-seek-tip[data-fine] .fine-track { display: block; position: relative; width: 100%; height: 4px; border-radius: var(--radius-xs); background: rgb(255 255 255 / 25%); }
+.fine-track::before, .fine-track::after { content: ''; position: absolute; top: 0; height: 100%; background: currentColor; }
+.fine-track::before { left: 50%; width: 1px; opacity: 0.6; }
+.fine-track::after { left: var(--fine-at); width: 4px; border-radius: var(--radius-xs); translate: -50% 0; }
 .live-player-seek-tip p { display: flex; gap: 8px; margin: 0; line-height: 16px; }
 /* The small picture of the place pointed at: flush with the tip's top and sides but for a hair of its colour. */
 .live-player-seek-tip canvas { display: block; margin: 0 -4px; border-radius: var(--radius-xs); background: #000; }
@@ -169,7 +178,7 @@ html.focus-morphing [data-focus-dest], html.focus-morphing [data-focus-dest] .li
 /* Lengths come from classes, and the two measured values (where a lone picture grows from, how far the old chat image
    is slid) from a small style sheet focusMorph.ts writes. A custom property on the root element would carry them too,
    but changing one restyles the whole document, every message row included. */
-html.focus-morphing::view-transition-group(*) { animation-duration: 340ms; animation-timing-function: var(--ease-out); }
+html.focus-morphing::view-transition-group(*) { animation-duration: 340ms; animation-timing-function: var(--ease-move); }
 html.focus-morphing.focus-local::view-transition-group(*) { animation-duration: 280ms; }
 html.focus-morphing.focus-leaving::view-transition-group(*) { animation-duration: 240ms; }
 /* Everything else: the old layout recedes as the new one fades in. Both are opaque, so the sum stays solid. */
@@ -186,8 +195,8 @@ html.focus-morphing::view-transition-old(focus-chat), html.focus-morphing::view-
 html.focus-morphing::view-transition-group(focus-video) { z-index: 4; }
 html.focus-morphing::view-transition-old(focus-video), html.focus-morphing::view-transition-new(focus-video) { width: 100%; height: 100%; object-fit: contain; }
 /* A picture with no counterpart on the other side grows out of, or shrinks into, the room's focus button. */
-html.focus-morphing::view-transition-new(focus-video):only-child { animation: focus-video-grow 340ms var(--ease-out) both; }
-html.focus-morphing::view-transition-old(focus-video):only-child { animation: focus-video-shrink 240ms var(--ease-out) both; }
+html.focus-morphing::view-transition-new(focus-video):only-child { animation: focus-video-grow 340ms var(--ease-move) both; }
+html.focus-morphing::view-transition-old(focus-video):only-child { animation: focus-video-shrink 240ms var(--ease-move) both; }
 html.focus-morphing.focus-local::view-transition-new(focus-video):only-child { animation-duration: 280ms; }
 @keyframes focus-video-grow { from { opacity: 0.4; transform: scale(0.05); } }
 @keyframes focus-video-shrink { to { opacity: 0; transform: scale(0.05); } }
@@ -373,10 +382,10 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 .sound-bars i:nth-child(2) { animation-delay: -0.4s; }
 .sound-bars i:nth-child(3) { animation-delay: -0.8s; }
 @keyframes sound-bar { from { transform: scaleY(0.25); } to { transform: scaleY(0.9); } }
-.playback-panel, .player-volume-panel, .player-more-panel { position: fixed; inset: auto; display: none; margin: 0; padding: 8px; overflow: visible; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-lg); white-space: normal; opacity: 0; transform: translateY(6px) scale(0.97); transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), display 160ms allow-discrete, overlay 160ms allow-discrete; -webkit-app-region: no-drag; }
+.playback-panel, .player-volume-panel, .player-more-panel { position: fixed; inset: auto; display: none; margin: 0; padding: 8px; overflow: visible; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text); box-shadow: var(--shadow-lg); white-space: normal; opacity: 0; transform: translateY(4px) scale(0.985); transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), display 160ms allow-discrete, overlay 160ms allow-discrete; -webkit-app-region: no-drag; }
 .playback-panel:popover-open, .player-volume-panel:popover-open, .player-more-panel:popover-open { display: flex; opacity: 1; transform: translateY(0) scale(1); }
 @starting-style {
-  .playback-panel:popover-open, .player-volume-panel:popover-open, .player-more-panel:popover-open { opacity: 0; transform: translateY(6px) scale(0.97); }
+  .playback-panel:popover-open, .player-volume-panel:popover-open, .player-more-panel:popover-open { opacity: 0; transform: translateY(4px) scale(0.985); }
 }
 .playback-panel { width: min(280px, calc(100vw - 16px)); max-height: calc(100vh - 16px); flex-direction: column; overflow-y: auto; transform-origin: top right; }
 .playback-panel > header { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 12px; }
@@ -394,7 +403,8 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 .playback-custom-limit button { min-height: 26px; padding: 2px 10px; font-size: 11px; }
 .playback-limit-hint { margin: 8px 8px 2px; color: var(--text-3); font-size: 11px; }
 .playback-sources { display: grid; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
-.playback-sources-caption { display: flex; justify-content: space-between; padding: 4px 8px 8px; color: var(--text-2); font-size: 11px; }
+.playback-sources-caption .text-btn { min-height: 26px; padding: 2px 6px; font-size: 12px; background: transparent; border-color: transparent; color: var(--accent); }
+.playback-sources-caption { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 8px; color: var(--text-2); font-size: 11px; }
 .playback-source { display: flex; align-items: center; gap: 8px; min-height: 34px; width: 100%; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); text-align: left; }
 .playback-source > span:not(.sound-bars) { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
 .playback-source[aria-pressed='true'] { color: var(--text); background: var(--surface-3); }
@@ -560,9 +570,9 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 @media (prefers-reduced-motion: reduce) { .video-record-toggle.is-recording .video-record-dot { animation: none; } }
 /* 录像: the panel the chip opens. In the top layer, so a narrow column cannot clip it. A body (what is going on, then
    what can be done about it) and, under it, a footer for the one setting that outlasts the panel: the automatic list. */
-.record-panel { position: fixed; inset: auto; display: none; flex-direction: column; width: min(300px, calc(100vw - 16px)); margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-3); color: var(--text); font-size: 12px; box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(-4px) scale(0.96); transition: opacity 140ms var(--ease-out), transform 180ms var(--ease-spring), display 140ms allow-discrete, overlay 140ms allow-discrete; }
+.record-panel { position: fixed; inset: auto; display: none; flex-direction: column; width: min(300px, calc(100vw - 16px)); margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-3); color: var(--text); font-size: 12px; box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(-3px) scale(0.985); transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out), display 140ms allow-discrete, overlay 140ms allow-discrete; }
 .record-panel:popover-open { display: flex; opacity: 1; transform: none; }
-@starting-style { .record-panel:popover-open { opacity: 0; transform: translateY(-4px) scale(0.96); } }
+@starting-style { .record-panel:popover-open { opacity: 0; transform: translateY(-3px) scale(0.985); } }
 .record-panel:popover-open:not([data-positioned]) { visibility: hidden; }
 .record-panel > * { flex: none; }
 .record-panel-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px; }

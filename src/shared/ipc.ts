@@ -57,6 +57,8 @@ export const IPC = {
   storageResetRecords: 'storage:reset-records',
   appRelaunch: 'app:relaunch',
   appCheckUpdate: 'app:check-update',
+  appNotifyUpdate: 'app:notify-update',
+  appUpdateOpen: 'app:update-open',
   appDownloadUpdate: 'app:download-update',
   appCancelUpdate: 'app:cancel-update',
   appUpdateProgress: 'app:update-progress',

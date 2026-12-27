@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 
 /**
@@ -45,13 +45,22 @@ export function sharedPreference<T extends string | number>(key: string, parse: 
 export const useSharedPreference = <T extends string | number>(preference: SharedPreference<T>): T =>
   useSyncExternalStore(preference.subscribe, preference.read)
 
-/** Picture height of a room column, in px: one for every column (CSS also caps it at 16:9 of the column's width). */
+/** Picture height of a room column, in px, saved by room (CSS also caps it at 16:9 of the column's width). */
 export const PLAYER_HEIGHT = { min: 96, max: 900, default: 200 } as const
 export const parseHeight = (raw: string | null): number => {
   const value = Number(raw)
   return Number.isFinite(value) && value >= PLAYER_HEIGHT.min && value <= PLAYER_HEIGHT.max ? value : PLAYER_HEIGHT.default
 }
-export const playerHeight = sharedPreference(STORAGE_KEYS.playerHeight, parseHeight)
+// Old installations have a single height. Keep it as the initial value until this room is resized.
+export function usePlayerHeight(roomId: number) {
+  const preference = useMemo(() => sharedPreference(`${STORAGE_KEYS.playerHeight}.${roomId}`, raw => {
+    if (raw === null) {
+      try { return parseHeight(localStorage.getItem(STORAGE_KEYS.playerHeight)) } catch { return PLAYER_HEIGHT.default }
+    }
+    return parseHeight(raw)
+  }), [roomId])
+  return [useSharedPreference(preference), preference.write] as const
+}
 
 /** 低延迟／标准／稳定: one for every picture. */
 export type LatencyMode = 'low' | 'normal' | 'stable'

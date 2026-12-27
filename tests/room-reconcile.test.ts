@@ -9,11 +9,15 @@ function setup(open: number[], busy: number[] = []) {
 
 test('after a reload, the old page\'s rooms the new page neither asked for nor keeps are closed, once', () => {
   const { rooms, closed, reconciler } = setup([1, 2, 3, 4])
+  expect(reconciler.inherited(1)).toBe(false)
   reconciler.pageReplaced()
+  expect(reconciler.inherited(1)).toBe(true)
   reconciler.claimed(1) // restored
+  expect(reconciler.inherited(1)).toBe(false)
   rooms.add(9); reconciler.claimed(9) // opened in the new page
   // 2: a restore that failed and is still listed; 3: removed after it failed; 4: open but missing from the saved list.
   expect(reconciler.reconcile([1, 2, 9])).toEqual([3, 4])
+  expect(reconciler.inherited(2)).toBe(false)
   expect(closed).toEqual([3, 4])
   expect([...rooms]).toEqual([1, 2, 9])
   // A second report finds nothing left to close, whatever it says.

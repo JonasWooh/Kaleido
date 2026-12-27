@@ -1,4 +1,6 @@
 const labels = {
+  find: ['Ctrl+F', '⌘F'],
+  reopen: ['Ctrl+Shift+T', '⇧⌘T'],
   join: ['Ctrl+L', '⌘L'],
   settings: ['Ctrl+,', '⌘,'],
   reload: ['Ctrl+R', '⌘R'],

@@ -38,7 +38,7 @@ import { RevenueCatalogCache, type CachedCatalog } from './revenueCatalog'
 import type { RoomView } from './useRooms'
 import { MAX_COLUMN_WIDTH as MAX_WIDTH, MIN_COLUMN_WIDTH as MIN_WIDTH } from './useColumnWidths'
 import { RoomPlayerView as RoomPlayer } from './roomPlayerLoader'
-import { playerHeight, useSharedPreference } from './playerPreferences'
+import { usePlayerHeight } from './playerPreferences'
 import { ErrorBoundary } from './ErrorBoundary'
 import { morphPlayer } from './focusMorph'
 import { AudienceChip } from './AudienceChip'
@@ -52,8 +52,8 @@ const FOLD_CLOSE_MS = 200
  * shows before a picture plays (PlayerSurfaceInDom.tsx), at the height pictures are set to, so the list does not move
  * once for a 200 px block and again for the picture. Its own component: only it reads that height, and only while shown.
  */
-const PictureLoading = memo(function PictureLoading() {
-  const height = useSharedPreference(playerHeight)
+const PictureLoading = memo(function PictureLoading({ roomId }: { roomId: number }) {
+  const [height] = usePlayerHeight(roomId)
   return <div className="player-surface variant-column" aria-busy="true">
     <span className="player-surface-hold" aria-hidden style={{ '--player-h': `${height}px` } as CSSProperties}><span/></span>
   </div>
@@ -361,7 +361,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         {warning.value && <div className="room-warn" role="status" data-leaving={warning.leaving || undefined}>{warning.value}</div>}
       </header>
 
-      {showPlayer && !leaving && !focused && <Suspense fallback={<PictureLoading/>}><RoomPlayer column={{ roomId: info.roomId, liveStatus: status.liveStatus ?? info.liveStatus, title, subtitle: info.title }} /></Suspense>}
+      {showPlayer && !leaving && !focused && <Suspense fallback={<PictureLoading roomId={roomId}/>}><RoomPlayer column={{ roomId: info.roomId, liveStatus: status.liveStatus ?? info.liveStatus, title, subtitle: info.title }} /></Suspense>}
       <RoomMessages roomId={roomId} fallback={initialRoom} dormant={sleeping || !onScreen} held={sleeping} selfUid={selfUid} preferences={preferences}
         onDisplayChange={onDisplayChange} repeat={repeat} repeating={repeating} repeatFeedback={repeatFeedback} onMessageMenu={setMessageMenu}>
       <div className="room-folds" ref={foldsRef} onKeyDown={event => {

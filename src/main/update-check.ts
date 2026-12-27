@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { atomicWrite } from './atomic-file'
 import { type CodeManifest, manifestFileName, newerVersion, readSigned } from './code-bundle'
 import type { UpdateInfo, UpdateSource } from '@shared/types'
-import { PARTIAL_UPDATE_INTERVAL_MS, UPDATE_CHECK_INTERVAL_MS } from '../shared/settings'
+import { updateCheckInterval, UPDATE_CHECK_INTERVAL_MS } from '../shared/settings'
 
 export { newerVersion, UPDATE_CHECK_INTERVAL_MS }
 
@@ -117,7 +117,7 @@ export class UpdateChecker {
     if (!match || typeof repository !== 'string') throw new Error('无效的项目地址')
     const last = await this.cached(), now = this.deps.now?.() ?? Date.now()
     const attempt = last?.attemptedAt ?? last?.checkedAt
-    if (!force && last && attempt !== undefined && now >= attempt && now - attempt < (last.partial ? PARTIAL_UPDATE_INTERVAL_MS : UPDATE_CHECK_INTERVAL_MS)) return last
+    if (!force && last && attempt !== undefined && now >= attempt && now - attempt < updateCheckInterval(last)) return last
     this.inFlight ??= this.run(repository, match, now, last).finally(() => { this.inFlight = undefined })
     const { info, failure } = await this.inFlight
     if (force && failure) throw failure

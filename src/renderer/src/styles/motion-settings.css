@@ -1,15 +1,16 @@
 /* ============================================================
    Motion
    ============================================================ */
-@keyframes ev-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@keyframes sc-in { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes ev-in { from { opacity: 0.25; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@keyframes sc-in { from { opacity: 0; transform: translateY(5px) scale(0.99); } to { opacity: 1; transform: none; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fade-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes slide-down { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @keyframes pop-in { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: none; } }
-@keyframes pop-out { to { opacity: 0; transform: translateY(-4px) scale(0.97); } }
-/* Top bar pop-ups stay mounted for this exit (POPOVER_EXIT_MS in usePresence.ts). */
-.layout-popover[data-closing], .reserve-popover[data-closing] { pointer-events: none; animation: pop-out 140ms var(--ease-out) forwards; }
+/* Reverse a partially opened menu from its current frame. Exit matches POPOVER_EXIT_MS. */
+.layout-popover, .reserve-popover { opacity: 1; transform-origin: top right; transition: opacity 160ms var(--ease-out), transform 180ms var(--ease-out); }
+.layout-popover[data-closing], .reserve-popover[data-closing] { pointer-events: none; opacity: 0; transform: translateY(-4px) scale(0.985); transition-duration: 140ms; }
+@starting-style { .layout-popover, .reserve-popover { opacity: 0; transform: translateY(-4px) scale(0.985); } }
 /* Short-lived notices stay mounted for this exit (FADE_EXIT_MS in usePresence.ts). Only opacity and offset change, so
    nothing around them reflows until they are gone. */
 @keyframes fade-out { to { opacity: 0; } }
@@ -18,7 +19,7 @@
 .reserve-banner[data-leaving], .overlay-bar[data-leaving] { pointer-events: none; animation: fade-out 130ms var(--ease-out) forwards; }
 @keyframes pop { from { transform: scale(0.6); } to { transform: scale(1); } }
 /* A new room enters once: its placeholder slides into the slot, and the column then fades in where the placeholder was. */
-@keyframes slot-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
+@keyframes slot-in { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: none; } }
 @keyframes column-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes jump-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translateX(-50%); } }
 @keyframes live-ring { 0% { opacity: 0.8; transform: scale(0.94); } 100% { opacity: 0; transform: scale(1.25); } }
@@ -35,7 +36,7 @@
 .settings-nav { min-height: 0; padding: 20px 10px; overflow-y: auto; border-right: 1px solid var(--border); background: var(--surface-2); }
 .settings-nav h2 { margin: 0 8px 14px; font-size: 18px; }
 .settings-nav [role='tablist'] { position: relative; display: flex; flex-direction: column; gap: 2px; }
-.settings-nav-marker { position: absolute; top: 0; right: 0; left: 0; border-radius: var(--radius-sm); background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); transition: transform 240ms var(--ease-spring); pointer-events: none; }
+.settings-nav-marker { position: absolute; top: 0; right: 0; left: 0; border-radius: var(--radius-sm); background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); transition: transform 210ms var(--ease-move); pointer-events: none; }
 /* Show it at its measured position on opening. Only later selections should slide. */
 .settings-nav-marker:not([style]) { display: none; }
 .settings-nav [role='tab'] { position: relative; justify-content: flex-start; width: 100%; min-height: 36px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-2); font-size: 13px; transition: color var(--dur-fast), background-color var(--dur-fast); }
@@ -45,10 +46,18 @@
 .settings-nav [role='tab'][aria-selected='true'], .settings-nav [role='tab'][aria-selected='true']:hover:not(:disabled) { background: transparent; color: var(--accent); font-weight: 600; }
 .settings-nav [role='tab'][aria-selected='true'] svg { transform: scale(1.1); }
 .settings-nav-alert { width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--danger); }
-.settings-content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.settings-body { flex: 1; min-height: 0; padding: 20px 24px 12px; overflow-y: auto; overscroll-behavior: contain; animation: settings-in 200ms var(--ease-out); }
-@keyframes settings-in { from { opacity: 0; transform: translateX(10px); } }
-.settings-modal .settings-title { margin: 0 0 14px; font-size: 16px; }
+.settings-content { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.settings-body { flex: 1; min-height: 0; padding: 8px 24px 12px; overflow-y: auto; overscroll-behavior: contain; animation: settings-in 180ms var(--ease-out); }
+@keyframes settings-in { from { opacity: 0.35; transform: translateY(4px); } }
+.settings-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 24px 6px; }
+.settings-modal .settings-title { margin: 0; font-size: 16px; }
+.settings-heading input, .room-find-bar input { padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text); background: var(--surface-2); font-size: 13px; }
+.settings-heading input { width: min(48%, 200px); height: 30px; }
+.settings-matches { position: absolute; top: 48px; right: 24px; z-index: 4; width: min(320px, 90%); max-height: min(300px, 60%); overflow: auto; padding: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-3); box-shadow: var(--shadow-lg); }
+.settings-matches button { width: 100%; justify-content: space-between; min-height: 36px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; font-size: 13px; }
+.settings-matches button[aria-selected='true'] { background: var(--accent-soft); color: var(--accent); }
+.settings-matches small, .settings-matches p { color: var(--text-3); font-size: 12px; }
+.settings-matches p { margin: 8px; }
 .settings-group, .settings-body .archive-manager { margin: 0 0 16px; padding: 0 0 16px; border-bottom: 1px solid var(--border); }
 .settings-group:last-child, .settings-body .archive-manager:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
 .settings-group h4 { margin: 0 0 8px; color: var(--text-2); font-size: 13px; font-weight: 600; }
@@ -126,9 +135,9 @@
 /* Menus in the top layer. */
 /* As wide as its longest label needs, within limits; longer notes wrap. It wraps its own text: the tools menu sits in
    the top bar's .account, whose `white-space: nowrap` used to run its note out of the menu and its label under the switch. */
-.pop-menu { position: fixed; inset: auto; display: none; width: max-content; min-width: min(180px, calc(100vw - 16px)); max-width: min(280px, calc(100vw - 16px)); margin: 0; white-space: normal; padding: 4px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-3); color: var(--text); box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(-4px) scale(0.96); transition: opacity 140ms var(--ease-out), transform 180ms var(--ease-spring), display 140ms allow-discrete, overlay 140ms allow-discrete; }
+.pop-menu { position: fixed; inset: auto; display: none; width: max-content; min-width: min(180px, calc(100vw - 16px)); max-width: min(280px, calc(100vw - 16px)); margin: 0; white-space: normal; padding: 4px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-3); color: var(--text); box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(-3px) scale(0.985); transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out), display 140ms allow-discrete, overlay 140ms allow-discrete; }
 .pop-menu:popover-open { display: flex; flex-direction: column; gap: 1px; opacity: 1; transform: none; }
-@starting-style { .pop-menu:popover-open { opacity: 0; transform: translateY(-4px) scale(0.96); } }
+@starting-style { .pop-menu:popover-open { opacity: 0; transform: translateY(-3px) scale(0.985); } }
 .anchored-pop-menu:popover-open:not([data-positioned]) { visibility: hidden; }
 .pop-menu button { flex: none; justify-content: flex-start; gap: 8px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: 13px; text-align: left; animation: fade-up 160ms var(--ease-out) backwards; animation-delay: calc(var(--n) * 18ms); }
 .pop-menu button:hover:not(:disabled), .pop-menu button:focus-visible { background: var(--surface-hover); border-color: transparent; outline: none; }

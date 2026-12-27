@@ -22,12 +22,45 @@ exports.run = async ({ ui, win, send, data, join }) => {
   const mac = process.platform === 'darwin'
   const primary = mac ? { metaKey: true } : { ctrlKey: true }, roomKey = { altKey: true, metaKey: mac }
   const focusMode = () => ui.evaluate('!!document.querySelector(".app.is-focus")')
+  // Both an audience chip and a navigation row format the count as they render. Break just the chosen number,
+  // including React's second attempt. Only suppress our injected exception and require the boundary's own log.
+  const failCount = async (count, where, trigger, failed) => {
+    await ui.evaluate(`(()=>{
+      const format=Number.prototype.toLocaleString, log=console.error, fault=new Error('fixture audience formatting')
+      Number.prototype.toLocaleString=function(...args){if(this.valueOf()===${count})throw fault;return format.apply(this,args)}
+      let caught=false
+      console.error=(...args)=>{
+        if(args.includes(fault)){
+          if(args[0]==='[${where}] render failed')caught=true
+          return
+        }
+        log(...args)
+      }
+      window.restoreCount=()=>{Number.prototype.toLocaleString=format;console.error=log;delete window.restoreCount;return caught}
+    })()`)
+    let caught
+    try { await trigger(); await ui.wait(`document.querySelector('${failed}')`) }
+    finally { caught = await ui.evaluate('window.restoreCount()') }
+    assert.equal(caught, true, where + ' handled the render error locally')
+  }
 
   const reducedMotion = await ui.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
   await join(); await join(457)
   await fill(456, 60, 'a'); await fill(457, 60, 'b'); await ui.settled()
   await ui.wait(`document.querySelector('${slot(456)} textarea:not(:disabled)') && document.querySelector('${slot(457)} textarea:not(:disabled)')`)
 
+  await ui.evaluate(`document.querySelector('${slot(456)} .event-list').focus()`)
+  await key('KeyF', primary)
+  await ui.wait(`document.activeElement.matches('${slot(456)} .room-find input')`)
+  await ui.fill('.room-find input', '观众10')
+  await ui.wait('document.querySelector(".room-find [role=status]").textContent === "1 / 2"')
+  await ui.click('.room-find [aria-label=下一条匹配]')
+  await ui.wait('document.querySelector(".room-find [aria-current]").textContent.includes("第 0 条")')
+  await ui.fill('.room-find input', '第 59 条')
+  await ui.wait('document.querySelector(".room-find mark")?.textContent === "第 59 条"')
+  await escape('document.querySelector(".room-find input")')
+  await ui.wait('!document.querySelector(".room-find")')
+  assert.equal(await ui.evaluate(rows(456)), 60)
   // Tooltips: a followed chat scrolling elsewhere leaves them alone; the hovered row scrolling away ends its own.
   const tooltip = () => ui.evaluate('document.querySelector(".app-tooltip:popover-open")?.textContent')
   const hover = selector => ui.evaluate(`document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));void 0`)
@@ -74,7 +107,8 @@ exports.run = async ({ ui, win, send, data, join }) => {
   move(rest); await ui.wait(`document.querySelector('${toggle}').title===${JSON.stringify(toggleTitle)}`)
 
   send('room:status', { roomId: 456, state: 'connected', audience: 5000 })
-  await ui.wait(`[...document.querySelectorAll('${slot(456)} .room-meta .chip')].some(chip=>chip.title==='房间观众 5,000')`)
+  // The connecting chip leaves on this same update. Its exit moves the audience chip under a stationary pointer.
+  await ui.wait(`!document.querySelector('${slot(456)} .room-meta .conn') && [...document.querySelectorAll('${slot(456)} .room-meta .chip')].some(chip=>chip.title==='房间观众 5,000')`)
   await ui.evaluate(`[...document.querySelectorAll('${slot(456)} .room-meta .chip')].find(chip=>chip.title==='房间观众 5,000').id='watched-chip';void 0`)
   const chipPoint = await at('#watched-chip')
   move(chipPoint); await ui.wait(`${shownText}==='房间观众 5,000'`)
@@ -257,6 +291,12 @@ exports.run = async ({ ui, win, send, data, join }) => {
   if (mac) assert.equal(await ui.evaluate('getComputedStyle(document.querySelector("dialog[open]"), "::backdrop").backdropFilter'), 'none', 'settings keep video layers separate on macOS')
   await ui.click('[data-settings-tab="filters"]')
   await ui.fill('#blocked-keywords', '还没保存', 'HTMLTextAreaElement')
+  await ui.fill('[aria-label=查找设置]', '录制')
+  await ui.click('.settings-matches [role=option]')
+  await ui.wait('document.activeElement.textContent === "录像"')
+  await ui.fill('[aria-label=查找设置]', '屏蔽抽奖')
+  await ui.click('.settings-matches [role=option]')
+  await ui.wait('document.activeElement.textContent === "屏蔽"')
   await key('Comma', primary); await ui.frames()
   assert.equal(await ui.evaluate("document.querySelector('#blocked-keywords')?.value"), '还没保存', 'Ctrl+, keeps the open settings draft')
   // With something unsaved, Esc and the backdrop ask in place of 取消 / 保存 instead of dropping it; Esc again goes back
@@ -378,6 +418,14 @@ exports.run = async ({ ui, win, send, data, join }) => {
   send('room:status', { roomId: 457, state: 'connected', audience: 7044 })
   await ui.wait('document.querySelector(".focus-navigation [data-preview-room=\\"457\\"] [title=\\"房间观众 7,044\\"]")')
   await ui.click('.focus-navigation [aria-label=收起直播导航]'); await ui.wait('!document.querySelector(".focus-navigation")')
+  // Only the newly opened navigation formats this already-shown count. The focused column stays mounted.
+  await ui.fill(draftField, '导航出错时保留草稿', 'HTMLTextAreaElement')
+  await failCount(7044, 'focus-navigation', () => ui.click('.focus-navigation-toolbar'), '.focus-navigation [role=alert]')
+  assert.equal(await ui.evaluate(`document.querySelector('${draftField}').value`), '导航出错时保留草稿')
+  await ui.button('.focus-navigation', '重试')
+  await ui.wait('document.querySelector(".focus-navigation .focus-navigation-rooms")')
+  await ui.click('.focus-navigation [aria-label=收起直播导航]'); await ui.wait('!document.querySelector(".focus-navigation")')
+  await ui.fill(draftField, '', 'HTMLTextAreaElement')
   send('room:status', { roomId: 458, state: 'reconnecting', message: '连接中断，正在重连' }); await ui.wait(`document.querySelector('${slot(458)} .room-warn') && document.querySelector('${slot(458)} .chip.conn')`)
   send('room:status', { roomId: 458, state: 'connected' }); await ui.wait(`!document.querySelector('${slot(458)} .room-warn') && !document.querySelector('${slot(458)} .chip.conn')`)
   const leavers = await ui.evaluate('window.leavers')
@@ -445,6 +493,24 @@ exports.run = async ({ ui, win, send, data, join }) => {
   assert.equal(await ui.evaluate(rows(457)), shownRows, 'a hidden window does not render every batch')
   await hidden(false); await ui.wait('document.querySelector("[data-event-id=hidden-1]")')
   await ui.evaluate('delete document.hidden;void 0')
+
+  // While a single column is down another still renders and sends. A retry uses the same connection and draft.
+  const field = id => slot(id) + ' .danmaku-input textarea'
+  const joinsBeforeError = data.joins.slice(), sent = data.sentDanmaku.length
+  await ui.fill(field(456), '直播间草稿', 'HTMLTextAreaElement')
+  await failCount(9713, 'room-column 456', () => send('room:status', { roomId: 456, state: 'connected', audience: 9713 }), slot(456) + ' [role=alert]')
+  await one(457, 'neighbour-still-watching')
+  await ui.click(slot(457) + ' .composer-toggle') // collapsed before entering focus
+  await ui.fill(field(457), '另一栏正常发送', 'HTMLTextAreaElement')
+  await ui.click(slot(457) + ' [aria-label=发送弹幕]')
+  await until(() => data.sentDanmaku.length > sent, 'other column sent to the fixture')
+  send('room:events', [{ roomId: 457, events: [said(457, 'neighbour-echo', 123, '另一栏正常发送')] }])
+  await ui.wait(`document.querySelector('${slot(457)} .send-status.ok')`)
+  await ui.button(slot(456), '重试')
+  await ui.wait(`document.querySelector('${field(456)}')?.value==='直播间草稿'`)
+  assert.deepEqual(data.joins, joinsBeforeError)
+  assert.deepEqual(data.sentDanmaku.slice(sent), ['另一栏正常发送'])
+  await ui.fill(field(456), '', 'HTMLTextAreaElement')
 
   // The wall over the three open rooms (the volume slider and the frame that lands when focus is left are checked on a
   // real picture: tests/integration/player.cjs).

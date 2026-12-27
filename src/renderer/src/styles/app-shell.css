@@ -18,6 +18,28 @@
 /* A menu opened from the topbar (预约, 布局) belongs above the floating panels (z-index 10) while it is open. */
 .topbar:has(.reserve-popover, .layout-popover) { z-index: 11; }
 
+/* An update stays in the flow above the rooms. A reminder never covers the picture or the composer. */
+.update-notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 16px;
+  background: var(--accent-soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.update-notice > svg { flex: none; color: var(--accent); }
+.update-notice [role='status'] { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-right: 8px; overflow-wrap: anywhere; }
+.update-notice [role='status'] span { color: var(--text-2); font-size: 12px; }
+.update-notice button { flex: none; min-height: 26px; padding: 0 10px; font-size: 12px; }
+.update-notice button:not(.primary) { background: transparent; color: var(--text-2); }
+.update-notice button:not(.primary):hover { background: var(--surface-hover); color: var(--text); }
+.settings-trigger { position: relative; }
+.update-mark { display: block; width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--brand); }
+.settings-trigger .update-mark { position: absolute; top: 4px; right: 4px; }
+
 .join-form {
   position: relative;
   display: flex;

@@ -7,8 +7,8 @@ export const FILL_DELAY_MS = 30_000
 export const FILL_JITTER_MS = 15_000
 
 /**
- * The room was read with the fallback lookup (`room_init`, when the signed one was refused or failed): it has no
- * pinned SCs, and may lack the avatar and the SC switch. The full lookup always gives `superChats`, empty or not.
+ * A fallback lookup or a reclaimed connection has no current list of pins.
+ * The full lookup always gives `superChats`, empty or not.
  */
 export const lacksPinned = (info: RoomInfo): boolean => info.superChats === undefined
 
@@ -44,17 +44,26 @@ export function refreshedRoomInfo(info: RoomInfo, fresh: Omit<RoomInfo, 'superCh
 }
 
 type Timer = ReturnType<typeof setTimeout>
+interface FillEntry {
+  timer?: Timer
+  resume?: boolean
+  queued?: boolean
+  reading?: boolean
+}
 
 /**
  * Reads each open room that lacks its pinned SCs once more, a while after it opened: the refusal behind the fallback is
  * usually brief, and the rooms opened together (a restore) are spread out. One read per opening; a failed one is left
- * to 刷新. A room closed before its read, or while it runs, gets nothing; opened again, it starts over.
+ * to 刷新. A reclaimed room instead gets a read as soon as it is online. A room closed before its read, or while it
+ * runs, gets nothing; opened again, it starts over.
  */
 export class RoomFiller {
-  private readonly rooms = new Map<number, { timer?: Timer }>()
+  private readonly rooms = new Map<number, FillEntry>()
+  private active = 0
 
   constructor(private readonly deps: {
-    read: (roomId: number) => Promise<RoomInfo>
+    read: (roomId: number, resume: boolean) => Promise<RoomInfo>
+    online?: () => boolean
     apply: (info: RoomInfo) => void
     delay?: () => number
     setTimer?: (run: () => void, ms: number) => Timer
@@ -67,13 +76,24 @@ export class RoomFiller {
     for (const info of open) {
       ids.add(info.roomId)
       if (this.rooms.has(info.roomId) || !lacksPinned(info)) continue
-      const entry: { timer?: Timer } = {}
       const { roomId } = info
-      const delay = this.deps.delay?.() ?? FILL_DELAY_MS + Math.random() * FILL_JITTER_MS
-      entry.timer = (this.deps.setTimer ?? setTimeout)(() => { entry.timer = undefined; this.read(roomId, entry) }, delay) as Timer
+      const entry: FillEntry = {}
       this.rooms.set(roomId, entry)
+      if (info.resumed) {
+        entry.resume = entry.queued = true
+        continue
+      }
+      const delay = this.deps.delay?.() ?? FILL_DELAY_MS + Math.random() * FILL_JITTER_MS
+      entry.timer = (this.deps.setTimer ?? setTimeout)(() => { entry.timer = undefined; entry.queued = true; this.drain() }, delay) as Timer
     }
     for (const [roomId, entry] of this.rooms) if (!ids.has(roomId)) this.forget(roomId, entry)
+    this.drain()
+  }
+
+  /** An online event during a failed request still retries it once. A successful read consumes that request. */
+  online(): void {
+    for (const entry of this.rooms.values()) if (entry.resume) entry.queued = true
+    this.drain()
   }
 
   /**
@@ -88,14 +108,34 @@ export class RoomFiller {
 
   dispose(): void { for (const [roomId, entry] of this.rooms) this.forget(roomId, entry) }
 
-  private forget(roomId: number, entry: { timer?: Timer }): void {
+  private forget(roomId: number, entry: FillEntry): void {
     if (entry.timer !== undefined) (this.deps.clearTimer ?? clearTimeout)(entry.timer)
     this.rooms.delete(roomId)
   }
 
-  private read(roomId: number, entry: { timer?: Timer }): void {
-    this.deps.read(roomId).then(info => {
-      if (this.rooms.get(roomId) === entry && info?.roomId === roomId) this.deps.apply(info)
-    }, () => { /* the room works without them */ })
+  private drain(): void {
+    for (const [id, entry] of this.rooms) {
+      if (this.active >= 3) break
+      if (!entry.queued || entry.reading || (entry.resume && this.deps.online?.() === false)) continue
+      entry.queued = false
+      entry.reading = true
+      this.active++
+      void this.read(id, entry)
+    }
+  }
+
+  private async read(roomId: number, entry: FillEntry): Promise<void> {
+    try {
+      // The column stays usable after a network failure. An online event can retry a failed resume.
+      let info: RoomInfo
+      try { info = await this.deps.read(roomId, !!entry.resume) } catch { return }
+      if (this.rooms.get(roomId) !== entry || info?.roomId !== roomId) return
+      entry.resume = entry.queued = false
+      this.deps.apply(info)
+    } finally {
+      entry.reading = false
+      this.active--
+      this.drain()
+    }
   }
 }

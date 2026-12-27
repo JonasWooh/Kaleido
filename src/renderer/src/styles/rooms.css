@@ -78,8 +78,8 @@
 .room-identity .drag-grip[data-alone] { width: 0; margin-left: 0; margin-right: -12px; opacity: 0; }
 .rooms.reordering, .rooms.reordering .drag-grip { cursor: grabbing; user-select: none; }
 /* Closing: the slot folds to nothing (including its share of the row gap); the column inside keeps its width. */
-.room-slot.is-leaving { overflow: hidden; pointer-events: none; animation: column-out 200ms var(--ease-out) forwards; }
-.room-slot.is-leaving .room-column { opacity: 0; transform: scale(0.97); transition: opacity 160ms var(--ease-out), transform 200ms var(--ease-out); }
+.room-slot.is-leaving { overflow: hidden; pointer-events: none; animation: column-out 200ms var(--ease-move) forwards; }
+.room-slot.is-leaving .room-column { opacity: 0; transform: scale(0.99); transition: opacity 160ms var(--ease-out), transform 200ms var(--ease-out); }
 .room-slot.is-leaving .col-resizer { display: none; }
 @keyframes column-out { to { flex: 0 0 0px; width: 0; min-width: 0; margin-inline-end: calc(-1 * var(--rooms-gap)); } }
 /* Placeholder while a room is opened (or restored), in the slot the room will take. */

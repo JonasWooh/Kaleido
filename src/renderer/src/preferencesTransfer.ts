@@ -16,7 +16,7 @@ export const TRANSFER_JOURNAL = STORAGE_KEYS.transferJournal
 const JOURNAL_CORRUPT = 'PreferenceJournalCorrupt'
 const DISPLAY = STORAGE_KEYS.display
 const fixedKeys: string[] = [DISPLAY, STORAGE_KEYS.theme, STORAGE_KEYS.palette, STORAGE_KEYS.favorites, STORAGE_KEYS.layouts, STORAGE_KEYS.playerLatency, STORAGE_KEYS.playerVolume, STORAGE_KEYS.playerQuality, STORAGE_KEYS.playerHeight]
-const portableKey = (key: string): boolean => fixedKeys.includes(key) || /^player\.(volume|qn)\.v1\.[1-9]\d{0,15}$/.test(key)
+const portableKey = (key: string): boolean => fixedKeys.includes(key) || /^player\.(volume|qn|height)\.v1\.[1-9]\d{0,15}$/.test(key)
 const keys = (store: LocalStore): string[] => Array.from({ length: store.length }, (_, i) => store.key(i)).filter((v): v is string => v !== null)
 const json = (store: LocalStore, key: string, fallback: unknown): any => { try { return JSON.parse(store.getItem(key) ?? 'null') ?? fallback } catch { return fallback } }
 const number = (store: LocalStore, key: string, fallback: number): number => store.getItem(key) === null ? fallback : Number(store.getItem(key))
@@ -41,15 +41,16 @@ export interface CollectedPreferences {
 export function collectPreferenceReport(store: LocalStore, settings: AppSettings): CollectedPreferences {
   const display = readDisplay(store)
   const theme = store.getItem(STORAGE_KEYS.theme), palette = store.getItem(STORAGE_KEYS.palette)
-  const rooms = new Map<number, { roomId: number; volume?: number; quality?: number }>()
+  const rooms = new Map<number, { roomId: number; volume?: number; quality?: number; height?: number }>()
   for (const key of keys(store)) {
-    const match = /^player\.(volume|qn)\.v1\.([1-9]\d*)$/.exec(key)
+    const match = /^player\.(volume|qn|height)\.v1\.([1-9]\d*)$/.exec(key)
     if (!match || !Number.isSafeInteger(Number(match[2]))) continue
     const id = Number(match[2]), entry = rooms.get(id) ?? { roomId: id }
     const value = Number(store.getItem(key))
     if (match[1] === 'volume') { if (validVolume(value)) entry.volume = value }
+    else if (match[1] === 'height') { if (Number.isInteger(value) && value >= 96 && value <= 900) entry.height = value }
     else if (validQuality(value)) entry.quality = value
-    if (entry.volume === undefined && entry.quality === undefined) continue
+    if (entry.volume === undefined && entry.quality === undefined && entry.height === undefined) continue
     rooms.set(id, entry)
   }
   const globalVolume = json(store, STORAGE_KEYS.playerVolume, { volume: 0.6 })?.volume
@@ -153,8 +154,9 @@ async function performImport(store: LocalStore, api: SettingsApi, incoming: Pref
     writes[STORAGE_KEYS.playerQuality] = String(player.quality)
     writes[STORAGE_KEYS.playerHeight] = String(player.height)
     // Merging keeps every other room, including any past the file's limit that `current` could not carry.
-    if (mode === 'replace') for (const key of keys(store)) if (/^player\.(volume|qn)\.v1\.[1-9]\d*$/.test(key) && portableKey(key)) writes[key] = null
+    if (mode === 'replace') for (const key of keys(store)) if (/^player\.(volume|qn|height)\.v1\.[1-9]\d*$/.test(key) && portableKey(key)) writes[key] = null
     for (const room of player.rooms) {
+      if (room.height !== undefined) writes[`${STORAGE_KEYS.playerHeight}.${room.roomId}`] = String(room.height)
       if (room.volume !== undefined) writes[`${STORAGE_KEYS.playerVolume}.${room.roomId}`] = String(room.volume)
       if (room.quality !== undefined) writes[`${STORAGE_KEYS.playerQuality}.${room.roomId}`] = String(room.quality)
     }

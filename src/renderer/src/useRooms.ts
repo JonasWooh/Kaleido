@@ -443,11 +443,11 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     }
   }, [])
 
-  // Rooms opened from the fallback lookup get their pinned SCs (and any missing details) from one later read. A
-  // background read: while B 站 still refuses, it costs one request and fails, rather than walking the fallback again.
+  // Reclaimed rooms get a quiet correction as soon as they are online. Normal fallback lookups keep their delay.
   const filler = useRef<RoomFiller | null>(null)
   filler.current ??= new RoomFiller({
-    read: roomId => window.api.community.room(String(roomId), true, true),
+    read: (roomId, resume) => window.api.community.room(String(roomId), true, resume ? 'resume' : true),
+    online: () => navigator.onLine,
     apply: info => { applyLive({ type: 'fill', info }, info.roomId); dispatch({ type: 'fill', info }) },
   })
   useEffect(() => { filler.current!.sync(rooms.map(room => room.info)) }, [rooms])
@@ -524,6 +524,14 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     return work
   }, [startJoin])
   joinRef.current = join
+  // Keep failed restore placeholders in their slots. Reserve the old position again after a successful join.
+  const reopen = useCallback(async (id: number, index: number) => {
+    const { roomId } = await join(String(id))
+    const next = orderRef.current.filter(value => value !== roomId)
+    if (!orderRef.current.includes(roomId)) return
+    next.splice(index, 0, roomId)
+    saveOrder(next)
+  }, [join, saveOrder])
 
   /** Connects the parked wall-only rooms again (the wall is opening). A room that fails stays listed and says so. */
   const wakeWallRooms = useCallback(() => {
@@ -683,8 +691,9 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
   }, [join])
   // Back online: the rooms that failed (a start with the network not up yet) are tried again by themselves.
   useEffect(() => {
-    addEventListener('online', retryFailed)
-    return () => removeEventListener('online', retryFailed)
+    const online = () => { filler.current?.online(); retryFailed() }
+    addEventListener('online', online)
+    return () => removeEventListener('online', online)
   }, [retryFailed])
 
   // Rooms and restore placeholders follow the saved order; rooms being added go last.
@@ -702,5 +711,5 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     if (roomId && !openIds.current.includes(roomId)) saveOrder(orderRef.current.filter(id => id !== roomId))
     letGo([roomId])
   }
-  return { rooms: ordered, wallRooms, parkedRooms, columns, join, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending, retryFailed }
+  return { rooms: ordered, wallRooms, parkedRooms, columns, join, reopen, joinWall, keepAsColumn, parkWallRooms, wakeWallRooms, leave, refresh, move, replace, dismissPending, retryFailed }
 }

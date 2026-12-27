@@ -368,7 +368,8 @@ module.exports = async ({ win, ui, views, port, dir, built, shift, upstreamActiv
         if(action==="play") window.playMedia=handler
         return set.call(this,action,handler)
       }
-      window.restoreMedia=()=>{delete media.setActionHandler; delete window.nextMedia; delete window.pauseMedia; delete window.playMedia}
+      localStorage.setItem('player.systemPause.v1','true')
+      window.restoreMedia=()=>{localStorage.removeItem('player.systemPause.v1');delete media.setActionHandler; delete window.nextMedia; delete window.pauseMedia; delete window.playMedia}
     })()`)
     try {
       await ui.evaluate('window.api.player.command(' + JSON.stringify({ roomId: room, action: 'shift', value: 1000, tape: other.id }) + ').then(()=>true)')

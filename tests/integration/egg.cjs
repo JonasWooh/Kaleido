@@ -76,16 +76,18 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   await ui.click('[data-settings-tab=about]')
   const about = 'document.querySelector(".about-update")'
   const auto = `${about}.querySelector("input[aria-label=自动检查新版本]")`
-  await ui.wait(`${about}?.querySelector("[role=status]")?.textContent.includes("尚未检查") && ${auto}.disabled===false`)
-  assert.equal(await ui.evaluate(`${auto}.checked`), true, 'the daily check is on by default')
+  await ui.wait(`${about}?.querySelector("[role=status]")?.textContent.includes("暂未确认最新版本") && ${auto}.disabled===false`)
+  assert.equal(await ui.evaluate(`${auto}.checked`), true, 'scheduled checks are on by default')
   // (The development page mounts twice, so the read may be there twice.)
   await until(() => data.updateChecks?.length > 0, 'read the cached update result')
   await ui.frames()
-  assert.equal(data.updateChecks.every(([repository, mode]) => repository === 'https://github.com/JonasWooh/Kaleido' && mode === 'cached'), true, 'opening About only reads local state')
+  assert(data.updateChecks.some(([, mode]) => mode === 'cached') && data.updateChecks.every(([repository, mode]) =>
+    repository === 'https://github.com/JonasWooh/Kaleido' && (mode === 'cached' || mode === null)), 'About never forces a check')
   assert.equal(await ui.evaluate(`/失败|网络/.test(${about}.textContent) || !!${about}.querySelector('[role=alert]')`), false)
   await ui.evaluate(`${auto}.click()`); await ui.wait(`!${auto}.disabled && !${auto}.checked`)
   assert.equal(await ui.evaluate('window.api.settings.get().then(s=>s.checkUpdates)'), false)
   const source = `${about}.querySelector("select[aria-label=更新源]")`
+  const beforeSources = data.updateChecks.length
   // The mirror holds the Windows releases only: a Mac asks GitHub and is given nothing to choose (SettingsAbout.tsx).
   if (process.platform === 'darwin') assert.equal(await ui.evaluate(`${source} === null && !/CNB/.test(${about}.textContent)`), true, 'no source to choose on a Mac')
   else {
@@ -96,7 +98,7 @@ exports.run = async ({ ui, win, reload, data, send }) => {
       assert.equal(await ui.evaluate('window.api.settings.get().then(s=>s.updateSource)'), mode)
     }
   }
-  assert(data.updateChecks.every(([, mode]) => mode === 'cached'), 'changing source does not check or download')
+  assert(data.updateChecks.slice(beforeSources).every(([, mode]) => mode === 'cached'), 'changing source does not check or download')
   data.updateFailure = '检查更新失败：GitHub 返回 503'
   await ui.button('.about-update', '检查更新'); await ui.wait(`${about}.querySelector("[role=alert]")?.textContent.includes("GitHub 返回 503")`)
   data.updateFailure = undefined
@@ -113,6 +115,7 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   data.update = { current: '1.0.0', latest: '1.2.1', url: 'https://github.com/JonasWooh/Kaleido/releases/tag/v1.2.1', checkedAt: Date.now(), code: { size: 2411724, tag: 'v1.2.1' } }
   await ui.button('.about-update', '检查更新'); await ui.wait(`${status}.includes("有新版本 1.2.1（当前 1.0.0），可直接更新，约 2.3 MB。")`)
   assert.equal(await ui.evaluate(buttons), '下载并更新,检查更新')
+  assert.equal(await ui.evaluate('!!document.querySelector(".update-notice, .update-mark")'), false, 'manual checks with reminders off stay in About')
   assert.equal(data.updateDownloads, undefined, 'nothing is downloaded by a check')
   let releaseDownload; data.downloadGate = new Promise(resolve => { releaseDownload = resolve })
   await ui.button('.about-update', '下载并更新'); await ui.wait(`${status}.includes("正在下载 1.2.1：0.0 MB / 2.3 MB")`)
@@ -146,15 +149,19 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   await ui.wait(`${about} && ${status}.includes("正在下载 1.2.2：1.9 MB / 2.3 MB") && ${buttons}==='取消下载,检查更新'`)
   await ui.click('[data-settings-tab=storage]'); await ui.wait(`!${about}`)
   finishDownload(); await ui.wait(`${toastSays('1.2.2 已下载，重启后生效')} && ${toastSays('立即重启')}`)
+  await ui.wait('document.querySelector(".update-notice")?.textContent.includes("1.2.2 已下载")')
+  await ui.click('[data-settings-tab=about]'); await ui.wait(`${about} && ${buttons}==='立即重启,检查更新'`)
+  data.update = { ...data.update, latest: '1.2.3', code: { size: 2411724, tag: 'v1.2.3' }, checkedAt: Date.now() }
+  await ui.button('.about-update', '检查更新'); await ui.wait(`${status}.includes("有新版本 1.2.3")`)
   data.downloadGate = new Promise(resolve => { finishDownload = resolve })
-  await ui.click('[data-settings-tab=about]'); await ui.button('.about-update', '下载并更新'); await ui.wait(`${status}.includes("正在下载 1.2.2")`)
+  await ui.button('.about-update', '下载并更新'); await ui.wait(`${status}.includes("正在下载 1.2.3")`)
   await ui.click('[data-settings-tab=storage]'); await ui.wait(`!${about}`)
   data.downloadFailure = '下载更新失败：长时间没有收到数据'; finishDownload()
   await ui.wait(toastSays('长时间没有收到数据'))
   await ui.click('[data-settings-tab=about]'); await ui.wait(`${about}?.querySelector("[role=alert]")?.textContent.includes("长时间没有收到数据")`)
   data.downloadGate = undefined; data.downloadFailure = undefined; data.update = offered
   // An update that could not start: said here, with the version the app went back to, and it can be tried again.
-  data.update = { ...data.update, failed: '1.2.1' }
+  data.update = { ...data.update, failed: '1.2.1', checkedAt: Date.now() }
   await ui.button('.about-update', '检查更新'); await ui.wait(`${about}.querySelector(".about-pending")?.textContent.includes("1.2.1 启动失败，已回退到 1.0.0")`)
   assert.equal(await ui.evaluate(buttons), '下载并更新,检查更新')
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'about-failed')
@@ -162,7 +169,37 @@ exports.run = async ({ ui, win, reload, data, send }) => {
   assert.equal(await ui.evaluate('window.api.settings.get().then(s=>s.checkUpdates)'), true)
   if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'about')
 
-  // Never again by itself.
+  // A previously missed six-second notice must not hide a still-outstanding update.
+  const notice = 'document.querySelector(".update-notice")'
+  const mark = 'document.querySelector(".settings-trigger .update-mark")'
+  const offer = version => ({ current: '1.3.9', latest: version, url: 'https://github.com/JonasWooh/Kaleido/releases/tag/v' + version,
+    code: { tag: 'v' + version, size: 2411724 }, checkedAt: Date.now() })
+  data.update = { ...offer('1.3.12'), attemptedAt: Date.now() }
+  const downloads = data.updateDownloads.length
+  await ui.evaluate('localStorage.setItem("update.seen.v1","1.3.12")')
   await reload(); await delay(1500)
   assert.equal(await ui.evaluate(`!${egg}`), true)
+  await ui.wait(`${mark} && ${notice}?.textContent.includes("当前版本 1.3.9") && ${notice}.textContent.includes("1.3.12 可更新")`)
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'update-notice')
+  send('window:fullscreen-changed', true)
+  await ui.wait(`!${notice} && ${mark}`)
+  send('window:fullscreen-changed', false)
+  await ui.wait(notice)
+  await ui.button('.update-notice', '查看更新')
+  await ui.wait(`${about} && ${status}.includes("1.3.12") && document.querySelector("[data-settings-tab=about] .update-mark")`)
+  await ui.button('.settings-modal', '取消'); await ui.wait('!document.querySelector(".settings-modal")')
+  await ui.button('.update-notice', '明天提醒')
+  await ui.wait(`!${notice} && ${mark}`)
+  await reload(); await ui.wait(mark)
+  assert(await ui.evaluate(`!${notice}`), 'the same offer remains snoozed across a restart')
+  data.update = offer('1.3.13')
+  await until(() => data.updateAlerts?.includes('1.3.13'), 'a newer release reaches the background window')
+  await ui.wait(`${notice}?.textContent.includes("1.3.13 可更新")`)
+  send('app:update-open')
+  await ui.wait(`${about} && ${status}.includes("1.3.13")`)
+  assert.equal(data.updateDownloads.length, downloads, 'viewing a reminder never downloads or installs')
+  data.update = { current: '1.3.13', checkedAt: Date.now() }
+  await reload(); await ui.wait('document.querySelector(".settings-trigger:not(:disabled)")')
+  await ui.frames()
+  assert.equal(await ui.evaluate(`!!(${notice} || ${mark})`), false, 'no reminder after updating')
 }

@@ -18,7 +18,14 @@ const ease = (p: number): number => 1 - (1 - p) ** 3
 
 type Frame = NonNullable<Awaited<ReturnType<typeof window.api.player.shiftFrame>>>
 type Still = Pick<Frame, 'ms' | 'until'> & { bitmap?: ImageBitmap }
-type Press = { id: number; tape: string; view: ShiftView; scale: ShiftScale; now: number; left: number; thumb?: number }
+type Press = { id: number; tape: string; view: ShiftView; scale: ShiftScale; now: number; left: number; thumb?: number; y: number; fine?: { x: number; at: number } }
+const FINE_SPAN = 120_000
+// Lock the time under the pointer on the way up. The cursor can then move independently of the overview thumb.
+function finePlace(down: Press, x: number) {
+  const anchor = down.fine!
+  const offset = Math.round(Math.min(0.5, Math.max(-0.5, (x - anchor.x) / down.scale.width)) * FINE_SPAN)
+  return stepPlace(down.view, anchor.at, offset)
+}
 /** How each codec's pictures are decoded here, found out once: in software where that can be done, or not at all. */
 const decoding = new Map<string, 'prefer-software' | 'no-preference' | false>()
 /**
@@ -125,14 +132,21 @@ export function PlayerSeek({ timeline, shift, always, onSeek }: {
   const xFor = (place: ShiftPlace, view: ShiftView, scale: ShiftScale): number => place.kind === 'live' ? scale.width : Math.max(0, Math.min(scale.width, xOf(scale, view, place.t)))
   // The centre of the thumb can be between two addressable pixels on a long recording.
   // Only correct that rounding error. A hit anywhere else on the thumb is a real time on the scale.
-  const pressedPlace = (down: Press, x: number): ShiftPlace => down.thumb !== undefined && Math.abs(xOf(down.scale, down.view, down.thumb) - x) <= 0.5
+  const pressedPlace = (down: Press, x: number): ShiftPlace => down.fine ? finePlace(down, x)
+    : down.thumb !== undefined && Math.abs(xOf(down.scale, down.view, down.thumb) - x) <= 0.5
     ? { kind: 'at', t: down.thumb } : placeAt(down.scale, down.view, x)
   const say = (place: ShiftPlace, view: ShiftView, x: number, now: number): void => {
     const box = tip.current, main = tipMain.current, sub = tipSub.current
     if (!box || !main || !sub) return
     const wall = place.kind === 'live' ? 0 : wallOf(view, place.t)
     const first = place.kind === 'live' ? view.over ? '退出回看' : '最新' : place.kind === 'break' ? breakText(view.breaks[place.index]) : lagText(now - wall)
-    const second = place.kind === 'at' ? timeOfDay(wall) : ''
+    const press = pointer.current?.down
+    const detail = press?.fine && place.kind === 'at' ? Math.round((place.t - press.fine.at) / 1000) : undefined
+    const hint = detail !== undefined ? `微调 ${detail > 0 ? '+' : ''}${detail} 秒`
+      : press && view.length - view.start > FINE_SPAN ? '上拖微调' : ''
+    const second = place.kind === 'at' ? [timeOfDay(wall), hint].filter(Boolean).join(' · ') : ''
+    if (detail !== undefined) box.style.setProperty('--fine-at', `${50 + detail / 1.2}%`)
+    box.toggleAttribute('data-fine', detail !== undefined)
     if (main.textContent !== first) main.textContent = first
     if (sub.textContent !== second) sub.textContent = second
     box.hidden = false
@@ -305,7 +319,13 @@ export function PlayerSeek({ timeline, shift, always, onSeek }: {
   }
   const point = (event: ReactPointerEvent): void => {
     const down = pointer.current?.down
-    if (!down || down.id === event.pointerId) pointer.current = { x: event.clientX - (down?.left ?? track.current?.getBoundingClientRect().left ?? 0), down }
+    if (down && down.id !== event.pointerId) return
+    const x = event.clientX - (down?.left ?? track.current?.getBoundingClientRect().left ?? 0)
+    if (down && !down.fine && down.y - event.clientY >= 32 && down.view.length - down.view.start > FINE_SPAN) {
+      const last = pressedPlace(down, pointer.current?.x ?? x)
+      if (last.kind === 'at') down.fine = { x, at: last.t }
+    }
+    pointer.current = { x, down }
   }
   const letGo = (take: boolean): void => {
     const held = pointer.current
@@ -344,20 +364,24 @@ export function PlayerSeek({ timeline, shift, always, onSeek }: {
       event.currentTarget.setPointerCapture(event.pointerId)
       event.currentTarget.focus({ preventScroll: true })
       clearTimeout(keys.current?.timer); keys.current = undefined
-      pointer.current = { x: event.clientX - left, down: { id: event.pointerId, tape: timeline.tape, now, left, view, scale,
+      pointer.current = { x: event.clientX - left, down: { id: event.pointerId, tape: timeline.tape, now, left, view, scale, y: event.clientY,
         thumb: shift ? Math.min(view.length, shiftPosition(shift, now)) : undefined } }
       setDragging(true)
     }}
     onPointerUp={event => { if (pointer.current?.down?.id === event.pointerId) { point(event); letGo(true); if (!event.currentTarget.matches(':hover')) pointer.current = undefined } }}
     onPointerCancel={event => { if (pointer.current?.down?.id === event.pointerId) { letGo(false); pointer.current = undefined } }}
     onLostPointerCapture={event => { if (pointer.current?.down?.id === event.pointerId) letGo(false) }}
-    onBlur={() => { const held = keys.current; if (held) { clearTimeout(held.timer); keys.current = undefined; commit(held.place, timeline.tape) } }}
+    onBlur={() => {
+      if (pointer.current?.down) { letGo(false); pointer.current = undefined }
+      const held = keys.current
+      if (held) { clearTimeout(held.timer); keys.current = undefined; commit(held.place, timeline.tape) }
+    }}
     onKeyDown={event => {
       if (event.key === 'Escape') {
         // Only what is under way here is its to cancel: otherwise Esc is whoever else wants it.
         if (!pointer.current?.down && !keys.current) return
         event.preventDefault(); event.stopPropagation()
-        letGo(false); clearTimeout(keys.current?.timer); keys.current = undefined
+        letGo(false); pointer.current = undefined; clearTimeout(keys.current?.timer); keys.current = undefined
         return
       }
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
@@ -377,7 +401,7 @@ export function PlayerSeek({ timeline, shift, always, onSeek }: {
       <i className="live-player-seek-ghost" ref={ghost} hidden/>
       <i className={`live-player-seek-thumb${asked || shift?.jump ? ' is-jumping' : ''}`} ref={thumb}/>
     </div>
-    <div className="live-player-seek-tip" ref={tip} role="presentation" hidden><canvas ref={preview} hidden/><p><span ref={tipMain}/><span ref={tipSub}/></p></div>
+    <div className="live-player-seek-tip" ref={tip} role="presentation" hidden><canvas ref={preview} hidden/><p><span ref={tipMain}/><span ref={tipSub}/></p><i className="fine-track"/></div>
   </div>
 }
 

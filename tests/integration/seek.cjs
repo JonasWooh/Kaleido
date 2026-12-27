@@ -162,6 +162,18 @@ module.exports = async ({ win, ui, views, encoded, dir, built, shift }) => {
   const expected = (beside.x - rail.left) / ((rail.width - 16) / 2) * 6_900_000
   assert.ok(Math.abs(state().shift.at - expected) < 2, `landed at ${state().shift.at}, expected ${expected}`)
   assert.equal(state().phase, 'paused')
+  // Fine positioning preserves the coarse target on entry and commits once on release.
+  await sleep(250)
+  const up = { x: beside.x, y: beside.y - 40 }, fine = { ...up, x: up.x + Math.round(rail.width / 10) }
+  const dragTo = pos => move({ ...pos, modifiers: ['leftButtonDown'] })
+  await move(beside); mouse('mouseDown', beside); await dragTo(up)
+  await ui.wait(`document.querySelector('${seek}-tip[data-fine]')?.textContent.includes('微调 0 秒')`)
+  await dragTo(fine)
+  assert.match(await tip(), /微调 \+12 秒/)
+  assert.equal(sent.length, count + 1)
+  mouse('mouseUp', fine)
+  await until(() => sent.length === count + 2 && state()?.shift?.at === sent.at(-1).value, 'fine seek')
+  assert.ok(Math.abs(state().shift.at - expected - 120_000 * (fine.x - up.x) / rail.width) < 3)
   // 后退 10 秒 beside play: two quick presses go back twenty seconds, the second from where the first went.
   const backButton = '.variant-column .live-player-bar .shift-back', from = state().shift.at, pressed = sent.length
   await ui.click(backButton); await ui.click(backButton)
@@ -177,5 +189,5 @@ module.exports = async ({ win, ui, views, encoded, dir, built, shift }) => {
     return [button.innerText.trim(), Math.round(button.getBoundingClientRect().width), row.every(r => r.left >= b.left && r.right <= b.right)] })()`), ['', 28, true])
   await ui.evaluate("document.querySelector('.variant-column.live-player').style.removeProperty('width')")
   assert.equal(shift.asked.length, 0, 'no connection while paused')
-  console.log('PASS: seek hold, escape, nearby clicks, left arrow, 后退 10 秒 from live and twice in a row, small picture bounds, 20 preview requests for 150 points.')
+  console.log('PASS: seek hold, escape, fine adjustment, nearby clicks, left arrow, 后退 10 秒 from live and twice in a row, small picture bounds, 20 preview requests for 150 points.')
 }

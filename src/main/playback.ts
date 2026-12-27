@@ -28,25 +28,49 @@ export class PlaybackPolicy {
   limit: number | null = DEFAULT_PLAYING_LIMIT
   private playing = new Set<number>()
   private listening = new Set<number>()
+  private silenced = new Set<number>()
+  private solo?: number
+  get soloRoom() { return this.solo }
+  get canRestoreSound() { return this.silenced.size > 0 }
+  isSelected(roomId: number) { return this.listening.has(roomId) }
+  private clearTemporary() { this.solo = undefined; this.silenced.clear() }
   private started = false
-  snapshot() { return { mode: this.mode, playing: [...this.playing], listening: [...this.listening] } }
+  snapshot() { return { mode: this.mode, playing: [...this.playing], listening: this.solo === undefined ? [...this.listening] : [this.solo] } }
   open(roomId: number): void {
     if (this.playing.has(roomId)) return
     if (this.mode !== 'single' && this.limit !== null && this.playing.size >= this.limit) throw new Error(`已播放 ${this.playing.size} 路，请先暂停其他画面或调高上限`)
     const audible = !this.started || (this.mode === 'single' && this.listening.size > 0)
-    if (this.mode === 'single') { this.playing.clear(); this.listening.clear() }
+    if (this.mode === 'single') { this.playing.clear(); this.listening.clear(); this.clearTemporary() }
     this.playing.add(roomId)
     if (audible) this.listening.add(roomId)
     this.started = true
   }
-  pause(roomId: number): void { this.playing.delete(roomId); this.listening.delete(roomId) }
-  muteAll(): void { this.listening.clear() }
+  pause(roomId: number): void {
+    this.playing.delete(roomId); this.listening.delete(roomId); this.silenced.delete(roomId)
+    if (this.solo === roomId) this.solo = undefined
+  }
+  // Only the effective output changes during a hold. A late release cannot undo another selection.
+  soloListen(roomId: number, active: boolean): void {
+    if (active && this.playing.has(roomId)) this.solo = roomId
+    if (!active && this.solo === roomId) this.solo = undefined
+  }
+  muteAll(): void {
+    this.solo = undefined
+    if (this.listening.size) this.silenced = new Set(this.listening)
+    this.listening.clear()
+  }
+  restoreSound(): void {
+    if (!this.canRestoreSound) return
+    this.listening = new Set(this.silenced)
+    this.clearTemporary()
+  }
   setLimit(limit: number | null): void {
     if (!validPlaybackLimit(limit)) throw new Error('播放上限须为正整数或不限')
     this.limit = limit
   }
   listen(roomId: number): void {
     if (!this.playing.has(roomId)) return
+    this.clearTemporary()
     if (this.listening.delete(roomId)) return
     if (this.mode !== 'multi-mix') this.listening.clear()
     this.listening.add(roomId)
@@ -54,6 +78,7 @@ export class PlaybackPolicy {
   setMode(mode: PlaybackMode): void {
     if (!validPlaybackMode(mode)) throw new Error('无效的播放模式')
     if (mode === this.mode) return
+    this.clearTemporary()
     this.mode = mode
     const last = [...this.listening].at(-1)
     if (mode !== 'multi-mix') this.listening = new Set(last === undefined ? [] : [last])
@@ -62,5 +87,5 @@ export class PlaybackPolicy {
       this.playing = new Set(keep === undefined ? [] : [keep])
     }
   }
-  reset(): void { this.playing.clear(); this.listening.clear(); this.started = false }
+  reset(): void { this.playing.clear(); this.listening.clear(); this.clearTemporary(); this.started = false }
 }

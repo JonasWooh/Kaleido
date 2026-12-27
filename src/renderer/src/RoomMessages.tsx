@@ -3,6 +3,8 @@ import type { DisplayPreferences } from '@shared/community'
 import { memo, type Dispatch, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RepeatMessage } from './ChatItem'
 import type { MessageMenuState } from './MessageMenu'
+import { RoomFind } from './RoomFind'
+import { displayFilter } from './displayPreferences'
 import { MessageRows } from './MessageRows'
 import { MessageActions, type RepeatFeedback } from './MessageActions'
 import { SuperChatBoard } from './SuperChatBoard'
@@ -48,6 +50,22 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
   const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newBefore, ordinals,
     stuck, unseen, historyMore, historyLoading, historyError, deletedSuperChats,
     loadHistory, jumpToLatest } = useRoomTimeline(room, selfUid, preferences)
+  const [snapshot, setSnapshot] = useState<RoomView['events']>()
+  const currentRoom = useRef(room)
+  currentRoom.current = room
+  const closeFind = useCallback(() => setSnapshot(undefined), [])
+  useEffect(() => {
+    if (dormant) closeFind()
+    const list = listRef.current
+    const find = () => {
+      const field = list?.parentElement?.querySelector<HTMLInputElement>('.room-find input')
+      if (field) { field.focus(); field.select(); return }
+      const filter = displayFilter(preferences)
+      setSnapshot(currentRoom.current.events.filter(item => filter.event(item)))
+    }
+    list?.addEventListener('find-messages', find)
+    return () => list?.removeEventListener('find-messages', find)
+  }, [dormant, preferences, listRef, closeFind])
   // The button fades out after returning to the latest message, still showing what it said when it was pressed.
   const jump = usePresence(!stuck, JUMP_EXIT_MS)
   const jumpLabel = useRef('')
@@ -84,6 +102,7 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
     </div>
     {/* Out of the Tab order, but it can hold focus: 「回到最新」 hands the keyboard to the list it scrolled (below). */}
     {/* `data-following` is written by useRoomTimeline (setFollowing), in step with the scrolling and not with the render. */}
+    {snapshot && <RoomFind snapshot={snapshot} list={listRef} deleted={deletedSuperChats} close={closeFind}/>}
     <ul className="event-list" ref={listRef} tabIndex={-1} data-repeating={repeating || undefined} onContextMenu={event => {
       const row = (event.target as HTMLElement).closest<HTMLElement>('[data-event-id]')
       const found = row && findEvent(row.dataset.eventId ?? '')

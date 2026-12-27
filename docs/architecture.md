@@ -73,7 +73,9 @@ WebSocket 消息
 
 | 功能 | 文件 |
 | --- | --- |
-| 打开、关闭、排序、恢复房间 | [useRooms.ts](../src/renderer/src/useRooms.ts)；房间号和链接的解析在 [shared/roomInput.ts](../src/shared/roomInput.ts)，主进程共用；正在打开或打开失败的房间先由 [RoomPlaceholder.tsx](../src/renderer/src/RoomPlaceholder.tsx) 占住栏位（失败时可重试或移除，不止一个失败时可全部重试，联网时自动重试），房间到了一排也不跳。刷新窗口后，恢复完的房间列表报给主进程对账（[room-reconcile.ts](../src/main/room-reconcile.ts)），旧页面留下、新页面没要的房间（保存列表没写成功的、刷新后才打开完的）随即关闭 |
+| 打开、关闭、排序、恢复房间 | [useRooms.ts](../src/renderer/src/useRooms.ts) 按保存顺序占位。[room-reconcile.ts](../src/main/room-reconcile.ts) 区分上一页留下的连接和新开的房间。接回普通房间前，主进程先交出待写消息并重新读取历史边界，最多等 2 秒。当前页确认房间列表后，关闭无人接手的旧连接 |
+| 重载后的房间信息 | [roomFill.ts](../src/renderer/src/roomFill.ts) 联网后最多同时校正 3 个房间，按 ID 合并置顶 SC。[live-monitor.ts](../src/main/live-monitor.ts) 用版本号避免旧请求覆盖新推送，恢复时校正开播基线，不发开播提醒也不触发预约 |
+| 渲染错误隔离 | [ErrorBoundary.tsx](../src/renderer/src/ErrorBoundary.tsx) 分别保护普通房间栏、聚焦画面、直播导航和监控室。房间栏和导航重试只重新挂载自己的组件，草稿由 [drafts.ts](../src/renderer/src/drafts.ts) 按账号与房间号保留 |
 | 顶栏的房间号输入框 | [JoinForm.tsx](../src/renderer/src/JoinForm.tsx)：输入的文字留在这个组件里，打字不经过 `App` |
 | 栏宽记忆 | [useColumnWidths.ts](../src/renderer/src/useColumnWidths.ts) |
 | 拖动和键盘排序 | [useColumnReorder.ts](../src/renderer/src/useColumnReorder.ts)、[useFlip.ts](../src/renderer/src/useFlip.ts) |
@@ -166,6 +168,7 @@ Esc 的完整顺序在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) 和 `App
 
 | 部分 | 文件 | 工作方式 |
 | --- | --- | --- |
+| 播放模式 | [WallViewProvider.tsx](../src/renderer/src/WallViewProvider.tsx)、[PlaybackMenu.tsx](../src/renderer/src/PlaybackMenu.tsx) | 主界面和小窗共用视图状态。进入监控室时取消已有的单画面确认，切换前再检查当前视图和过渡目标。从监控室进入聚焦时继续保护多路播放。 |
 | 进出 | `App.tsx` 的 `toggleWall`、`leaveWall`；`Alt+W` 在 [shortcuts.ts](../src/renderer/src/shortcuts.ts) | 单画面播放模式下先原位确认（顶栏按钮换成 `ConfirmActions`，聚焦模式下是带动作的提示条），确认后持久切到「多画面 · 单声音」；墙外包一层 `ErrorBoundary`，画出错时只换掉墙；关掉弹出层、抽屉和直播导航后再切换。房间栏和墙之间走 `wallMorph`；墙和聚焦之间用 [crossFade.ts](../src/renderer/src/crossFade.ts) 整窗淡入淡出，在聚焦房间之间切换也用它。`Esc` 在 `closeTop` 的最后一步退出监控室。 |
 | 代码加载 | [wallLoader.tsx](../src/renderer/src/wallLoader.tsx) | 墙的代码单独成块，鼠标移到「监控室」按钮上或按钮得到焦点时就开始取。已经加载过就直接渲染，不经过 `React.lazy` 的占位：进场过渡在状态切换后立即截取新布局，占位会让墙晚出现几百毫秒。 |
 | 墙和格子 | [MonitorWall.tsx](../src/renderer/src/MonitorWall.tsx) | 顶部细栏，加上每个房间一个 `WallTile`，格子里是 `PlayerSurface variant="wall"`（画面怎样移进格子见第四节）。按「同时播放上限」挑出能播的格子：进入前已在播的优先，其余按房间顺序补位。拖动换位、拖缝、键盘选择和换位都在这个文件里；拖缝时每帧直接写格子位置，写在 `playerLayout` 的同一帧里（`addLayoutMotion`），和播放器自己的高度变化同一帧生效，松手才保存。名字和控件随鼠标出现，只改 `data-awake` 属性，不重新渲染格子。`WallTile` 的 `memo` 逐项比较属性，**给格子加属性时要一起加进比较函数**，否则这个属性变了格子也不重绘。 |

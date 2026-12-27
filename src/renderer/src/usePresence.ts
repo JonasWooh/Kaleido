@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-/** Matches the `pop-out` animation of the top bar pop-ups in styles/motion-settings.css. */
+/** Matches the closing transition of the top bar pop-ups in styles/motion-settings.css. */
 export const POPOVER_EXIT_MS = 140
 /** Matches the `[data-leaving]` exits in styles/motion-settings.css. */
 export const FADE_EXIT_MS = 130

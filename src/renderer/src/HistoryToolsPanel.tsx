@@ -188,7 +188,7 @@ function StatsTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId:
             <ArrowUpRight size={14} aria-hidden/>
           </button>
         </li>)}</ul>
-        <p className="hint">弹幕密集时段（最多 6 个），点击跳转回看。</p>
+        <p className="hint">弹幕密集时段（最多 6 个），点击查看当时的弹幕。</p>
       </section>}
       {session.payers.length > 0 && <section className="stats-section"><h3>付费排行（本地记录）</h3><ol className="rank-list">{session.payers.map((payer, i) => <li key={`${payer.uid}:${payer.name}`} className="rank-row" style={{ '--n': i } as CSSProperties}>
         <span className={`rank-place place-${i + 1}`}>{i + 1}</span><span className="rank-name" title={payer.name}>{payer.name}</span><span className="rank-value"><Yen/>{yuan(payer.gold)}</span>

@@ -278,7 +278,7 @@ html.wall-morphing .room-strip-fold, html.wall-morphing .room-strip-clip { trans
 /* Around a frame, the box is black, as it is around the live picture; a player still connecting shows no notice yet. */
 html.wall-morphing [data-wall-dest], html.wall-morphing [data-wall-dest] .live-player-stage { background: #000; }
 html.wall-morphing [data-wall-dest] .player-placeholder, html.wall-morphing .wall-tile .player-placeholder { visibility: hidden; }
-html.wall-morphing::view-transition-group(*) { animation-duration: 400ms; animation-timing-function: var(--ease-out); }
+html.wall-morphing::view-transition-group(*) { animation-duration: 400ms; animation-timing-function: var(--ease-move); }
 html.wall-morphing.wall-leaving::view-transition-group(*) { animation-duration: 340ms; }
 /* The rest of the window: the app's background gives way to the wall's black. Both are opaque, so the sum stays solid. */
 html.wall-morphing::view-transition-old(root) { animation: fade-out 320ms var(--ease-out) both; mix-blend-mode: plus-lighter; }

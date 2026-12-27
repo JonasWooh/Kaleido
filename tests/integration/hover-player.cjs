@@ -107,7 +107,8 @@ module.exports = async ({ ui, win, shift }) => {
     await audit.check('monitor wall with a picture', '.monitor-wall')
     // The emoticon panel the field in the bar opens, in the app's colours: its refresh and close under the pointer, and
     // their heights (the bar's own 28 px icon size reaches them; the height stays the scale's 30).
-    await ui.click('.wall-tile .live-player-bar .wall-send .emoticon-toggle'); await ui.wait('document.querySelector(".wall-tile .live-player-bar .emoticon-picker:not([hidden]) .emoticon-picker-head .icon-btn")')
+    await ui.click('.wall-tile .live-player-bar .wall-send .emoticon-toggle')
+    await ui.wait('document.querySelector(".wall-tile .live-player-bar .emoticon-picker:not([hidden]) .emoticon-grid button")')
     await audit.check('monitor wall emoticon panel', '.wall-tile .live-player-bar .emoticon-picker')
     await ui.click('.wall-tile .live-player-bar .wall-send .emoticon-toggle'); await ui.wait('!document.querySelector(".wall-tile .live-player-bar .emoticon-picker:not([hidden])")')
     await ui.fill(field, '', 'HTMLTextAreaElement')

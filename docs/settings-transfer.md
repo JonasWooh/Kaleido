@@ -15,7 +15,9 @@
 | 屏蔽与高亮 | 关键词与用户规则、屏蔽抽奖弹幕 |
 | 收藏 | 直播间 ID 与备注；关闭了动态提醒的收藏带 `dynamics: false` |
 | 布局 | 保存的方案、房间顺序、列宽与画面预设 |
-| 播放偏好 | 播放模式、同时播放上限、启动恢复开关、默认及房间音量/清晰度、延迟模式、画面高度 |
+| 播放偏好 | 播放模式、同时播放上限、启动恢复开关、默认及房间音量/清晰度、延迟模式、原有默认高度与各房间画面高度 |
+
+监控室需要多画面。如果文件中保存的是「单画面」，请取消勾选「播放偏好」后导入其他分组，或先退出监控室再导入。
 
 导入布局只更新保存的方案，不切换当前房间，不自动开画面。播放模式和同时播放上限立即生效；其余播放器偏好在下次打开画面时读取，导入不会为了应用这些偏好重建现有播放器。开着的播放器只有在用户亲手调音量时才写入音量，不会把旧值写回去盖掉导入的值；没调过音量的房间不单独保存，跟随默认音量。
 
@@ -53,7 +55,7 @@
 
 文件不包含 Cookie/登录凭证、聊天记录、消费账本、付款授权和确认偏好（`payment-consent.json`，导入设置永远不会解锁付款）、发送草稿、运行任务、当前打开的房间、窗口坐标、系统路径、表情账号分组、首次启动引导的“已看过”记录或开发排错开关。逐房间输入区折叠记忆，以及 `overlay.json` 中的浮窗样式/画面位置和 `popout.json` 中的小窗位置也不在搬运范围内。发送风控词典仍使用原有独立编辑功能，本版不搬运它。没有新增网络端点或应用依赖。
 
-`settings.json` 里另有五项也不搬运（2026-12-17 写明）：弹幕记录保留期限 `historyKeepDays` 和按房间的 `historyKeepRooms`（导入一个更短的期限会删掉更早的记录，删了找不回；按房间的还和本机打开过的房间绑定），「不在前台时保持全速」`backgroundFullSpeed`、「每天自动检查一次新版本」`checkUpdates` 和更新源 `updateSource`（属于这台电脑和它的网络）。导入时哪些设置项搬运由 [shared/preferences.ts](../src/shared/preferences.ts) 的 `SETTINGS_TRANSFER` 决定，`AppSettings` 的每个键都要在里面写明，新加的设置不写就编译不过；导出和分组类型在 [preferencesTransfer.ts](../src/renderer/src/preferencesTransfer.ts) 里逐项写，新加一项要搬运时两处都要改，`tests/preferences.test.ts` 检查导出的设置项和 `SETTINGS_TRANSFER` 一致。
+`settings.json` 里另有五项也不搬运（2026-12-17 写明）：弹幕记录保留期限 `historyKeepDays` 和按房间的 `historyKeepRooms`（导入一个更短的期限会删掉更早的记录，删了找不回；按房间的还和本机打开过的房间绑定），「不在前台时保持全速」`backgroundFullSpeed`、「每 6 小时自动检查新版本」`checkUpdates` 和更新源 `updateSource`（属于这台电脑和它的网络）。导入时哪些设置项搬运由 [shared/preferences.ts](../src/shared/preferences.ts) 的 `SETTINGS_TRANSFER` 决定，`AppSettings` 的每个键都要在里面写明，新加的设置不写就编译不过；导出和分组类型在 [preferencesTransfer.ts](../src/renderer/src/preferencesTransfer.ts) 里逐项写，新加一项要搬运时两处都要改，`tests/preferences.test.ts` 检查导出的设置项和 `SETTINGS_TRANSFER` 一致。
 
 格式使用与系统无关的偏好字段。实际界面与原生文件选择的跨平台体验仍须在对应系统验证；本轮环境为 Windows。
 

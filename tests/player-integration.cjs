@@ -27,6 +27,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   const primaryRoomId = roomIds[0]
   // The face is opaque on purpose: the wall draws it blurred behind a picture until the picture plays.
   const face = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#f8a"/></svg>').toString('base64')
+  const image = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><rect width="60" height="60" fill="pink"/></svg>').toString('base64')
   const room = { roomId: primaryRoomId, shortId: 0, anchorUid: 789, anchorName: '测试主播', anchorFace: face, title: '本地视频', liveStatus: round ? 2 : 1, historyBefore: 1, superChats: [] }
   const rooms = new Map(roomIds.map(id => [id, { ...room, roomId: id, anchorName: `测试主播 ${id}`, connectionState: 'connected', ...(liveStatuses[id] === undefined ? {} : { liveStatus: liveStatuses[id] }) }]))
   const offscreen = !showWindow
@@ -156,6 +157,8 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       joins++; return rooms.get(id)
     }, 'room:wall-only': (_event, roomId, on) => { wallOnlyCalls.push([roomId, on]) }, 'room:reconcile': () => [],
     'room:send-config': () => ({ canSend: true, maxLength: 20 }), 'storage:problem': () => undefined,
+    'room:emoticons': (_event, roomId) => ({ roomId, uid: 123, packs: [{ id: 'pack', name: '表情包', cover: image, recentIds: [],
+      emoticons: [{ id: 'inline:[笑]', name: '笑', image, kind: 'inline', text: '[笑]', allowed: true, width: 60, height: 60 }] }] }),
     'community:following': () => ({ rooms: [202, 203].map(id => ({ roomId: id, uid: id, name: `关注主播 ${id}`, title: '关注直播', liveStatus: 1 })), notLiveCount: 0, fetchedAt: Date.now() }),
     'community:room': (_event, input) => rooms.get(Number(input)),
     'community:room-states': (_event, ids) => ({ rooms: ids.flatMap(id => rooms.has(id) ? [{ roomId: id, anchorName: rooms.get(id).anchorName, title: rooms.get(id).title, liveStatus: rooms.get(id).liveStatus, fetchedAt: Date.now() }] : []), failed: [] }),
@@ -184,7 +187,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'player:view-state': (_event, id) => views.state(id), 'player:ui-state': (_event, id) => views.uiState(id),
     'player:playback-state': () => views.playbackState(), 'player:playback-mode': (_event, mode) => views.setMode(mode),
     'player:playback-limit': (_event, limit) => views.setLimit(limit),
-    'player:mute-all': () => views.muteAll(),
+    'player:mute-all': (_event, restore) => views.muteAll(restore),
     'player:ui-report': (event, state) => { if (round) console.log('ROUND UI',state.roomId,state.phase,state.message ?? ''); return views.report(event.sender, state) },
     'player:command': (event, command) => {
       const next = gates.gateSwitch(command, { fromWindow: !!uiWindow(event.sender), diagnostics: id => proxy.diagnostics(id),
