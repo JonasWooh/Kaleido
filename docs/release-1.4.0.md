@@ -6,10 +6,10 @@
 
 **直接下载 Windows x64 版**
 
-| 文件 | GitHub | 国内镜像 |
-| --- | --- | --- |
-| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.4.0/Kaleido-1.4.0-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.4.0/Kaleido-1.4.0-win-x64-Setup.exe) |
-| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.4.0/Kaleido-1.4.0-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.4.0/Kaleido-1.4.0-win-x64.zip) |
+| 文件 | GitHub | 国内镜像 | 大小 |
+| --- | --- | --- | ---: |
+| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.4.0/Kaleido-1.4.0-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.4.0/Kaleido-1.4.0-win-x64-Setup.exe) | 117.77 MiB |
+| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.4.0/Kaleido-1.4.0-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.4.0/Kaleido-1.4.0-win-x64.zip) | 148.31 MiB |
 
 - **首次使用**　运行安装程序，或把 ZIP 完整解压后运行 `Kaleido.exe`。
 - **从 1.2.0 至 1.3.12 升级**　打开「设置 → 关于」，依次点「检查更新」「下载并更新」「立即重启」。
@@ -40,3 +40,26 @@
 
 - 安装版按当前 Windows 用户安装。安装程序没有 Windows 发布者签名，系统可能提示「未知发布者」。
 - 运行时指纹为 `1fbf3672e33a8194`，与 1.3.12 相同。应用内更新保存在数据目录的 `updates/1.4.0/` 下，实际运行版本见「设置 → 关于」。
+
+- 应用内更新包 `Kaleido-1.4.0-code.asar.gz` 共 2,443,531 字节。
+- 签名清单 `Kaleido-1.4.0-update.json` 共 416 字节。
+
+## SHA-256
+
+~~~text
+4b42fa355bdf5daa42e26556c50920639e86870484ac771ee70ca15df3a46d12  Kaleido-1.4.0-code.asar.gz
+d58256584ed361be2d9cf6fa887b8290f07c633884a7feab1375155f3eb0bedf  Kaleido-1.4.0-update.json
+67be66bf77bb9d24ca5492c6728bf0107c808a427addc332cdb1b9553f021d18  Kaleido-1.4.0-win-x64.zip
+89d6e36c054faca59784e16ef480b427462bd422c571da9e3ea1366680f6a1d4  Kaleido-1.4.0-win-x64-Setup.exe
+~~~
+
+## 检查与边界
+
+- Windows 在 `87bab97` 执行 `bun run release check`。类型检查、1,211 项逻辑测试与默认顺序的 26 组后台集成测试一次通过，用时 566.74 秒。版本提交 `1ca4c36` 只更新版本号与文档。
+- 复现并修正快速重开的问题。先后关闭 4599 和 456，第二次关闭后在同一轮事件里立即按 Ctrl+Shift+T，原先会打开 4599，现在只重新加入 456。重开时在原位置预留列，加载结束不会再次移动它。
+- 临时独听根据按钮所在窗口处理失焦和离开。主窗口用 Electron 鼠标事件检查长按与松手，后台小窗用合成指针和失焦事件检查松手前恢复原有两路声音。验证了分栏高度隔离、全部静音与恢复。
+- 回看场景覆盖长录像微调、取消、连续后退和预览请求。模拟直播连接晚到 1.5 秒，点「回到最新」后 42 毫秒显示首帧。另一次模拟连接晚到 3 秒，录像在 508 毫秒时停止，画面停住 2,017 毫秒后恢复。这些数字仅描述本次本地测试。
+- 在干净的版本提交上运行 `bun run package`、`bun run release smoke` 和 `bun run release sums 1.4.0`。验证了成品页面、两个后台进程、退出保存、安装包构建记录和 ZIP 内程序归档。当前环境缺少可用 WebGPU，只验证了超分与补帧不可用时的回退。未运行实际安装向导，未进行长时间真实直播或前台桌面测试。
+- GitHub 标签 [v1.4.0](https://github.com/JonasWooh/Kaleido/tree/v1.4.0) 指向 `1ca4c36`，Mac 版发布后仍为 Latest。国内下载页更新到 `9ff30f9`。CNB 首次上传 ZIP 后，临时目录中的 CLI 文件缺失导致确认中断。草稿未列出 ZIP，HEAD 有大小，实际 GET 返回 404。使用同版本 CLI 和原上传逻辑单独补传，确认后再运行 `bun run release mirror 1.4.0`，完整回读通过。
+- `bun run release verify 1.4.0` 通过。GitHub 和 CNB 的四个文件与校验清单一致。签名及压缩前后两层 SHA-256 均相符，解压后的程序归档为 8,175,153 字节。1.3.12 可获取应用内更新，其他运行时只看到发布页，1.4.0 不重复提示。
+- 另用本机 Electron、1.3.12 已签名的程序归档和独立数据目录模拟已安装版本，从 GitHub 和 CNB 分别下载并启动 1.4.0。两个来源均加载了新版本页面，退出时设置保存成功，试运行状态已清除。没有覆盖实际安装或用户资料。
