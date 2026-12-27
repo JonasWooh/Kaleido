@@ -6,9 +6,9 @@
 
 在一个窗口里同时看多个 B 站直播间
 
-[**下载 Windows 版**](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.12) · [国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.12) · [更新记录](https://github.com/JonasWooh/Kaleido/releases)
+[**下载 Windows 版**](https://github.com/JonasWooh/Kaleido/releases/tag/v1.4.0) · [国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.4.0) · [更新记录](https://github.com/JonasWooh/Kaleido/releases)
 
-<img src="https://img.shields.io/badge/version-1.3.12-e5497d?style=flat-square" alt="版本 1.3.12">
+<img src="https://img.shields.io/badge/version-1.4.0-e5497d?style=flat-square" alt="版本 1.4.0">
 
 </div>
 
@@ -20,12 +20,12 @@
 
 ## 下载与安装
 
-当前版本 `1.3.12`，支持 Windows x64。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/v1.3.12) · [国内更新说明](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.3.12)
+当前版本 `1.4.0`，支持 Windows x64。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/v1.4.0) · [国内更新说明](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.4.0)
 
 | 版本 | GitHub | 国内镜像 | 使用方式 |
 | --- | --- | --- | --- |
-| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.12/Kaleido-1.3.12-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.12/Kaleido-1.3.12-win-x64-Setup.exe) | 运行安装程序，从快捷方式打开 |
-| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.3.12/Kaleido-1.3.12-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.3.12/Kaleido-1.3.12-win-x64.zip) | 完整解压后运行 `Kaleido.exe` |
+| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.4.0/Kaleido-1.4.0-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.4.0/Kaleido-1.4.0-win-x64-Setup.exe) | 运行安装程序，从快捷方式打开 |
+| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.4.0/Kaleido-1.4.0-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.4.0/Kaleido-1.4.0-win-x64.zip) | 完整解压后运行 `Kaleido.exe` |
 
 - 已安装 `1.2.0` 或更新版本，可在「设置 → 关于」依次点「检查更新」「下载并更新」「立即重启」。
 - `1.1.0` 及更早版本需手动升级。`1.2.11` 及更早版本只能从 GitHub 检查更新，无法连接时也可手动升级。先退出 Kaleido，再用上表的安装版覆盖安装，或将 ZIP 完整解压到新目录。
@@ -109,6 +109,8 @@ Windows「已安装的应用」和 `Kaleido.exe` 的文件属性里显示的是�
 | 按键 | 操作 |
 | --- | --- |
 | `Ctrl+L` | 输入直播间号或链接；聚焦模式下打开直播导航 |
+| `Ctrl+F` | 查找当前房间的弹幕和 SC |
+| `Ctrl+Shift+T` | 重开刚关闭的直播间 |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | 切换到下一个 / 上一个直播间 |
 | `Alt+1…9` | 跳到第 1–9 个直播间的弹幕输入框 |
 | `Alt+F` / `Alt+W` | 切换聚焦模式 / 监控室 |
