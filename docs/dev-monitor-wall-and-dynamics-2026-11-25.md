@@ -1,8 +1,7 @@
 # 监控室模式与收藏动态监控：开发文档（2026-11-25）
 
-> 状态：监控室 M1 已完成并通过完整回归，M2、M3 尚未实施。收藏动态 B0–B7 已于 2026-11-26 完成并通过 `bun run test:all`，B8 未排期；实施中与本文不同的地方记在 [B15](#b15-实施记录与偏离)。实现基线从 `main` 的 `1648c2e` 继续，文中行号仍以 `c528173` 的代码位置为参考。
-> 这份文档回答「具体怎么加」：改哪些文件、加哪些类型和接口、每一步的验收。为什么这样取舍见[分析与计划](plan-dynamics-and-monitor-wall-2026-11-25.md)。
-> 文中的行号是基线时的位置，实施前以代码为准。标注「未验证」的内容必须先按文中的取证步骤确认。
+> 历史设计。监控室已支持[自由排布](#a15-自由排布实施记录)和[墙内入口](#a16-画面被遮住与墙内入口实施记录)。收藏动态已完成 B0–B7，见[B15](#b15-实施记录与偏离)和[后续功能](community.md#收藏动态)。原分期及代码示例只描述当时的方案，当前范围见[开发路线图](roadmap.md)。
+> 实施基线为 `1648c2e`，代码行号参考 `c528173`。另见[原始分析](plan-dynamics-and-monitor-wall-2026-11-25.md)和[动态探测证据](community.md#收藏动态监控的接口探测)。
 
 ## 0. 阅读指引
 
@@ -24,7 +23,7 @@
 - **界面进程的偏好**（只影响显示、不需要主进程知道的）放 localStorage，键名登记在 [shared/storageKeys.ts](../src/shared/storageKeys.ts)。
 - **测试**：纯逻辑写 `tests/*.test.ts`（`bun test`），界面与主进程联动写进 `tests/integration/*.cjs` 的现有场景。新场景要登记到 [tests/support/suites.cjs](../tests/support/suites.cjs)。
 - **不弹引导**：新功能的说明加到设置 → 使用说明（[onboarding.ts](../src/renderer/src/onboarding.ts)），不新增自动弹出的提示。
-- **文档**：每个阶段完成时更新对应的功能文档和[路线图](roadmap.md)。
+- **文档**：每个阶段完成时更新对应的功能文档和[设计记录](roadmap-history.md)。
 - **提交**：一个阶段做完并通过 `bun run test:all` 后提交并推送。进行中的半成品不推送。
 
 ---
@@ -226,7 +225,7 @@ useEffect(() => { if (view === 'wall' && rooms.length === 0) setView('columns') 
 - 从墙进聚焦：聚焦表面优先级更高，直接接管；墙隐藏。
 - 画面在小窗或置顶窗里：墙上的格子显示现有的「正在小窗播放／收回到这里」占位，不需要改。
 
-**挖洞。** 界面层在原生视图上方，凡是有不透明背景的地方都要给画面留洞。现有机制（[playerHoles.ts](../src/renderer/src/playerHoles.ts)）是给宿主元素加 `player-cutout-host` 类和 `--player-background-clip` 变量，宿主的 `::after` 用这个变量裁掉画面区域。
+**挖洞。** 界面层在原生视图上方，凡是有不透明背景的地方都要给画面留洞。现有机制（[playerHoles.ts](https://github.com/JonasWooh/Kaleido/blob/c52817322b11c6271e66a89c0cf31f21d118d1a9/src/renderer/src/playerHoles.ts)）是给宿主元素加 `player-cutout-host` 类和 `--player-background-clip` 变量，宿主的 `::after` 用这个变量裁掉画面区域。
 
 墙把 `.monitor-wall` 作为所有格子的共同宿主。这样宿主的 `::after` 画黑色底，被所有格子的矩形并集裁开，格子之间的缝和四周留白是黑的，格子本身透明。需要的样式见 [A7](#a7-样式)。`body::before` 的应用背景也会被同一组矩形裁开，这是现有行为。
 
@@ -277,7 +276,7 @@ useEffect(() => { if (view === 'wall' && rooms.length === 0) setView('columns') 
 - 墙的底色固定为黑色，不跟随浅色主题。画面区域本来就是黑底：原生视图的背景色是黑色，和主题无关。
 - 画面上的控件已经有一套深色底上的配色（`player.css` 第 61 行把 `--accent` 换成品牌色），墙直接继承。
 - `PlayerChrome.tsx` 的控制条里，缓冲（`.live-player-buffer`）和画面增强（`.enhancement-control`）有自己的类名，延迟和画质是没有类名的 `select`，追帧等是通用的 `.icon-btn`。要在窄格子里隐藏的按钮，实施时给它们加一个 `player-secondary` 类。
-- `wall.css` 在 `styles.css` 里引入，主窗口、置顶弹幕窗、画面小窗共用这个入口。播放器页面的样式入口 [player-host.css](../src/renderer/src/player-host.css) 不需要它。
+- `wall.css` 在 `styles.css` 里引入，主窗口、置顶弹幕窗、画面小窗共用这个入口。播放器页面的样式入口 [player-host.css](https://github.com/JonasWooh/Kaleido/blob/c52817322b11c6271e66a89c0cf31f21d118d1a9/src/renderer/src/player-host.css) 不需要它。
 - `prefers-reduced-motion` 下去掉墙的淡入和细栏的过渡。
 
 ## A8. 快捷键
@@ -426,7 +425,7 @@ export interface SavedLayout {
 
 ## A15. 自由排布（实施记录）
 
-[分析与计划](plan-dynamics-and-monitor-wall-2026-11-25.md#界面与美术)原本把「任意拖拽大小」放进候选。2026-11-26 按用户要求实现，形式和计划的设想不同：不是浮动窗口，而是铺满墙面的分割树。用户可见的行为见 [直播画面 · 自由排布](player.md#自由排布)，取舍见 [功能路线](roadmap.md#自由排布-2026-11-26)。
+[分析与计划](plan-dynamics-and-monitor-wall-2026-11-25.md#界面与美术)原本把「任意拖拽大小」放进候选。2026-11-26 按用户要求实现，形式和计划的设想不同：不是浮动窗口，而是铺满墙面的分割树。用户可见的行为见 [直播画面 · 自由排布](player.md#自由排布)，取舍见 [设计记录](roadmap-history.md#自由排布-2026-11-26)。
 
 **数据。** [shared/wallTiles.ts](../src/shared/wallTiles.ts)：
 
@@ -1061,8 +1060,8 @@ DynamicsFeed
 
 | 阶段 | 文档 |
 | --- | --- |
-| 监控室 M1 | [player.md](player.md) 新增「监控室」一节；[layouts.md](layouts.md) 提一句（M2 时展开）；[interaction.md](interaction.md) 的快捷键；[路线图](roadmap.md) 把状态改为 ✅ 并补上目的、关键取舍、主要代码、验证；[testing.md](testing.md) 列出新增的检查 |
-| 动态 D1、D2 | [community.md](community.md) 新增「动态」一节，含接口证据和未验证的部分；[settings-transfer.md](settings-transfer.md) 的新字段；[路线图](roadmap.md) |
+| 监控室 M1 | [player.md](player.md) 新增「监控室」一节；[layouts.md](layouts.md) 提一句（M2 时展开）；[interaction.md](interaction.md) 的快捷键；[设计记录](roadmap-history.md) 把状态改为 ✅ 并补上目的、关键取舍、主要代码、验证；[testing.md](testing.md) 列出新增的检查 |
+| 动态 D1、D2 | [community.md](community.md) 新增「动态」一节，含接口证据和未验证的部分；[settings-transfer.md](settings-transfer.md) 的新字段；[设计记录](roadmap-history.md) |
 | 两者 | [onboarding.md](onboarding.md) 的使用说明条目；[文档导航](index.md) |
 
 ## C2. 仍未验证、需要在实施中确认的事

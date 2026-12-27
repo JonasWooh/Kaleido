@@ -19,7 +19,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     historyRead: () => ({ events: [], before: 1, hasMore: false }), importPath: null, openPageFails: false,
     // Favorites' dynamics: the scenario pushes states itself; these record what the renderer asked for.
     dynamics: { status: 'off', authors: [], resolving: 0, items: [], authorRead: {}, unread: 0, hasMore: false },
-    dynamicsReads: [], dynamicsAuthors: [], dynamicsRefreshes: 0, dynamicsMore: { added: 0, hasMore: false },
+    dynamicsReads: [], dynamicsAuthors: [], dynamicsRefreshes: 0, dynamicsMoreCalls: [], dynamicsMore: { added: 0, hasMore: false },
     // Likes and comments: every call is recorded; the scenario sets what each read returns.
     interactions: [], dynamicDetail: id => data.dynamics.items.find(item => item.id === id),
     replyPage: () => ({ items: [], pinned: [], total: 0, page: 1, hasMore: false }), replyChildren: () => ({ items: [], total: 0, page: 1, hasMore: false }),
@@ -120,7 +120,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'room:emoticons': (id, refresh) => { data.emoticonReads.push({ id, refresh }); return catalog },
     'live:watch': () => [], 'history:rooms': () => data.archivedRooms,
     'dynamics:state': open => open === false ? data.dynamics.unread : data.dynamics, 'dynamics:read': uid => { data.dynamicsReads.push(uid ?? null) },
-    'dynamics:refresh': uid => { data.dynamicsRefreshes++; data.dynamicsRefreshUid = uid }, 'dynamics:more': () => data.dynamicsMore,
+    'dynamics:refresh': uid => { data.dynamicsRefreshes++; data.dynamicsRefreshUid = uid },
+    'dynamics:more': (...args) => { data.dynamicsMoreCalls.push(args); return data.dynamicsMore },
     'dynamics:author': uid => { data.dynamicsAuthors.push(uid) },
     'dynamics:detail': id => { data.interactions.push(['detail', id]); const item = data.dynamicDetail(id); if (!item) throw Error('这条动态无法显示'); return item },
     'dynamics:like': async (id, liked) => { data.interactions.push(['like', id, liked]); await data.likeGate; return { liked } },

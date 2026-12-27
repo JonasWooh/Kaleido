@@ -1,5 +1,7 @@
 # 画面回到界面：方案与实验计划（2026-11-26）
 
+> 本方案已实施。方案 B 的实测条件和结果见[实验记录](dev-video-in-dom-2026-11-27.md)。旧版原生视图已于 2026-12-18 删除。下文的切换开关和迁移步骤仅供追溯。
+
 这份文档汇总直播画面架构的评估、原型范围和实验。第 8 节定义原型何时可以进入迁移，以及默认开启前要通过哪些检查。实测细节、代码依据和复核步骤见[开发前核查记录](review-video-in-dom-2026-11-26.md)。
 
 ## 1. 结论
@@ -12,14 +14,14 @@
   - 先做带开关的原型。
   - 按第 7 节的实验对比新旧两种做法，再决定是否部署。
 
-## 2. 现在的做法和它的代价
+## 2. 迁移前的做法和代价
 
 **链路**
 
 - 界面里的 `PlayerSurface` 是一个空占位。
 - [playerLayout.ts](../src/renderer/src/playerLayout.ts) 在布局变化和动画期间按帧合并测量，经 IPC 把变动报给主进程。
 - [player-view.ts](../src/main/player-view.ts) 用 `setBounds` 把原生视图摆过去。
-- [playerHoles.ts](../src/renderer/src/playerHoles.ts) 在界面上挖洞，让下面的视频露出来。
+- [playerHoles.ts](https://github.com/JonasWooh/Kaleido/blob/0be59bb9e2b71dfc87009115730642fc1db83cd6/src/renderer/src/playerHoles.ts) 在界面上挖洞，让下面的视频露出来。
 
 **代码代价**
 
@@ -27,19 +29,19 @@
 - playerLayout（161 行）、playerHoles（66 行）、[playerPresentation.ts](../src/renderer/src/playerPresentation.ts)（对话框打开时隐藏画面，抽屉打开时模糊画面）。
 - [focusMorph.ts](../src/renderer/src/focusMorph.ts) 里取帧和替身的部分。
 - [layered-window.ts](../src/main/layered-window.ts)。
-- 播放页入口 [PlayerHostApp.tsx](../src/renderer/src/PlayerHostApp.tsx)。
+- 播放页入口 [PlayerHostApp.tsx](https://github.com/JonasWooh/Kaleido/blob/0be59bb9e2b71dfc87009115730642fc1db83cd6/src/renderer/src/PlayerHostApp.tsx)。
 - 33 处挖洞样式。
 - 跨进程转发按键、状态、命令的 IPC 通道。
 - 播放器的 4 个测试场景里，约 70 处断言直接检查原生视图。
 
 **设计限制**（括号里是文档出处。roadmap.md 和 player.md 经常有人在改，所以写章节名，不写行号）
 
-- 自由排布不能重叠（[roadmap.md](roadmap.md)「自由排布」：「用分割树……而不是可重叠的浮动窗口」）。
+- 自由排布不能重叠（[设计记录](roadmap-history.md)「自由排布」：「用分割树……而不是可重叠的浮动窗口」）。
 - 不做裁切填满（同一节：「没有做裁切填满」）。
 - 「动效要克制」（[plan-dynamics-and-monitor-wall-2026-11-25.md](plan-dynamics-and-monitor-wall-2026-11-25.md)）。
-- 聚焦过渡只能用截图冒充画面，踩过黑边和尺寸的坑（[roadmap.md](roadmap.md) 聚焦进出一节：「不每帧向主进程同步画面的位置和尺寸」及之后几条）。
+- 聚焦过渡只能用截图冒充画面，踩过黑边和尺寸的坑（[设计记录](roadmap-history.md) 聚焦进出一节：「不每帧向主进程同步画面的位置和尺寸」及之后几条）。
 - 过渡期间画面落后界面约一帧（[dev-monitor-wall-and-dynamics-2026-11-25.md](dev-monitor-wall-and-dynamics-2026-11-25.md) A15）。
-- 栏移动时是否错位未验证（[roadmap.md](roadmap.md)：「原生画面跟随栏移动是否有可见的错位」）。
+- 栏移动时是否错位未验证（[设计记录](roadmap-history.md)：「原生画面跟随栏移动是否有可见的错位」）。
 - 监控室为了和原生视图逐像素对齐，不用 CSS Grid（[dev-monitor-wall-and-dynamics-2026-11-25.md](dev-monitor-wall-and-dynamics-2026-11-25.md)：「为什么用绝对定位而不用 CSS Grid」）。
 - 置顶窗的透明底色缺陷（[overlay.md](overlay.md)：「带画面模式此前另有真实缺陷」）。
 - 挖洞变量引起整个文档的样式重算（[performance-review-2026-11-24.md](performance-review-2026-11-24.md) D2）。
@@ -332,7 +334,7 @@ E7 的黑屏、错位、遮挡或帧时间退化，以及 E8 的增强功能退�
 2. 跑完迁移后的 E6 和受影响的回归用例，更新依赖原生视图的断言并验证回退开关。
 3. 开关默认打开，保留一个版本周期作为回退。
 4. 回退期结束后删除原生视频视图及其专用布局、挖洞和 IPC（第 5.3 节）。移除 `layered-window` 前先确认现有窗口的焦点、恢复、快捷键和重载保护均已迁移。
-5. 更新 [architecture.md](architecture.md) 第 4 节、[player.md](player.md)、[overlay.md](overlay.md) 和 [roadmap.md](roadmap.md)。
+5. 更新 [architecture.md](architecture.md) 第 4 节、[player.md](player.md)、[overlay.md](overlay.md) 和 [设计记录](roadmap-history.md)。
 
 ## 10. 风险与未知
 

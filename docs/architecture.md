@@ -30,7 +30,7 @@
 
 | 分区 | 文件 | 职责与工作方式 |
 | --- | --- | --- |
-| 启动入口与应用内更新 | [boot.ts](../src/main/boot.ts)、[code-bundle.ts](../src/main/code-bundle.ts)、[update-check.ts](../src/main/update-check.ts)、[update-install.ts](../src/main/update-install.ts)、[version.ts](../src/main/version.ts) | 应用从 `boot.ts` 启动（不是 `index.ts`）：选数据目录、拿单实例锁，然后决定运行哪份 `index.js`：数据目录 `updates/` 里校验通过的代码包，或安装包自带的。新代码包启动后没等到主界面就绪，下次启动自动回退。检查和下载在后两个文件里，属于可以被更新的代码。**`boot.ts` 和它引用的文件（列在 [runtime-id.mts](../scripts/runtime-id.mts) 的 `BOOT_SOURCES`）留在安装包里，改动它们会让下一次发布变成「必须重新下载安装」**，所以不要顺手往里加东西。读版本号用 `appVersion()`，不用 `app.getVersion()`（那是安装包的版本）。取舍见 [roadmap](roadmap.md) 文末「应用内增量更新」。 |
+| 启动入口与应用内更新 | [boot.ts](../src/main/boot.ts)、[code-bundle.ts](../src/main/code-bundle.ts)、[update-check.ts](../src/main/update-check.ts)、[update-install.ts](../src/main/update-install.ts)、[version.ts](../src/main/version.ts) | 应用从 `boot.ts` 启动（不是 `index.ts`）：选数据目录、拿单实例锁，然后决定运行哪份 `index.js`：数据目录 `updates/` 里校验通过的代码包，或安装包自带的。新代码包启动后没等到主界面就绪，下次启动自动回退。检查和下载在后两个文件里，属于可以被更新的代码。**`boot.ts` 和它引用的文件（列在 [runtime-id.mts](../scripts/runtime-id.mts) 的 `BOOT_SOURCES`）留在安装包里，改动它们会让下一次发布变成「必须重新下载安装」**，所以不要顺手往里加东西。读版本号用 `appVersion()`，不用 `app.getVersion()`（那是安装包的版本）。取舍见 [应用内增量更新](roadmap-history.md#应用内增量更新-2026-12-07)。 |
 | Mac 的发布线（这个分支独有） | [update-check.ts](../src/main/update-check.ts) 的 `releaseLine`、[update-install.ts](../src/main/update-install.ts)、[release.mts](../scripts/release.mts) | Mac 只看 `mac-v<版本>` 标签的发布，Windows 只看 GitHub 的最新发布；下载只接受自己这条线的标签，清单的名字也分开。见 [Mac 发布线](dev-macos-release-line-2026-12-13.md) |
 | 启动与窗口 | [startup.ts](../src/main/startup.ts)、[app-window.ts](../src/main/app-window.ts)、[layered-window.ts](../src/main/layered-window.ts)、[window-state.ts](../src/main/window-state.ts) | 创建“分层窗口”：一个原生窗口里放界面视图，视频视图插在它下面。记住窗口位置和最大化状态（上次最大化关闭的，Windows 上第一次显示就是最大化，不先画一帧普通尺寸，`revealWindow`）；`Ctrl+R` 刷新和 `F12` 也在这里拦截。 |
 | 不在前台时保持全速 | [full-speed.ts](../src/main/full-speed.ts) | 只在 Windows 上起作用。应用既不是前台窗口又没有声音时，Windows 会把它的线程调到能效核、降低频率；每个进程可以声明不受此限制（`SetProcessInformation` 的 `ProcessPowerThrottling`），但 Electron 没有这个接口。启动 5 秒后以及有新进程出现后，用系统自带的 PowerShell 给还没处理过的进程设置一次，设置完即退出，不常驻。脚本以明文 `-Command` 传入，不编码、不加 `-ExecutionPolicy Bypass`（2026-12-17），进程号走标准输入。由设置 `backgroundFullSpeed` 控制（**默认关**，设置 → 直播画面 → 不在前台时保持全速）：2026-12-01 在本机没有复现降速，所以不默认启用，见 [低帧调查](low-frames-2026-12-01.md)。失败只记日志。 |
@@ -255,7 +255,8 @@ PlayerChrome ─player:command─▶ 主进程 ─转发─▶ 主界面里的 L
 
 | 入口 | 文件 | 覆盖 |
 | --- | --- | --- |
-| `bun run test` | `tests/*.test.ts` | 纯逻辑：解析、时间线窗口、布局匹配、独轮车、预约、账本、播放策略等。 |
+| `bun run test:changed` | [检查范围](../tests/support/changes.cjs)、[集成场景](../tests/support/suites.cjs) | 日常开发和推送共用，纯文档跳过。 |
+| `bun run test` | `tests/*.test.ts` | 全部类型和逻辑检查，覆盖解析、时间线窗口、布局匹配、独轮车、预约、账本、播放策略等。 |
 | `bun run test:integration` | [tests/integration.cjs](../tests/integration.cjs)、`tests/integration/*.cjs`、[tests/support/app.cjs](../tests/support/app.cjs) | 隐藏窗口里的真实界面，主进程服务用本地夹具替换 B 站接口。 |
 | 同上（`player`、`round`） | [tests/player-integration.cjs](../tests/player-integration.cjs)、[tests/integration/player.cjs](../tests/integration/player.cjs) | 真实视频解码、画面在屏幕上且在动、同一个 `<video>` 跨位置和窗口移动。 |
 | `bun run test:desktop` | [tests/integration/desktop.cjs](../tests/integration/desktop.cjs) | 会显示窗口的桌面操作，需要手动运行。 |

@@ -34,10 +34,13 @@
 .image-viewer-bar a:hover { background: rgb(255 255 255 / 12%); color: #fff; }
 .image-viewer-bar .icon-btn { color: #fff; }
 .image-viewer-bar .icon-btn:hover:not(:disabled) { background: rgb(255 255 255 / 14%); }
-.image-viewer-nav { position: absolute; top: 50%; display: grid; place-items: center; width: 48px; height: 48px; min-height: 48px; padding: 0; border: 0; border-radius: 50%;
-  background: rgb(255 255 255 / 10%); color: #fff; transform: translateY(-50%); transition: background-color 140ms, transform 140ms var(--ease-out); }
+/* Keep the entire circle under the pointer throughout the press. Only the chevron scales. */
+.image-viewer-nav { position: absolute; inset-block: 0; margin-block: auto; display: grid; place-items: center; width: 48px; height: 48px; min-height: 48px; padding: 0; border: 0; border-radius: 50%;
+  background: rgb(255 255 255 / 10%); color: #fff; transition: background-color 140ms; }
 .image-viewer-nav:hover:not(:disabled) { background: rgb(255 255 255 / 20%); }
-.image-viewer-nav:active { transform: translateY(-50%) scale(0.92); }
+.image-viewer-nav:active:not(:disabled) { transform: none; }
+.image-viewer-nav svg { transition: transform 140ms var(--ease-out); }
+.image-viewer-nav:active svg { transform: scale(0.92); }
 .image-viewer-nav.is-prev { left: 14px; }
 .image-viewer-nav.is-next { right: 14px; }
 /* How it works, once: fades away after a few seconds. */
@@ -58,6 +61,6 @@
   .image-viewer-hint { animation: image-viewer-out 1ms var(--ease-out) 3.2s forwards; }
   .image-viewer[data-leaving] :is(.image-viewer-backdrop, .image-viewer-bar, .image-viewer-nav, .image-viewer-hint, .image-viewer-loading),
   .image-viewer[data-leaving] .image-viewer-stage img { animation: none; opacity: 0; }
-  .image-viewer-nav, .reply-pictures button img { transition: none; }
+  .image-viewer-nav, .image-viewer-nav svg, .reply-pictures button img { transition: none; }
   .reply-pictures button:hover img { transform: none; }
 }

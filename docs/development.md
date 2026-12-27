@@ -14,6 +14,8 @@ bun run dev
 
 ## 常用命令
 
+仅修改 README、AGENTS 或 `docs/` 下的说明和文档图片时，校对内容和链接即可。日常代码改动只需 `bun run test:changed`，推送钩子会复用近期通过的相同检查。其余测试命令按需选用。
+
 | 命令 | 用途 |
 | --- | --- |
 | `bun run test:changed` | 按改动运行检查，推送前自动执行 |
@@ -67,5 +69,5 @@ Mac 版从 `macos-port` 分支单独发布：标签 `mac-v<版本>`，不占 Git
 ## 文档
 
 - [文档导航](index.md) · [功能细则](features.md) · [首次启动引导](onboarding.md)
-- [功能路线](roadmap.md) · [启动测量](startup.md) · [性能检查](performance.md)
+- [本轮优先级与验收条件](roadmap.md) · [历史设计、审查与测量](index.md#历史记录)
 - [界面文字](ui-text-style.md) · [样式刻度](ui-scale.md) · [底色与描边](ui-surface.md)

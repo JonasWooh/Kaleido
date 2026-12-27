@@ -1,4 +1,4 @@
-import { compareDynamicIds, newerId, pollInterval, type DynamicAuthor, type DynamicItem, type DynamicsState } from '@shared/dynamics'
+import { compareDynamicIds, matchesDynamic, newerId, pollInterval, type DynamicAuthor, type DynamicFilter, type DynamicItem, type DynamicsState } from '@shared/dynamics'
 import type { LiveRoomSnapshot } from '@shared/live'
 import { Bell, Newspaper, QrCode, RefreshCw, Settings } from '@icons'
 import { type CSSProperties, Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -13,10 +13,7 @@ import { usePresence } from './usePresence'
 /** Matches `detail-out` in dynamics.css. */
 const DETAIL_EXIT_MS = 180
 
-type KindFilter = 'all' | 'video' | 'draw' | 'forward'
-const FILTERS: { id: KindFilter; label: string }[] = [{ id: 'all', label: '全部' }, { id: 'video', label: '视频' }, { id: 'draw', label: '图文' }, { id: 'forward', label: '转发' }]
-const matches = (filter: KindFilter, item: DynamicItem): boolean =>
-  filter === 'all' || (filter === 'draw' ? item.kind === 'draw' || item.kind === 'word' || item.kind === 'article' : item.kind === filter)
+const FILTERS: { id: DynamicFilter; label: string }[] = [{ id: 'all', label: '全部' }, { id: 'video', label: '视频' }, { id: 'draw', label: '图文' }, { id: 'forward', label: '转发' }]
 /** Cards rendered at first, and added each time the end of the list scrolls into view. */
 const PAGE = 60
 /** The top of the list has to stay in view this long before what is shown counts as read. */
@@ -85,7 +82,7 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
 }) {
   const state = useDynamicsState()
   const [author, setAuthor] = useState<number>()
-  const [filter, setFilter] = useState<KindFilter>('all')
+  const [filter, setFilter] = useState<DynamicFilter>('all')
   const [limit, setLimit] = useState(PAGE)
   const [now, setNow] = useState(() => minute(Date.now()))
   const [busy, setBusy] = useState<'refresh' | 'more' | 'enable'>()
@@ -125,7 +122,11 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
   useEffect(() => { const timer = setInterval(() => setNow(minute(Date.now())), 60_000); return () => clearInterval(timer) }, [])
-  useEffect(() => { setLimit(PAGE) }, [author, filter])
+  const listingRevision = useRef(0)
+  useEffect(() => {
+    listingRevision.current++
+    setLimit(PAGE); setMessage(undefined); setError(undefined)
+  }, [author, filter, uid])
 
   // Where "以上是新动态" goes is fixed when the list first shows: marking read must not move it while it is being read.
   const listing = state?.status === 'ok' || state?.status === 'paused'
@@ -142,9 +143,7 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
   useEffect(() => { if (author !== undefined && state && !byUid.has(author)) setAuthor(undefined) }, [author, byUid, state])
   const items = useMemo(() => (state?.items ?? []).filter(item => {
     const a = byUid.get(item.uid)
-    if (!a || !matches(filter, item)) return false
-    // A muted favorite is only listed when it is picked on its own.
-    return author === undefined ? !a.muted : item.uid === author
+    return a && matchesDynamic(item, filter, author, a.muted)
   }), [state?.items, byUid, author, filter])
 
   // Ids already there when the state first arrived never animate; later ones do, once, while this tab is open.
@@ -243,10 +242,14 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
     try { await task() } catch (e) { if (alive.current) failed(errorMessage(e)) }
     finally { if (alive.current) setBusy(undefined) }
   }
-  const more = () => run('more', async () => {
-    const result = await window.api.dynamics.more()
-    if (alive.current) setMessage(result.added ? `又加载了 ${result.added} 条` : result.full ? '最多保留最近 300 条动态' : result.hasMore ? '这几页没有收藏主播的动态，可再试一次' : '没有更早的动态了')
-  })
+  const more = () => {
+    const revision = listingRevision.current
+    return run('more', async () => {
+      const result = await window.api.dynamics.more(author, filter)
+      if (!alive.current || revision !== listingRevision.current) return
+      setMessage(result.added ? `又加载了 ${result.added} 条` : result.full ? '最多保留最近 300 条动态' : result.hasMore ? '这几页没有符合条件的动态，可继续加载' : '没有更早的动态了')
+    }, message => { if (revision === listingRevision.current) setError(message) })
+  }
   const openRoom = useCallback((roomId: number) => {
     // A toast: the press is on a card anywhere down the list, or in the comments page, which covers the list.
     onOpenRoom(roomId).then(onClose).catch(e => { if (alive.current) toast(`打开直播间失败：${errorMessage(e)}`) })
@@ -281,6 +284,7 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
   items.slice(0, limit).forEach((item, index) => { if (isNew(item)) dividerAt = index })
   if (dividerAt === items.length - 1) dividerAt = -1
   const reached = items.length <= limit
+  const hasMore = selected ? selected.hasMore : state.hasMore && authors.some(a => !a.muted)
   const shownDetail = detail ?? lastDetail.current
   const detailAuthor = shownDetail && byUid.get(shownDetail.uid)
   const checking = selected ? reading === selected.uid || busy === 'refresh' : state.checking
@@ -336,8 +340,8 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
       : !state.checkedAt || reading !== undefined ? <Skeleton/>
       : followedNone && author === undefined ? <Empty title="收藏的主播都未关注" detail="在 B 站关注对应主播后才能看到动态。"/>
       : <Empty title={filter !== 'all' || author !== undefined ? '没有符合条件的动态' : '暂时没有动态'}/>}
-    {reached && state.hasMore && items.length > 0 && <button type="button" className="community-more" disabled={busy !== undefined || state.status === 'paused'} onClick={() => void more()}>{busy === 'more' ? '加载中…' : '加载更早的动态'}</button>}
-    {reached && state.full && items.length > 0 && !message && <p className="community-caption dynamic-limit">最多保留最近 300 条动态</p>}
+    {reached && hasMore && <button type="button" className="community-more" disabled={busy !== undefined || reading !== undefined || state.status === 'paused'} onClick={() => void more()}>{busy === 'more' ? '加载中…' : '加载更早的动态'}</button>}
+    {reached && state.full && !message && <p className="community-caption dynamic-limit">最多保留最近 300 条动态</p>}
     {message && <p className="community-caption" role="status">{message}</p>}
     {error && <div className="community-error" role="alert">{error}</div>}
   </div>

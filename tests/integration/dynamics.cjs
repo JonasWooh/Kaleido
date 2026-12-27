@@ -189,10 +189,58 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   send('dynamics:changed', fresh)
   await ui.wait('!document.querySelector("[aria-label=立即检查]").disabled && document.querySelector("[aria-label=立即检查]").title==="立即检查" && document.querySelectorAll(".dynamic-card").length===5')
 
-  // Load earlier: the result is said once.
+  // The global feed can be exhausted while one person's next page is still available.
+  const moreMessage = 'document.querySelector(".dynamics-feed .community-caption[role=status]")?.textContent'
+  const moreButton = 'document.querySelector(".dynamics-feed .community-more")'
+  const pageIds = '[...document.querySelectorAll(".dynamic-card[data-dynamic-id]")].map(c=>c.dataset.dynamicId).join()'
   data.dynamicsMore = { added: 0, hasMore: false }
   await ui.button('.dynamics-feed', '加载更早的动态')
-  await ui.wait('document.querySelector(".dynamics-feed .community-caption[role=status]")?.textContent==="没有更早的动态了"')
+  await ui.wait(`${moreMessage}==="没有更早的动态了"`)
+  assert.deepEqual(data.dynamicsMoreCalls, [[undefined, 'all']])
+  const firstPage = { ...read, hasMore: false, authors: read.authors.map(a => ({ ...a, hasMore: a.uid === 789 })), items: items.slice(1) }
+  send('dynamics:changed', firstPage)
+  await ui.wait(`${pageIds}==="104,103,102" && !${moreButton}`)
+  await ui.click('.dynamic-author[aria-label^="收藏甲"]')
+  await ui.wait(`${pageIds}==="104,102" && ${moreButton} && !${moreButton}.disabled && !${moreMessage}`)
+  data.dynamicsMore = { added: 1, hasMore: true }
+  await ui.button('.dynamics-feed', '加载更早的动态')
+  await until(() => data.dynamicsMoreCalls.length === 2, 'load the selected author')
+  assert.deepEqual(data.dynamicsMoreCalls.at(-1), [789, 'all'])
+  const nextPage = { ...firstPage, items: [...firstPage.items, dynamic(101, 789, '测试主播', 'word')] }
+  send('dynamics:changed', nextPage)
+  await ui.wait(`${pageIds}==="104,102,101" && ${moreMessage}==="又加载了 1 条"`)
+
+  // The selected author has no cached video. A page of text leaves the filter empty but still pageable.
+  await ui.button('.dynamic-filters', '视频')
+  await ui.wait(`${pageIds}==="" && ${moreButton} && !${moreMessage}`)
+  data.dynamicsMore = { added: 0, hasMore: true }
+  await ui.button('.dynamics-feed', '加载更早的动态')
+  await ui.wait(`${moreMessage} && ${moreButton} && !${moreButton}.disabled`)
+  assert.deepEqual(data.dynamicsMoreCalls.at(-1), [789, 'video'])
+  const textPage = { ...nextPage, items: [...nextPage.items, dynamic(100, 789, '测试主播', 'word')] }
+  send('dynamics:changed', textPage)
+  await ui.frames()
+  assert.equal(await ui.evaluate(pageIds), '')
+  assert.doesNotMatch(await ui.evaluate(moreMessage), /又加载了|没有更早/)
+
+  // A reply from the previous filter must not report a new video under 图文.
+  let releaseMore
+  data.dynamicsMore = new Promise(resolve => { releaseMore = resolve })
+  await ui.button('.dynamics-feed', '加载更早的动态')
+  await until(() => data.dynamicsMoreCalls.length === 4, 'request another page of videos')
+  await ui.button('.dynamic-filters', '图文')
+  await ui.wait(`${pageIds}==="102,101,100"`)
+  releaseMore({ added: 1, hasMore: false })
+  await ui.wait(`${moreButton} && !${moreButton}.disabled`)
+  assert.equal(await ui.evaluate(moreMessage), undefined)
+  // The last video ends this author's history, even if the global feed still has a continuation.
+  send('dynamics:changed', { ...textPage, hasMore: true, authors: read.authors.map(a => ({ ...a, hasMore: false })),
+    items: [...textPage.items, dynamic(99, 789, '测试主播', 'video')] })
+  await ui.button('.dynamic-filters', '全部')
+  await ui.wait(`${pageIds}==="104,102,101,100,99" && !${moreButton} && !${moreMessage}`)
+  await ui.click('.dynamic-author[aria-pressed=true]')
+  send('dynamics:changed', fresh)
+  await ui.wait(`${pageIds}==="106,105,104,103,102" && ${moreButton}`)
 
   // A like shows at once, is sent once, and the published state settles it without the number jumping back.
   const likeButton = '.dynamic-card[data-dynamic-id="105"] .dynamic-like'
@@ -264,6 +312,23 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await until(async () => await label() === fitted, 'the zoom label returns to the fitted size')
   await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true,cancelable:true}));void 0')
   await ui.wait(`document.querySelector(".image-viewer-count")?.textContent==="2 / 2" && document.querySelector('${viewerImg}[data-ready]')`)
+  // Hold above centre through the press animation. When the global button scale replaced the centring transform,
+  // the arrow moved down half its height and the release landed on the backdrop.
+  for (const [side, pageNumber] of [['prev', 1], ['next', 2]]) {
+    const arrow = '.image-viewer-nav.is-' + side
+    const bounds = () => ui.evaluate(`document.querySelector('${arrow}').getBoundingClientRect().toJSON()`)
+    await ui.settled(arrow)
+    const before = await bounds()
+    const mouse = type => win.webContents.sendInputEvent({ type, button: 'left', clickCount: 1,
+      x: Math.round(before.left + before.width / 2), y: Math.round(before.top + before.height / 4) })
+    mouse('mouseMove'); mouse('mouseDown')
+    try {
+      await ui.wait(`document.querySelector('${arrow}').matches(':active')`)
+      await ui.settled(arrow)
+      assert.deepEqual(await bounds(), before, `${side} keeps its whole hit area during a press`)
+    } finally { mouse('mouseUp') }
+    await ui.wait(`document.querySelector(".image-viewer-count")?.textContent==="${pageNumber} / 2" && document.querySelector('${viewerImg}[data-ready]')`)
+  }
   // The viewer's controls are white on a dark scrim in every colour scheme, and stay so with the pointer on them; the
   // comments under it are checked the same way once it has closed (support/hover.cjs).
   const pointer = hoverAudit(win.webContents, ui)

@@ -1,11 +1,11 @@
 # 本地测试
 
-所有常规检查共用 `tests/run-tests.cjs`。日常修改使用快速检查，需要完整回归时使用一个命令：
+**只改文档和文档图片，校对内容和链接即可。日常代码改动只跑一次 `bun run test:changed`。** 推送钩子会核对结果。以下命令按需选用，无需从上到下逐条运行。
 
 ```sh
-bun run test          # 类型检查 + 逻辑测试，无窗口
-bun run test:changed  # 按改动选检查
+bun run test:changed  # 日常开发，自动选择检查
 bun run test:changed -- --plan  # 查看检查清单和触发文件，不运行、不改报告
+bun run test          # 全部类型检查 + 逻辑测试，无窗口
 bun run test:all      # 类型检查 + 全部逻辑测试 + 全部后台集成
 bun run dev          # 开发模式手动体验
 ```
@@ -14,26 +14,29 @@ bun run dev          # 开发模式手动体验
 
 ## 按改动检查
 
-`test:changed` 从当前分支与 `origin/main` 的共同祖先算起，包含暂存、未暂存和未跟踪的文件。多类改动合并检查，同一场景只跑一次。选择规则见 [检查范围](../tests/support/changes.cjs) 和 [集成场景](../tests/support/suites.cjs)。
+`test:changed` 从当前分支与 `origin/main` 的共同祖先算起，包含暂存、未暂存和未跟踪的文件。多类改动合并检查，同一测试文件和场景各跑一次。检查和预览共用[运行脚本](../tests/run-tests.cjs)、[检查范围](../tests/support/changes.cjs)和[集成场景](../tests/support/suites.cjs)。
 
 | 改动 | 自动检查 |
 | --- | --- |
-| 无改动、仅文档或文档图片 | 跳过 |
+| 无改动，或只改 `README.md`、`AGENTS.md`、`docs/` 下的 Markdown 和文档图片 | 跳过，保留上一次检查报告 |
 | `package.json` 只改版本号，可同时改文档 | `bun run release version` 核对 README 徽章、当前版本和发行记录 |
 | 只改 `tests/*.test.ts` | 运行改到的测试文件，删除测试文件时跑完整快速检查 |
-| 只改后台场景或它的专用辅助脚本 | 运行对应场景，例如改 `wall-send-integration.cjs` 跑 `player` |
-| 界面 CSS | 样式、配色、界面文字和两组悬停检查 |
-| 应用代码、依赖、公共测试工具和其他文件 | 完整快速检查，按文件加跑相关场景 |
+| 后台场景、已知的专用辅助脚本或测试样本 | 只跑用到它的场景和逻辑测试。例如动态 JSON 样本跑 `dynamics.test.ts`，`wall-send-integration.cjs` 跑 `player` |
+| 界面 CSS | 样式、配色、界面文字共 5 个测试文件，另跑两组悬停检查。看图层专用的 `viewer.css` 由 `dynamics` 检查悬停 |
+| `src/renderer/src/` 下的普通 TS 或 TSX | 只检查 `tsconfig.web.json` 的类型，跑渲染层相关逻辑、样式、文字、IPC 检查和对应场景 |
+| 主进程、preload、共享代码、类型声明、依赖、公共测试工具、删除代码或未识别的路径 | 完整快速检查，按文件加跑相关场景 |
 
-完整快速检查包括类型检查和所有逻辑测试。逻辑测试按文件分给 4 个进程，集成场景仍按顺序运行。常规组件跑 `fit` 和 `hover`。播放器控制条跑 `hoverplayer` 和 `seek`，进度条单独跑 `seek`。FLV、HLS 回看分别由相关录制和播放逻辑触发，共用路径跑两组。跨模块改动可加跑下方的指定场景，发布前的 `test:all` 始终完整执行。
+完整快速检查包括三个 TypeScript 项目和所有逻辑测试。渲染层改动用 [Bun 扫描测试依赖](../tests/support/renderer-tests.cjs)，选择直接或间接导入改动文件的测试。扫描失败时回到完整快速检查。直接读源码的样式、文字、配色和 IPC 测试固定保留。新增通过文件读取或动态拼接路径检查界面的测试时，记得在[检查范围](../tests/support/changes.cjs)里登记。逻辑测试按文件分给 4 个进程，集成场景按顺序运行。发布前的 `test:all` 始终完整执行。
+
+常规组件跑 `fit` 和 `hover`。新手引导、关注卡片分别跑能打开它们的 `shell`、`egg`。动态详情、回复表情和看图层跑 `dynamics`，其中包含四套配色的悬停检查。聚焦分隔条跑 `hover` 和 `interaction`，后者会拖动和重置分隔条。播放器控制条跑 `hoverplayer` 和 `seek`，进度条单独跑 `seek`。FLV、HLS 回看分别由相关录制和播放逻辑触发，共用路径跑两组。
 
 主进程入口、preload、`shared/ipc.ts`、设置和数据 IPC 跑 `startup`（只有它走真实入口，其他场景的 IPC 由 [app.cjs](../tests/support/app.cjs) 接）。`shared/ipcAccess.ts`（置顶窗能用哪些接口）另跑 `rooms`、`player`、`hoverplayer`、`overlay`、`shift`：这些场景用真实 preload 打开主界面和置顶窗。集成构建编译的主进程模块（`suites.cjs` 的 `INTEGRATION_MODULES`）按用到它的场景选：归档、账本、过滤 Worker 跑 `storage`，账本另跑 `payment`，独轮车和过滤跑 `chat`，置顶窗跑 `rooms`、`player`、`overlay`，小窗跑 `player`。渲染层的 `.ts` 按功能选：消息列表跑 `history`，房间与直播列表跑 `rooms`，监控室和聚焦跑 `player`，导入导出跑 `preferences`。`src/` 下没被任何规则选中的文件至少跑 `startup`（2026-12-17 起；原来主进程核心、preload 和渲染层 `.ts` 改了不跑任何场景）。`tests/changed-suites.test.ts` 检查每个已跟踪的 `src/` 文件都有场景。
 
 每个场景在集成进程里有自己的时限（`suites.cjs` 的 `limitFor`：设计巡检 240 秒，`player` 120 秒，回看各场景 90 秒，其他 45 秒）。`run-tests.cjs` 给整个集成进程的时限是各场景时限之和乘重复次数，再加 30 秒启动；超时时连同子进程一起结束，并写明停在哪个场景。
 
-`bun install` 会启用 [推送钩子](../.githooks/pre-push)（已设其他钩子目录时不动）。推送已有分支时只比较远端原提交与本次推送的提交。新分支从与 `origin/main` 的共同祖先算起；远端原提交本机没有（在别的设备或工作区推过、强制推送前没有 fetch）时，钩子提示一行，也改从 `origin/main` 的共同祖先算起，不再打出 `bad object` 堆栈。工作区与推送内容不同时，钩子用临时目录检查提交，共用本机已装的依赖，日志保存在 `test-results/checks/push-<提交号>/`。
+`bun install` 会启用[推送钩子](../.githooks/pre-push)（已设其他钩子目录时不动）。已有分支只比较远端原提交与本次推送的提交。新分支或本机缺少远端原提交时，从与 `origin/main` 的共同祖先算起。纯文档推送直接跳过。工作区另有代码改动时，钩子用临时目录检查实际推送的提交，共用本机已装的依赖，日志保存在 `test-results/checks/push-<提交号>/`。
 
-手动运行始终重新检查。推送时，若最近一份 `test-results/checks/latest.json` 是 30 分钟内通过的 `test:changed`，且比较基线、文件内容、检查计划、运行时和依赖清单一致，钩子可复用结果。设置了 `KALEIDO_*` 参数时不复用。
+手动运行有任务时始终重新检查。若最近一份 `test-results/checks/latest.json` 是 30 分钟内通过的 `test:changed`，且比较基线、代码内容、检查计划、运行时和依赖清单一致，推送时可复用结果。检查后补文档，无论是否提交，都不会让相同的代码重测。版本号检查依赖 README 和发行记录，必须重新核对。推送包含 `package.json` 且工作区另有文档改动时仍隔离检查。设置了 `KALEIDO_*` 参数时不复用。
 
 后台集成只生成 `test-results/integration/` 测试构建，不生成生产版本或安装包。使用临时资料、隐藏窗口、模拟 B 站接口和本地真实解码视频；禁止显示窗口、抢焦点和访问真实账号。真实入口另起一个隔离 Electron 子进程，检查启动接线、IPC 注册、重载及退出落盘；这不等同于在真实桌面验证第二个实例的激活行为。
 
@@ -84,7 +87,7 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 
 ## 输出与专项
 
-**控件不被盖住**（[support/cover.cjs](../tests/support/cover.cjs)，2026-12-20）：每个看得见的控件取中心和四个内缩的角，点到的必须是它自己、它里面的元素或它的标签；另查被不接指针的元素画在上面的（看不见却点得中）和被不能滚动的容器或窗口边切掉的。用户自己打开的层下面的、正在动的、禁用的不查；原生画面不在页面里，查不到。`hover`、`hoverplayer`、`dynamics` 的悬停巡回在每个界面上默认都查。其余场景默认不查：`KALEIDO_COVER=on` 时每个场景每次等待成立、每次点击之前都查，结果在场景结束时一起判；`KALEIDO_COVER=report` 只列不判，`KALEIDO_COVER_LOG=<文件>` 另存每个场景的发现和耗时。没有默认全开，是因为现有界面会报出一批原本如此的情况（通知盖住右下角的按钮等，清单在 [roadmap](roadmap.md) 文末），要先逐条定。检查自己的测试在 `tests/test-support.test.ts`，用隐藏的离屏窗口跑真实排版。
+**控件不被盖住**（[support/cover.cjs](../tests/support/cover.cjs)，2026-12-20）：每个看得见的控件取中心和四个内缩的角，点到的必须是它自己、它里面的元素或它的标签；另查被不接指针的元素画在上面的（看不见却点得中）和被不能滚动的容器或窗口边切掉的。跳过被用户主动打开的浮层遮住的控件、正在移动的控件和禁用的控件。`hover`、`hoverplayer`、`dynamics` 的悬停巡回在每个界面上默认都查。其余场景默认不查：`KALEIDO_COVER=on` 时每个场景每次等待成立、每次点击之前都查，结果在场景结束时一起判；`KALEIDO_COVER=report` 只列不判，`KALEIDO_COVER_LOG=<文件>` 另存每个场景的发现和耗时。没有默认全开，是因为现有界面会报出一批原本如此的情况（通知盖住右下角的按钮等，见[当时的遮挡清单](roadmap-history.md#全场景的清单kaleido_coverreport没有修)），要先逐条定。检查自己的测试在 `tests/test-support.test.ts`，用隐藏的离屏窗口跑真实排版。
 
 悬停检查失败的行会写出原因，例如「is 1.7:1 at rest (div.focus-stage at opacity 0.33)」：哪个元素在什么透明度下把对比度拉低的。巡回在每套配色量之前会把短的进场动画走完，否则隐藏窗口里的时钟几乎不走，会量到动画途中的透明度。
 

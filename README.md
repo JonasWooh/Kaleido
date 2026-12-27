@@ -173,7 +173,7 @@ bun node_modules/electron/install.js   # 首次运行需下载 Electron
 bun run dev
 ```
 
-测试、打包和发布见[开发说明](docs/development.md)。
+测试、打包和发布见[开发说明](docs/development.md)。开发计划见[路线图](docs/roadmap.md)，功能说明和历史记录见[文档导航](docs/index.md)。
 
 ## 致谢
 

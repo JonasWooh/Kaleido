@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, jest, test } from 'bun:test'
 import * as fs from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -115,10 +115,39 @@ test('a cancelled manifest fetch does not try the other source', async () => {
   expect(readState(dir, fs)).toEqual({})
 })
 
+async function checkWithSlowGithub(mode: 'stalled' | 'newer') {
+  const started = Promise.withResolvers<AbortSignal>()
+  const fast = Promise.withResolvers<Response>(), slow = Promise.withResolvers<Response>()
+  const wait = (signal: AbortSignal) => {
+    signal.addEventListener('abort', () => slow.reject(signal.reason), { once: true })
+    started.resolve(signal)
+    return slow.promise
+  }
+  const { checker, requests } = app({
+    [latest]: () => fast.promise,
+    ...(mode === 'stalled' ? { [githubApi]: wait } : { ...githubFiles, [gh + '-update.json']: wait }),
+  })
+  const pending = checker.check(github, true)
+  const signal = await started.promise
+  // Keep the cache I/O on real time. Let the verified mirror reply start the grace period before advancing it.
+  const nextTurn = new Promise<void>(resolve => setImmediate(resolve))
+  jest.useFakeTimers()
+  try {
+    fast.resolve(new Response(mode === 'stalled' ? newer.text : older.text))
+    await nextTurn
+    jest.advanceTimersByTime(3499)
+    expect(signal.aborted).toBe(false)
+    if (mode === 'stalled') {
+      jest.advanceTimersByTime(1)
+      expect(signal.aborted).toBe(true)
+    } else slow.resolve(new Response(newer.text))
+  } finally { jest.useRealTimers() }
+  return { info: await pending, requests }
+}
+
 test('a stalled first source is abandoned, a bad fallback is never staged', async () => {
-  const stalled = (signal: AbortSignal) => new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
-  const { checker, requests } = app({ [githubApi]: stalled, [latest]: newer.text })
-  expect((await checker.check(github, true)).code?.source).toBe('cnb')
+  const { info, requests } = await checkWithSlowGithub('stalled')
+  expect(info.code?.source).toBe('cnb')
   expect(requests).toEqual([githubApi, latest])
   const { installer } = app({ ...githubFiles, ...cnbFiles, [cn + '-update.json']: older.text, [gh + '-code.asar.gz']: 'changed' })
   await expect(installer.download(github, 'v1.2.10', 'auto', 'cnb')).rejects.toThrow('校验失败')
@@ -140,9 +169,8 @@ test('the saved source is independent of the automatic check opt-out and cannot 
 })
 
 test('a slower new release beats a fast old mirror, and one stale reply cannot downgrade the cached offer', async () => {
-  const { checker } = app({ ...githubFiles, [latest]: older.text,
-    [gh + '-update.json']: async () => { await Bun.sleep(2250); return new Response(newer.text) } })
-  expect((await checker.check(github, true)).latest).toBe('1.2.10')
+  const { info } = await checkWithSlowGithub('newer')
+  expect(info.latest).toBe('1.2.10')
   const onlyOld = app({ [latest]: older.text })
   expect(await onlyOld.checker.check(github, true)).toMatchObject({ latest: '1.2.10', partial: true })
   const restored = app({ ...githubFiles, ...cnbFiles })

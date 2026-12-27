@@ -2,31 +2,56 @@
 const { execFileSync } = require('node:child_process')
 const { createHash } = require('node:crypto')
 const { existsSync, readFileSync, statSync } = require('node:fs')
-const { join } = require('node:path')
+const { join, resolve } = require('node:path')
 const { isDeepStrictEqual } = require('node:util')
 const { suiteReasons } = require('./suites.cjs')
 
 const styleChecks = ['style-rules', 'style-scale', 'style-surface', 'palette', 'ui-text-rules'].map(name => 'tests/' + name + '.test.ts')
-// Scenario helpers with unit tests of their own: a change runs those beside the scenarios the helper belongs to.
-const helperTests = { 'tests/support/cover.cjs': 'tests/test-support.test.ts', 'tests/support/hover.cjs': 'tests/test-support.test.ts' }
+// Inputs read by a specific test. A helper can also select scenarios through suiteReasons.
+const helperTests = [
+  [/^tests\/support\/(cover|hover|page-probe)\.cjs$/, 'test-support'],
+  [/^tests\/fixtures\/dynamics\/[^/]+\.json$/, 'dynamics'],
+  [/^tests\/research\/stream-prefix\.ts$/, 'stream-prefix-research'],
+  [/^tests\/research\/video-in-dom\/summary\.cjs$/, 'video-in-dom-summary'],
+  [/^tests\/ui-text-known\.json$/, 'ui-text-rules'],
+]
 const docs = /^(README\.md|AGENTS\.md|docs\/.*\.(md|jpe?g|png|webp|svg|gif))$/i
 const documentationOnly = files => files.every(file => docs.test(file))
 
-function planFor(files, { versionOnly = false, deleted = [] } = {}) {
+// The runner can be Node or Bun. Use the same Bun import scanner in both cases.
+function rendererTests(root, files) {
+  if (typeof Bun !== 'undefined') return require('./renderer-tests.cjs')(root, files)
+  return JSON.parse(execFileSync('bun', [join(__dirname, 'renderer-tests.cjs'), ...files], { cwd: root, encoding: 'utf8' }))
+}
+
+function planFor(files, { versionOnly = false, deleted = [], root = resolve(__dirname, '../..') } = {}) {
   const reasons = suiteReasons(files), tests = new Set(), full = []
+  const web = []
   for (const file of files) {
     if (docs.test(file) || (file === 'package.json' && versionOnly)) continue
-    if (helperTests[file]) tests.add(helperTests[file])
-    if (/^src\/renderer\/.*\.css$/.test(file)) {
+    const helper = helperTests.find(([pattern]) => pattern.test(file))
+    if (deleted.includes(file)) {
+      full.push(file)
+    } else if (helper) {
+      tests.add('tests/' + helper[1] + '.test.ts')
+    } else if (/^src\/renderer\/.*\.css$/.test(file)) {
       for (const check of styleChecks) tests.add(check)
-    } else if (/^tests\/.*\.test\.ts$/.test(file) && !deleted.includes(file)) {
+    } else if (/^src\/renderer\/src\/.*\.tsx?$/.test(file) && !file.endsWith('.d.ts')) {
+      web.push(file)
+    } else if (/^tests\/.*\.test\.ts$/.test(file)) {
       tests.add(file)
     } else if (!file.startsWith('tests/') || !Object.values(reasons).some(paths => paths.includes(file))) {
       // Unknown paths, removed unit tests, tools and source changes keep the entire fast suite.
       full.push(file)
     }
   }
-  return { version: versionOnly, typecheck: !!full.length, logic: full.length ? 'all' : [...tests].sort(),
+  if (web.length && !full.length) {
+    // These tests read the source tree without importing the files under inspection.
+    for (const test of [...styleChecks, 'tests/ipc-handler.test.ts']) tests.add(test)
+    try { for (const test of rendererTests(root, web)) tests.add(test) }
+    catch { full.push(...web) } // An unreadable module or unresolved import must not skip tests.
+  }
+  return { version: versionOnly, typecheck: !!(full.length || web.length), logic: full.length ? 'all' : [...tests].sort(),
     suites: Object.keys(reasons), reasons, full }
 }
 
@@ -61,17 +86,19 @@ function changes(root, base) {
     const old = git(root, 'ls-tree', base, '--', 'package.json')
     if (old) versionOnly = onlyVersion(JSON.parse(git(root, 'show', base + ':package.json')), current)
   }
-  return { base, files, ...planFor(files, { versionOnly, deleted }) }
+  return { base, files, ...planFor(files, { versionOnly, deleted, root }) }
 }
 
 // A commit changes HEAD and the index, but not the base tree or the bytes tested on top of it.
 // The key is local, only for the next push. Explicit checks always run and replace the report.
 function fingerprint(root, plan, env = process.env) {
-  if (Object.keys(env).some(key => key.startsWith('KALEIDO_'))) return null
+  // Version checks depend on README and release notes, including files outside the diff.
+  if (plan.version || Object.keys(env).some(key => key.startsWith('KALEIDO_'))) return null
+  const files = plan.files.filter(file => !docs.test(file))
   const hash = createHash('sha256')
   const bun = execFileSync('bun', ['--revision'], { encoding: 'utf8' }).trim()
-  hash.update(JSON.stringify([plan, bun, process.version, process.platform, process.arch, env.NODE_ENV, env.NODE_OPTIONS, env.BUN_OPTIONS]))
-  for (const file of plan.files) {
+  hash.update(JSON.stringify([{ ...plan, files }, bun, process.version, process.platform, process.arch, env.NODE_ENV, env.NODE_OPTIONS, env.BUN_OPTIONS]))
+  for (const file of files) {
     const path = join(root, file)
     const stat = statSync(path, { throwIfNoEntry: false })
     if (stat && !stat.isFile()) return null

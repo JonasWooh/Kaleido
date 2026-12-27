@@ -36,7 +36,15 @@ class MemoryStore implements DynamicsPersistence {
   get() { return structuredClone(this.data) }
   save(data: DynamicsData) { this.data = structuredClone(data) }
 }
-const settle = () => new Promise(resolve => setTimeout(resolve, 2))
+// Only the in-memory gateway's promise chain needs to settle.
+const settle = () => new Promise<void>(resolve => setImmediate(resolve))
+
+// Join a round already started by the timer. A missing timer must fail before poll() can start one.
+function advanceToPoll(monitor: DynamicsMonitor, ms: number) {
+  jest.advanceTimersByTime(ms)
+  expect(monitor.state().checking).toBe(true)
+  return monitor.poll()
+}
 const ON = { ...DEFAULT_DYNAMIC_REMINDERS, enabled: true }
 const FAVORITES = [{ roomId: 1, name: '甲' }, { roomId: 2, name: '乙' }]
 
@@ -409,22 +417,22 @@ test('a "not logged in" the login check does not confirm is a failed round, and 
 })
 
 test('after a "not logged in" the login check did not confirm, the next round waits five minutes rather than the interval', async () => {
-  jest.useFakeTimers()
-  const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve() }
   const gateway = new FakeGateway(), store = new MemoryStore()
   store.data = { ...emptyDynamicsData({ 1: 1001 }), account: 10, baseline: '100' }
   let checks = 0
   const monitor = new DynamicsMonitor({ gateway, store, uid: () => 10, resolveUid: async () => 1001, loginRejected: async () => { checks++ },
     publish: () => {}, notify: () => {}, random: () => 0.5, pause: async () => {}, publishMs: 0, log: () => {} })
+  jest.useFakeTimers()
   try {
     monitor.configure(ON); monitor.setFavorites([FAVORITES[0]])
     gateway.error = new BiliApiError(-101, '账号未登录')
-    jest.advanceTimersByTime(1500); await flush()
+    await advanceToPoll(monitor, 1500)
     expect([gateway.calls, checks]).toEqual([['update:100'], 1])
     // The interval is two minutes; past it, nothing yet.
-    jest.advanceTimersByTime(4 * 60_000); await flush()
+    jest.advanceTimersByTime(4 * 60_000)
+    expect(monitor.state().checking).toBeUndefined()
     expect(gateway.calls).toHaveLength(1)
-    jest.advanceTimersByTime(60_000); await flush()
+    await advanceToPoll(monitor, 60_000)
     expect(gateway.calls).toHaveLength(2)
     expect(checks).toBe(2)
   } finally { monitor.dispose(); jest.useRealTimers() }
@@ -541,6 +549,95 @@ test('loading earlier items continues from the cursor, at most five pages, stopp
   f.gateway.calls = []
   expect(await f.monitor.more()).toEqual({ added: 0, hasMore: false })
   expect(f.gateway.calls).toEqual([])
+})
+
+test('each author continues on their own source even after learning follow status, independently of the global cursor', async () => {
+  const f = await setup()
+  await baseline(f)
+  f.gateway.followedAuthor = async (uid: number, offset?: string) => {
+    f.gateway.calls.push(`followed:${uid}:${offset}`)
+    return offset ? page([item(85, 1002), item(80, uid), item(90, uid)]) : page([item(90, uid)], { offset: 'a2', hasMore: true })
+  }
+  f.gateway.author = async (uid: number, offset?: string) => {
+    f.gateway.calls.push(`space:${uid}:${offset}`)
+    return offset ? page([item(70, uid)]) : page([item(95, uid)], { offset: 'b2', hasMore: true, following: [[uid, true]] })
+  }
+  await f.monitor.author(1001)
+  await f.monitor.author(1002)
+  expect(f.monitor.state().authors.map(a => [a.hasMore, a.followed])).toEqual([[true, true], [true, true]])
+  f.gateway.calls = []
+  expect(await f.monitor.more(1001)).toEqual({ added: 1, hasMore: false })
+  expect(f.monitor.state().authors.map(a => a.hasMore)).toEqual([false, true])
+  expect(f.store.data.cursor).toBe('p2')
+  expect(await f.monitor.more()).toEqual({ added: 0, hasMore: false })
+  expect(await f.monitor.more(1002)).toEqual({ added: 1, hasMore: false })
+  expect(await f.monitor.more(1002)).toEqual({ added: 0, hasMore: false })
+  expect(f.gateway.calls).toEqual(['followed:1001:a2', 'feed:p2', 'space:1002:b2'])
+  expect(f.monitor.state().items.map(i => i.id)).toEqual(['100', '95', '90', '80', '70'])
+  expect(f.notices).toHaveLength(0)
+})
+
+test('loading earlier skips muted or filtered additions, but keeps them for the correct view', async () => {
+  const f = await setup({ favorites: [FAVORITES[0], { ...FAVORITES[1], dynamics: false }] })
+  await baseline(f)
+  f.gateway.pages.p2 = page([item(90, 1002, 'draw')], { hasMore: true, offset: 'p3' })
+  f.gateway.pages.p3 = page([item(80, 1001, 'forward')], { hasMore: true, offset: 'p4' })
+  f.gateway.pages.p4 = page([item(70, 1001, 'article'), item(65, 1001, 'video'), item(60, 1001, 'word')])
+  expect(await f.monitor.more(undefined, 'draw')).toEqual({ added: 2, hasMore: false })
+  expect(f.gateway.calls).toEqual(['feed:', 'feed:p2', 'feed:p3', 'feed:p4'])
+  expect(f.store.data.items.map(i => i.id)).toEqual(['100', '90', '80', '70', '65', '60'])
+  f.gateway.followed.set(1002, page([item(90, 1002, 'draw')], { hasMore: true, offset: 'older' }))
+  await f.monitor.author(1002)
+  f.gateway.followed.set(1002, page([item(51, 1002, 'video'), item(50, 1002, 'word')]))
+  expect(await f.monitor.more(1002, 'draw')).toEqual({ added: 1, hasMore: false })
+})
+
+test('an author skips known pages, preserves the tail across refresh, and retries a failed page at the same cursor', async () => {
+  const f = await setup()
+  await baseline(f)
+  const requests: (string | undefined)[] = []
+  f.gateway.followedAuthor = async (uid: number, offset?: string) => {
+    requests.push(offset)
+    if (f.gateway.error) throw f.gateway.error
+    if (!offset) return page([item(100, uid)], { offset: 'known', hasMore: true })
+    if (offset === 'known') return page([item(100, uid)], { offset: 'text', hasMore: true })
+    if (offset === 'text') return page([item(90, uid, 'word')], { offset: 'video', hasMore: true })
+    if (offset === 'video') return page([item(80, uid)], { offset: 'end', hasMore: true })
+    return page([item(70, uid)])
+  }
+  await f.monitor.author(1001)
+  expect(await f.monitor.more(1001, 'video')).toEqual({ added: 1, hasMore: true })
+  f.advance(10_000)
+  await f.monitor.refresh(1001)
+  f.gateway.error = Error('offline')
+  await expect(f.monitor.more(1001)).rejects.toThrow('offline')
+  f.gateway.error = undefined
+  expect(await f.monitor.more(1001)).toEqual({ added: 1, hasMore: false })
+  expect(requests).toEqual([undefined, 'known', 'text', 'video', undefined, 'end', 'end'])
+})
+
+test('earlier pages validate the filter, reject stuck cursors, share identical reads and discard removed authors', async () => {
+  const f = await setup()
+  await baseline(f)
+  await expect(f.monitor.more('1001')).rejects.toThrow('无效的用户')
+  await expect(f.monitor.more(123)).rejects.toThrow('不在收藏里')
+  await expect(f.monitor.more(undefined, 'bad')).rejects.toThrow('无效的动态类型')
+  f.gateway.followed.set(1001, page([item(100, 1001)], { hasMore: true, offset: 'a2' }))
+  await f.monitor.author(1001)
+  await expect(f.monitor.more(1001)).rejects.toThrow('动态分页没有前进')
+  const gate = Promise.withResolvers<void>()
+  f.gateway.calls = []
+  f.gateway.gate = gate.promise
+  f.gateway.followed.set(1001, page([item(88, 1001)]))
+  const pending = Promise.allSettled([f.monitor.more(1001), f.monitor.more(1001)])
+  await settle()
+  expect(f.gateway.calls).toEqual(['followed:1001'])
+  f.monitor.setFavorites([FAVORITES[1]])
+  f.monitor.setFavorites(FAVORITES)
+  gate.resolve()
+  expect((await pending).map(r => r.status)).toEqual(['rejected', 'rejected'])
+  expect(f.store.data.items.map(i => i.id)).toEqual(['100'])
+  expect(f.monitor.state().authors[0].hasMore).toBe(false)
 })
 
 test('a full cache stops loading earlier items instead of fetching pages that would be trimmed again', async () => {
@@ -998,6 +1095,7 @@ test('the first check of a run follows the favorites at once instead of waiting 
   const states: DynamicsState[] = []
   const monitor = new DynamicsMonitor({ gateway, store, uid: () => 10, resolveUid: async () => 1001, publish: state => states.push(state), notify: () => {},
     random: () => 0.5, pause: async () => {}, publishMs: 0, log: () => {} })
+  jest.useFakeTimers()
   try {
     monitor.configure(ON)
     // The last check of an earlier run is shown until this run's first one ends.
@@ -1006,7 +1104,10 @@ test('the first check of a run follows the favorites at once instead of waiting 
     await monitor.poll()
     expect(gateway.calls).toEqual([])
     monitor.setFavorites([{ roomId: 1, name: '甲' }])
-    await new Promise(resolve => setTimeout(resolve, 800))
+    jest.advanceTimersByTime(499)
+    expect(monitor.state().checking).toBeUndefined()
+    expect(gateway.calls).toEqual([])
+    await advanceToPoll(monitor, 1)
     expect(gateway.calls).toEqual(['update:100'])
     expect(monitor.state().checkedAt).toBeGreaterThan(123)
     expect(store.data.checkedAt).toBe(monitor.state().checkedAt)
@@ -1016,9 +1117,13 @@ test('the first check of a run follows the favorites at once instead of waiting 
     // Later favorites changes leave the schedule alone.
     gateway.calls = []
     monitor.setFavorites([{ roomId: 1, name: '甲' }, { roomId: 2, name: '乙' }])
-    await new Promise(resolve => setTimeout(resolve, 800))
+    await Promise.resolve() // resolve the new favorite's uid
+    jest.advanceTimersByTime(ON.pollSeconds * 1000 - 1)
+    expect(monitor.state().checking).toBeUndefined()
     expect(gateway.calls).toEqual([])
-  } finally { monitor.dispose() }
+    await advanceToPoll(monitor, 1)
+    expect(gateway.calls).toEqual(['update:100'])
+  } finally { monitor.dispose(); jest.useRealTimers() }
 })
 
 test('notifications follow current subscriptions even during a feed read', async () => {

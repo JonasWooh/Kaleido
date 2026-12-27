@@ -36,11 +36,14 @@ function baseFor(cwd, { tip, old }) {
 
 function push({ tip, old }) {
   const base = baseFor(root, { tip, old })
-  if (documentationOnly(changedPaths(root, base, tip))) {
+  const outgoing = changedPaths(root, base, tip)
+  if (documentationOnly(outgoing)) {
     console.log('No code changes in this push.')
     return
   }
-  if (!changedPaths(root, tip).length) return check(root, base, process.env)
+  // A version bump reads the committed README and release notes. Other checks ignore docs.
+  const dirty = changedPaths(root, tip)
+  if (!dirty.length || (!outgoing.includes('package.json') && documentationOnly(dirty))) return check(root, base, process.env)
   // Materialize only the pushed tree with a private index. Never stash, switch branches or
   // replace files in the live checkout. Use the same installed dependencies as a normal check.
   console.log('Checking the pushed commit in a temporary directory (different working tree).')

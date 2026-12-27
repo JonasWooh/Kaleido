@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { dynamicKind, parseDynamicItem, parseFeed, parseRoomUids, parseUpdateCount } from '../src/main/bili/dynamics'
+import { dynamicKind, dynamicsGateway, parseDynamicItem, parseFeed, parseRoomUids, parseUpdateCount } from '../src/main/bili/dynamics'
+import { initHttp } from '../src/main/bili/http'
+import { invalidateWbiKey } from '../src/main/bili/wbi'
 import {
   DEFAULT_DYNAMIC_REMINDERS, compareDynamicIds, noticeBody, noticeTitle, normalizeDynamicReminders, pollInterval, validDynamicReminders,
   type DynamicItem,
@@ -10,6 +12,32 @@ import {
 /** Sanitized B0 samples (2026-11-26): names, text and titles are same-length placeholders, ids and image paths are fake. */
 const fixture = (name: string): any => JSON.parse(readFileSync(join(import.meta.dir, 'fixtures/dynamics', `${name}.json`), 'utf8'))
 const clone = <T>(value: T): T => structuredClone(value)
+
+test('author continuations keep host_mid on the follow feed and include the offset in the signed space request', async () => {
+  const original = globalThis.fetch, requests: URL[] = []
+  initHttp({ get: () => undefined, header: () => '', applySetCookie: () => false } as never)
+  invalidateWbiKey()
+  try {
+    globalThis.fetch = (async (input: unknown) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/nav')) return Response.json({ code: -101, data: { wbi_img: {
+        img_url: 'https://test.invalid/abcdefghijklmnopqrstuvwxyz012345.png', sub_url: 'https://test.invalid/ABCDEFGHIJKLMNOPQRSTUVWXYZ678901.png',
+      } } })
+      requests.push(url)
+      return Response.json({ code: 0, data: { items: [], has_more: true, offset: 'next' } })
+    }) as typeof fetch
+    await dynamicsGateway.followedAuthor(789, '1900000000000000123')
+    await dynamicsGateway.author(790, 'other-2')
+    expect(requests[0].pathname.endsWith('/feed/all')).toBe(true)
+    expect(Object.fromEntries(requests[0].searchParams)).toMatchObject({ host_mid: '789', offset: '1900000000000000123', type: 'all' })
+    expect(requests[1].pathname.endsWith('/feed/space')).toBe(true)
+    expect(Object.fromEntries(requests[1].searchParams)).toMatchObject({ host_mid: '790', offset: 'other-2', features: 'itemOpusStyle' })
+    expect(requests[1].searchParams.has('w_rid')).toBe(true)
+    await expect(dynamicsGateway.followedAuthor(789, 'bad offset')).rejects.toThrow('无效的动态分页')
+    await expect(dynamicsGateway.author(790, 'bad offset')).rejects.toThrow('无效的动态分页')
+    expect(requests).toHaveLength(2)
+  } finally { globalThis.fetch = original; invalidateWbiKey() }
+})
 
 test('every B0 sample parses into the item the card shows', () => {
   const av = parseDynamicItem(fixture('av'))!
