@@ -470,7 +470,7 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
   /** The joins that have not answered yet, by the number asked for. */
   const joining = useRef(new Map<number, Promise<RoomInfo>>())
   /** `placeholder` is the key of an existing pending column (restores); otherwise one is added at the end. */
-  const startJoin = useCallback(async (input: string, placeholder: string | undefined, asked: number | undefined) => {
+  const startJoin = useCallback(async (input: string, placeholder: string | undefined, asked: number | undefined, at?: number) => {
     if (!placeholder) {
       // Asking again for an open room means "show it to me": skip the placeholder and lookup. A room open in the wall
       // only is asked for as a column now, so it gets one.
@@ -486,7 +486,11 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     // for holds the place; a short number is swapped for the real one once it is known.
     const reserved = !placeholder && asked !== undefined && !orderRef.current.includes(asked) ? asked : undefined
     if (!placeholder) setPending((list) => [...list, { key, roomId: asked, label: input.trim().slice(0, 40) || '直播间' }])
-    if (reserved !== undefined) saveOrder([...orderRef.current, reserved])
+    if (reserved !== undefined) {
+      const next = orderRef.current.slice()
+      next.splice(at ?? next.length, 0, reserved)
+      saveOrder(next)
+    }
     let failed = false
     if (placeholder) setPending(list => list.map(item => item.key === key ? { ...item, error: undefined } : item))
     try {
@@ -509,13 +513,13 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
       if (!failed) setPending((list) => list.filter((item) => item.key !== key))
     }
   }, [saveOrder, keepAsColumn, markWallOnly, unpark])
-  const join = useCallback((input: string, placeholder?: string): Promise<RoomInfo> => {
+  const join = useCallback((input: string, placeholder?: string, at?: number): Promise<RoomInfo> => {
     let asked: number | undefined
     try { asked = parseRoomInput(input) } catch { /* the main process reports a bad input */ }
     // Asked for again before it has answered (the top bar after the live list, say): the one opening answers both.
     const running = asked === undefined || placeholder ? undefined : joining.current.get(asked)
     if (running) return running
-    const work = startJoin(input, placeholder, asked)
+    const work = startJoin(input, placeholder, asked, at)
     if (asked !== undefined) {
       const id = asked
       joining.current.set(id, work)
@@ -524,14 +528,8 @@ export function useRooms(gifts: GiftInlineRules, messageLimit?: number, accountU
     return work
   }, [startJoin])
   joinRef.current = join
-  // Keep failed restore placeholders in their slots. Reserve the old position again after a successful join.
-  const reopen = useCallback(async (id: number, index: number) => {
-    const { roomId } = await join(String(id))
-    const next = orderRef.current.filter(value => value !== roomId)
-    if (!orderRef.current.includes(roomId)) return
-    next.splice(index, 0, roomId)
-    saveOrder(next)
-  }, [join, saveOrder])
+  // Reserve the old slot before the lookup. A move during loading must still win.
+  const reopen = useCallback((id: number, index: number) => join(String(id), undefined, index), [join])
 
   /** Connects the parked wall-only rooms again (the wall is opening). A room that fails stays listed and says so. */
   const wakeWallRooms = useCallback(() => {

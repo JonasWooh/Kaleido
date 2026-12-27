@@ -1261,10 +1261,14 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
       await ui.click(`${older} [aria-label=关闭直播间]`); await ui.wait(`!document.querySelector('${older}')`)
     } finally { room.historyBefore = 1; data.historyRead = readBefore }
   }
-  await ui.click(`${column} [aria-label=关闭直播间]`); await until(() => !overlay.state().open, 'closing its room closes the overlay')
-  await ui.wait(`!document.querySelector('${column}')`)
-  await ui.evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))")
-  await ui.wait(`document.querySelector('${column} .event-list')`)
+  // Undo during the exit animation. An older close (4599) must not get the shortcut.
+  const beforeClose = data.joins.length
+  await ui.evaluate(`document.querySelector('${column} [aria-label=关闭直播间]').click()
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))`)
+  await until(() => !overlay.state().open, 'closing its room closes the overlay')
+  await until(() => data.joins.length > beforeClose, 'reopening the most recent close')
+  assert.deepEqual(data.joins.slice(beforeClose), [456], 'a fast undo waits for the correct room')
+  await ui.wait(`document.querySelector('${column}:not(.is-leaving) .event-list')`)
   assert.equal(overlay.state().open, false, 'reopen does not restart the overlay')
   await ui.click(`${column} [aria-label=关闭直播间]`); await ui.wait(`!document.querySelector('${column}')`)
   // A window under 1000 px: 直播列表 keeps only its icon, square like 动态 beside it (an older rule for the bar outweighed

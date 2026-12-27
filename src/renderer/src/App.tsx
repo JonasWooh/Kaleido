@@ -372,18 +372,26 @@ export default function App() {
   const leavingRef = useRef(leaving)
   leavingRef.current = leaving
   // Only explicit closes count. No account data, drafts or tasks are carried over.
-  const closed = useMemo(() => ({ stack: [] as { id: number; index: number }[], busy: false }), [selfUid])
+  type ClosedRoom = { id: number; index: number; pending: boolean }
+  const closed = useMemo(() => ({ stack: [] as ClosedRoom[], queued: undefined as ClosedRoom | undefined, busy: false }), [selfUid])
   const closeRoom = (roomId: number): void => {
     if (leavingRef.current.has(roomId)) return
     if (isPaying(roomId)) { toast('付款正在处理，请等待结果后再关闭直播间'); return }
-    const index = rooms.findIndex(room => room.info.roomId === roomId)
+    // Remember click order even if the exits finish out of order.
+    const index = columns.findIndex(column => column.kind === 'room' && column.room.info.roomId === roomId)
+    const entry = { id: roomId, index, pending: true }
+    if (index >= 0) closed.stack = [...closed.stack.filter(row => row.id !== roomId).slice(-19), entry]
     setLeaving((current) => new Set(current).add(roomId))
     const finish = (): void => {
       reorder.capturePositions()
       void leave(roomId).then(() => {
         setPlayerOpen(roomId, false)
-        if (index >= 0) closed.stack = [...closed.stack.filter(row => row.id !== roomId).slice(-19), { id: roomId, index }]
-      }).catch((err) => toast(`关闭直播间失败：${errorMessage(err)}`)).finally(() => {
+      }).catch((err) => {
+        closed.stack = closed.stack.filter(row => row !== entry)
+        if (closed.queued === entry) closed.queued = undefined
+        toast(`关闭直播间失败：${errorMessage(err)}`)
+      }).finally(() => {
+        entry.pending = false
         setLeaving((current) => { const next = new Set(current); next.delete(roomId); return next })
       })
     }
@@ -537,20 +545,31 @@ export default function App() {
     slot?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'instant' })
     list.dispatchEvent(new Event('find-messages'))
   }
+  const restoreRoom = (entry: ClosedRoom): void => {
+    closed.busy = true
+    void reopen(entry.id, entry.index).then(() => {
+      if (focusedNow.current !== undefined) switchFocus(entry.id)
+      else requestAnimationFrame(() => spotlightRoom(entry.id))
+    }).catch(err => { closed.stack.push(entry); toast(errorMessage(err)) }).finally(() => { closed.busy = false })
+  }
+  // Wait for React to commit the removal so join cannot return the closing room.
+  useEffect(() => {
+    const entry = closed.queued
+    if (!entry || entry.pending || leaving.has(entry.id)) return
+    closed.queued = undefined
+    if (wallActive) closed.stack.push(entry)
+    else restoreRoom(entry)
+  })
   useShortcuts({
     findMessages,
     reopenRoom: () => {
-      if (wallActive || closed.busy) return
+      if (wallActive || closed.busy || closed.queued) return
       const open = new Set([...rooms, ...wallRooms].map(r => r.info.roomId))
       let last = closed.stack.pop()
-      while (last && open.has(last.id)) last = closed.stack.pop()
+      while (last && !last.pending && !leaving.has(last.id) && open.has(last.id)) last = closed.stack.pop()
       if (!last) { toast('没有刚关闭的直播间', 'info'); return }
-      const entry = last
-      closed.busy = true
-      void reopen(entry.id, entry.index).then(() => {
-        if (focused !== undefined) switchFocus(entry.id)
-        else requestAnimationFrame(() => spotlightRoom(entry.id))
-      }).catch(err => { closed.stack.push(entry); toast(errorMessage(err)) }).finally(() => { closed.busy = false })
+      if (last.pending || leaving.has(last.id)) closed.queued = last
+      else restoreRoom(last)
     },
     switchLayout: (index) => layoutMenu.current?.switchTo(index),
     toggleWall,

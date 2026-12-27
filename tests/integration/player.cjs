@@ -953,7 +953,22 @@ module.exports = async context => {
   await pictureMenu.click('.playback-panel:popover-open [role=radio]')
   await pictureMenu.wait('document.querySelector(".playback-confirm .danger")')
   await ui.evaluate('window.api.player.setLimit(3)')
+  // The picture window is a portal. Its own blur must release a hold even without pointerup.
+  await pictureMenu.click('.playback-menu-trigger')
+  await pictureMenu.wait('!document.querySelector(".playback-panel:popover-open")')
+  // The hidden child has no OS pointer. Real capture and mouseUp are covered on the main page above.
+  await pictureMenu.evaluate(`(() => {
+    const ear = document.querySelector('.popout-bar .listen-toggle')
+    ear.setPointerCapture = () => {}
+    try { ear.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, isPrimary: true, pointerId: 7, button: 0, buttons: 1 })) }
+    finally { delete ear.setPointerCapture }
+  })()`)
+  await ui.wait(`${video(201)}.muted && !${video(202)}.muted`)
+  await pictureMenu.evaluate("window.dispatchEvent(new Event('blur'))")
+  await ui.wait(`!${video(201)}.muted && !${video(202)}.muted`)
   await ui.evaluate('window.api.popout.close()'); await until(() => views.state(202).variant === 'column' && !context.popoutChild(), 'second room returns')
+  await ui.wait(`!${video(201)}.muted && !${video(202)}.muted`)
+  assert.equal(views.playbackState().soloRoom, undefined)
   await ui.click('.topbar .playback-menu-trigger'); await ui.wait('document.querySelector(".playback-panel:popover-open")')
   await mode(1); await ui.wait(`${video(202)}.muted`)
   assert.equal(await muted(201), false, 'single sound retains last selected room')
