@@ -525,7 +525,7 @@ app.whenReady().then(() => {
   })
   handle(IPC.dynamicsRead, (uid?: unknown) => dynamics.read(uid))
   handle(IPC.dynamicsRefresh, (uid?: unknown) => dynamics.refresh(uid))
-  handle(IPC.dynamicsMore, () => dynamics.more())
+  handle(IPC.dynamicsMore, (uid?: unknown, filter?: unknown) => dynamics.more(uid, filter))
   handle(IPC.dynamicsAuthor, (uid: unknown) => dynamics.author(uid))
   const interactions = new DynamicInteractions({
     uid: () => auth.uid, csrf: () => jar.get('bili_jct'), ensureChecked: () => auth.ensureChecked(),

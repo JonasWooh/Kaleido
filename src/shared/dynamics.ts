@@ -3,6 +3,12 @@
  * renderer (the 动态 tab, its toast), so both word a notice the same way.
  */
 export type DynamicKind = 'video' | 'draw' | 'word' | 'article' | 'forward' | 'live' | 'other'
+export type DynamicFilter = 'all' | 'video' | 'draw' | 'forward'
+/** The pager stops on exactly the cards the drawer can display. */
+export function matchesDynamic(item: DynamicItem, filter: DynamicFilter, author: number | undefined, muted: boolean): boolean {
+  if (author === undefined ? muted : item.uid !== author) return false
+  return filter === 'all' || item.kind === filter || (filter === 'draw' && (item.kind === 'word' || item.kind === 'article'))
+}
 /** Kinds whose reminders can be switched off one by one. 'live' never reminds (开播提醒 does that), 'other' always does. */
 export const REMINDABLE_KINDS = ['video', 'draw', 'word', 'article', 'forward'] as const
 export type RemindableKind = typeof REMINDABLE_KINDS[number]
@@ -114,6 +120,8 @@ export function validDynamicReminders(value: unknown): value is DynamicReminderS
 export const copyDynamicReminders = (value: DynamicReminderSettings): DynamicReminderSettings => ({ ...value, kinds: { ...value.kinds } })
 
 export interface DynamicAuthor {
+  /** This author's own list has a continuation, independent of the global feed. */
+  hasMore?: boolean
   /** Last successful direct author check in this run, independent of the follow feed. */
   checkedAt?: number
   roomId: number

@@ -6963,7 +6963,7 @@
  "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › setMessage()\u0001又加载了 ${result.added} 条\u00010": {
   "where": "动态 → 列表底部",
   "kind": "状态文字",
-  "what": "点「加载更早的动态」后读到了新内容时显示；{…} 是新增条数"
+  "what": "点「加载更早的动态」后读到了新内容时显示；{…} 是当前筛选下的新增条数"
  },
  "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › setMessage()\u0001最多保留最近 300 条动态\u00010": {
   "where": "动态 → 列表底部",
@@ -15028,10 +15028,10 @@
   "kind": "空状态",
   "what": "读取成功但账号一块粉丝牌都没有时显示"
  },
- "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › setMessage()\u0001这几页没有收藏主播的动态，可再试一次\u00010": {
+ "src/renderer/src/DynamicsFeed.tsx\u0001DynamicsFeed › setMessage()\u0001这几页没有符合条件的动态，可继续加载\u00010": {
   "where": "动态 → 列表底部",
   "kind": "状态文字",
-  "what": "点「加载更早的动态」后翻了几页没有收藏主播的内容、但后面还有时显示"
+  "what": "点「加载更早的动态」后翻了几页没有符合筛选条件的新内容、但后面还有时显示"
  },
  "src/renderer/src/DanmakuReservation.tsx\u0001DanmakuReservationPanel › <label>\u0001弹幕内容 [textarea] <small>{length}/{length > maxLength ? maxLength : soft}</small>\u00010": {
   "where": "预约弹幕面板",

@@ -7,7 +7,7 @@ import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistoryS
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
 import type {
-  DynamicItem, DynamicLikeResult, DynamicNotice, DynamicReminderSettings, DynamicsMoreResult, DynamicsState,
+  DynamicFilter, DynamicItem, DynamicLikeResult, DynamicNotice, DynamicReminderSettings, DynamicsMoreResult, DynamicsState,
   ReplyChildPage, ReplyEmoteCatalog, ReplyEmotePack, ReplyItem, ReplyPage, ReplySort, ReplyTarget,
 } from './dynamics'
 import type { AutoSendAction, AutoSendRequest, AutoSendState } from './autoSend'
@@ -516,7 +516,7 @@ export interface BiliApi {
     read(uid?: number): Promise<void>
     /** With a uid refresh that author alone, independent of the global update count. */
     refresh(uid?: number): Promise<void>
-    more(): Promise<DynamicsMoreResult>
+    more(uid: number | undefined, filter: DynamicFilter): Promise<DynamicsMoreResult>
     /** One favorite's own dynamics; at most once per five minutes each. */
     author(uid: number): Promise<void>
     /** One dynamic in full with its current counts; the cached card is updated too. */

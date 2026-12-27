@@ -4,7 +4,7 @@ import { RISK_CODES } from './reconnect'
 import { ROOM_BATCH as RESOLVE_BATCH } from './bili/room-base'
 import { emptyDynamicsData, type DynamicsData, type DynamicsPersistence } from './dynamics-store'
 import {
-  DEFAULT_DYNAMIC_REMINDERS, DYNAMIC_ID, MAX_DYNAMIC_ITEMS, NOTICE_DETAIL_LIMIT, compareDynamicIds, copyDynamicReminders, newerId, samePlain,
+  DEFAULT_DYNAMIC_REMINDERS, DYNAMIC_ID, MAX_DYNAMIC_ITEMS, NOTICE_DETAIL_LIMIT, compareDynamicIds, copyDynamicReminders, matchesDynamic, newerId, samePlain, type DynamicFilter,
   type DynamicAuthor, type DynamicItem, type DynamicNotice, type DynamicReminderSettings, type DynamicsMoreResult, type DynamicsState,
 } from '../shared/dynamics'
 
@@ -42,6 +42,8 @@ const FOLLOW_TTL_MS = 30 * 24 * 60 * 60_000
 class FeedCursorError extends Error {}
 
 interface Favorite { token: symbol; roomId: number; name: string; muted: boolean }
+/** An offset belongs to the endpoint that returned it, even if the page revealed a new follow status. */
+interface AuthorPages { followFeed: boolean; first?: string; offset?: string }
 
 export interface DynamicsMonitorDeps {
   gateway: DynamicsGateway
@@ -106,7 +108,8 @@ export class DynamicsMonitor {
   private timer?: ReturnType<typeof setTimeout>
   private soon?: number
   private pending?: Promise<void>
-  private morePending?: Promise<{ added: number; hasMore: boolean }>
+  private morePending?: { uid?: number; filter: DynamicFilter; task: Promise<DynamicsMoreResult> }
+  private authorPages = new Map<number, AuthorPages>()
   private refreshedAt = -Infinity
   private authorReads = new Map<number, number>()
   private authorPending = new Map<number, Promise<void>>()
@@ -181,7 +184,7 @@ export class DynamicsMonitor {
     this.queue = this.queue.filter(roomId => seen.has(roomId))
     const active = new Set(this.authorList().map(a => a.uid))
     for (const uid of this.authorAttempts.keys()) if (!active.has(uid)) {
-      this.authorReads.delete(uid); this.authorAttempts.delete(uid); this.authorPending.delete(uid)
+      this.authorReads.delete(uid); this.authorAttempts.delete(uid); this.authorPending.delete(uid); this.authorPages.delete(uid)
     }
     this.resolveMissing()
     this.publish()
@@ -210,6 +213,7 @@ export class DynamicsMonitor {
   }
 
   private clearAuthorReads(): void {
+    this.authorPages.clear(); this.morePending = undefined
     this.authorReads.clear(); this.authorAttempts.clear(); this.authorPending.clear(); this.repaired.clear()
   }
 
@@ -246,6 +250,7 @@ export class DynamicsMonitor {
       const refreshAt = (this.authorAttempts.get(a.uid) ?? -Infinity) + REFRESH_MS
       return { roomId: a.roomId, uid: a.uid, name: a.name || latest.get(a.uid)?.name || `直播间 ${a.roomId}`, ...(face ? { face } : {}),
         ...(followed === undefined ? {} : { followed }), checkedAt: verified ? this.authorReads.get(a.uid) : undefined,
+        hasMore: verified && !this.full() && !!this.authorPages.get(a.uid)?.offset,
         muted: a.muted, unread: a.muted ? 0 : (unread.get(a.uid) ?? 0), ...(verified && refreshAt > now ? { refreshAt } : {}) }
     })
     const status = !this.settings.enabled ? 'off' : this.checked && (this.loginRequired || !this.deps.uid()) ? 'login-required' : this.paused() ? 'paused' : 'ok'
@@ -719,38 +724,67 @@ export class DynamicsMonitor {
   private full(): boolean { return this.data.items.length >= MAX_DYNAMIC_ITEMS }
   private moreAvailable(): boolean { return !this.full() && this.data.hasMore !== false && !!this.data.cursor }
 
-  /** "Load earlier": up to five follow-feed pages from where the cache ends, stopping at the first that adds something. */
-  more(): Promise<DynamicsMoreResult> {
-    this.morePending ??= this.readMore().finally(() => { this.morePending = undefined })
-    return this.morePending
+  /** Only identical requests may share a result: the count is specific to the current selection. */
+  async more(uid?: unknown, filter: unknown = 'all'): Promise<DynamicsMoreResult> {
+    if (uid !== undefined && (typeof uid !== 'number' || !Number.isSafeInteger(uid) || uid <= 0)) throw new Error('无效的用户')
+    if (filter !== 'all' && filter !== 'draw' && filter !== 'video' && filter !== 'forward') throw new Error('无效的动态类型')
+    const pending = this.morePending
+    if (pending) {
+      if (pending.uid === uid && pending.filter === filter) return pending.task
+      throw new Error('正在加载动态，请稍后重试')
+    }
+    const task = this.readMore(uid, filter).finally(() => {
+      if (this.morePending?.task === task) this.morePending = undefined
+    })
+    this.morePending = { uid, filter, task }
+    return task
   }
 
-  private async readMore(): Promise<DynamicsMoreResult> {
+  private authorPage(uid: number, followFeed: boolean, offset?: string): Promise<DynamicFeedPage> {
+    return followFeed ? this.deps.gateway.followedAuthor(uid, offset) : this.deps.gateway.author(uid, offset)
+  }
+
+  /** A kind filter shares the cursor: skipped kinds are cached and immediately available when switching tabs. */
+  private async readMore(uid: number | undefined, filter: DynamicFilter): Promise<DynamicsMoreResult> {
     if (this.paused()) throw new Error(`B 站暂时限制了查询，${clock(this.pausedUntil!)} 后重试`)
+    const favorite = uid === undefined ? undefined : this.authorList().find(a => a.uid === uid)
+    if (uid !== undefined && !favorite) throw new Error('该账号不在收藏里')
     const session = await this.session()
-    if (!session) throw new Error('请先开启动态提醒并登录')
+    if (!session || !session.check()) throw new Error('请先开启动态提醒并登录')
+    if (uid !== undefined) await this.authorPending.get(uid)
+    const pages = uid === undefined ? undefined : this.authorPages.get(uid)
+    const check = () => session.check() && (!favorite || (this.authorPages.get(favorite.uid) === pages &&
+      this.authorList().some(a => a.uid === favorite.uid && a.token === favorite.token)))
+    if (!check()) throw new Error('动态列表已变化，请重新加载')
     if (this.full()) return { added: 0, hasMore: false, full: true }
-    if (!this.data.baseline) throw new Error('还在第一次读取，请稍后重试')
-    const { check } = session
+    if (uid === undefined ? !this.data.baseline : !pages) throw new Error('还在第一次读取，请稍后重试')
+    const cursor = () => pages ? pages.offset : this.data.hasMore !== false ? this.data.cursor : undefined
+    const visited = new Set<string>()
     let added = 0
     try {
-      for (let index = 0; index < MORE_PAGES && this.moreAvailable(); index++) {
+      for (let index = 0; index < MORE_PAGES && cursor() && !this.full(); index++) {
         if (index) await this.pause(STEP_MS)
-        if (!check()) break
-        const page = await this.deps.gateway.feed(this.data.cursor)
-        if (!check()) break
-        const { all } = this.favoriteUids()
-        this.sighted(page, all, true)
-        const favorites = page.items.filter(item => all.has(item.uid))
+        if (!check()) throw new Error('动态列表已变化，请重新加载')
+        const offset = cursor()
+        if (!offset || this.full()) break
+        visited.add(offset)
+        const page = favorite && pages ? await this.authorPage(favorite.uid, pages.followFeed, offset) : await this.deps.gateway.feed(offset)
+        if (!check()) throw new Error('动态列表已变化，请重新加载')
+        if (page.hasMore && (!page.offset || visited.has(page.offset))) throw new FeedCursorError('动态分页没有前进')
+        const { all, watched } = this.favoriteUids()
+        const scope = favorite ? new Set([favorite.uid]) : all
+        this.sighted(page, scope, pages?.followFeed ?? true)
+        const favorites = page.items.filter(item => scope.has(item.uid))
         this.replaceKnown(favorites)
-        added += this.merge(favorites).length
-        this.data.cursor = page.offset; this.data.hasMore = page.hasMore && !!page.offset
+        added = this.merge(favorites).filter(item => matchesDynamic(item, filter, uid, !watched.has(item.uid))).length
+        if (pages) pages.offset = page.hasMore ? page.offset : undefined
+        else { this.data.cursor = page.offset; this.data.hasMore = page.hasMore }
         this.succeeded()
-        if (added || this.full()) break
+        this.save(); this.publish()
+        if (added) break
       }
     } catch (error) { this.failed(error, check); throw error }
-    if (check()) { this.save(); this.publish() }
-    return { added, hasMore: this.moreAvailable(), ...(this.full() ? { full: true } : {}) }
+    return { added, hasMore: !this.full() && !!cursor(), ...(this.full() ? { full: true } : {}) }
   }
 
   /** Selection uses a five-minute cache. Explicit refresh can retry after ten seconds. */
@@ -776,10 +810,15 @@ export class DynamicsMonitor {
   private async readAuthor(uid: number, token: symbol, check: () => boolean): Promise<void> {
     try {
       const followFeed = this.followed(uid) === true
-      const page = followFeed ? await this.deps.gateway.followedAuthor(uid) : await this.deps.gateway.author(uid)
+      const page = await this.authorPage(uid, followFeed)
       if (!check() || !this.authorList().some(a => a.uid === uid && a.token === token)) return
       this.succeeded()
       this.authorReads.set(uid, this.now())
+      const first = page.hasMore ? page.offset : undefined
+      const previous = this.authorPages.get(uid)
+      if (!previous || previous.followFeed !== followFeed || previous.first !== first) {
+        this.authorPages.set(uid, { followFeed, first, offset: first })
+      }
       this.sighted(page, new Set([uid]), followFeed)
       const own = page.items.filter(item => item.uid === uid)
       this.replaceKnown(own)

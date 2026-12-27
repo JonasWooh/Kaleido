@@ -551,6 +551,95 @@ test('loading earlier items continues from the cursor, at most five pages, stopp
   expect(f.gateway.calls).toEqual([])
 })
 
+test('each author continues on their own source even after learning follow status, independently of the global cursor', async () => {
+  const f = await setup()
+  await baseline(f)
+  f.gateway.followedAuthor = async (uid: number, offset?: string) => {
+    f.gateway.calls.push(`followed:${uid}:${offset}`)
+    return offset ? page([item(85, 1002), item(80, uid), item(90, uid)]) : page([item(90, uid)], { offset: 'a2', hasMore: true })
+  }
+  f.gateway.author = async (uid: number, offset?: string) => {
+    f.gateway.calls.push(`space:${uid}:${offset}`)
+    return offset ? page([item(70, uid)]) : page([item(95, uid)], { offset: 'b2', hasMore: true, following: [[uid, true]] })
+  }
+  await f.monitor.author(1001)
+  await f.monitor.author(1002)
+  expect(f.monitor.state().authors.map(a => [a.hasMore, a.followed])).toEqual([[true, true], [true, true]])
+  f.gateway.calls = []
+  expect(await f.monitor.more(1001)).toEqual({ added: 1, hasMore: false })
+  expect(f.monitor.state().authors.map(a => a.hasMore)).toEqual([false, true])
+  expect(f.store.data.cursor).toBe('p2')
+  expect(await f.monitor.more()).toEqual({ added: 0, hasMore: false })
+  expect(await f.monitor.more(1002)).toEqual({ added: 1, hasMore: false })
+  expect(await f.monitor.more(1002)).toEqual({ added: 0, hasMore: false })
+  expect(f.gateway.calls).toEqual(['followed:1001:a2', 'feed:p2', 'space:1002:b2'])
+  expect(f.monitor.state().items.map(i => i.id)).toEqual(['100', '95', '90', '80', '70'])
+  expect(f.notices).toHaveLength(0)
+})
+
+test('loading earlier skips muted or filtered additions, but keeps them for the correct view', async () => {
+  const f = await setup({ favorites: [FAVORITES[0], { ...FAVORITES[1], dynamics: false }] })
+  await baseline(f)
+  f.gateway.pages.p2 = page([item(90, 1002, 'draw')], { hasMore: true, offset: 'p3' })
+  f.gateway.pages.p3 = page([item(80, 1001, 'forward')], { hasMore: true, offset: 'p4' })
+  f.gateway.pages.p4 = page([item(70, 1001, 'article'), item(65, 1001, 'video'), item(60, 1001, 'word')])
+  expect(await f.monitor.more(undefined, 'draw')).toEqual({ added: 2, hasMore: false })
+  expect(f.gateway.calls).toEqual(['feed:', 'feed:p2', 'feed:p3', 'feed:p4'])
+  expect(f.store.data.items.map(i => i.id)).toEqual(['100', '90', '80', '70', '65', '60'])
+  f.gateway.followed.set(1002, page([item(90, 1002, 'draw')], { hasMore: true, offset: 'older' }))
+  await f.monitor.author(1002)
+  f.gateway.followed.set(1002, page([item(51, 1002, 'video'), item(50, 1002, 'word')]))
+  expect(await f.monitor.more(1002, 'draw')).toEqual({ added: 1, hasMore: false })
+})
+
+test('an author skips known pages, preserves the tail across refresh, and retries a failed page at the same cursor', async () => {
+  const f = await setup()
+  await baseline(f)
+  const requests: (string | undefined)[] = []
+  f.gateway.followedAuthor = async (uid: number, offset?: string) => {
+    requests.push(offset)
+    if (f.gateway.error) throw f.gateway.error
+    if (!offset) return page([item(100, uid)], { offset: 'known', hasMore: true })
+    if (offset === 'known') return page([item(100, uid)], { offset: 'text', hasMore: true })
+    if (offset === 'text') return page([item(90, uid, 'word')], { offset: 'video', hasMore: true })
+    if (offset === 'video') return page([item(80, uid)], { offset: 'end', hasMore: true })
+    return page([item(70, uid)])
+  }
+  await f.monitor.author(1001)
+  expect(await f.monitor.more(1001, 'video')).toEqual({ added: 1, hasMore: true })
+  f.advance(10_000)
+  await f.monitor.refresh(1001)
+  f.gateway.error = Error('offline')
+  await expect(f.monitor.more(1001)).rejects.toThrow('offline')
+  f.gateway.error = undefined
+  expect(await f.monitor.more(1001)).toEqual({ added: 1, hasMore: false })
+  expect(requests).toEqual([undefined, 'known', 'text', 'video', undefined, 'end', 'end'])
+})
+
+test('earlier pages validate the filter, reject stuck cursors, share identical reads and discard removed authors', async () => {
+  const f = await setup()
+  await baseline(f)
+  await expect(f.monitor.more('1001')).rejects.toThrow('无效的用户')
+  await expect(f.monitor.more(123)).rejects.toThrow('不在收藏里')
+  await expect(f.monitor.more(undefined, 'bad')).rejects.toThrow('无效的动态类型')
+  f.gateway.followed.set(1001, page([item(100, 1001)], { hasMore: true, offset: 'a2' }))
+  await f.monitor.author(1001)
+  await expect(f.monitor.more(1001)).rejects.toThrow('动态分页没有前进')
+  const gate = Promise.withResolvers<void>()
+  f.gateway.calls = []
+  f.gateway.gate = gate.promise
+  f.gateway.followed.set(1001, page([item(88, 1001)]))
+  const pending = Promise.allSettled([f.monitor.more(1001), f.monitor.more(1001)])
+  await settle()
+  expect(f.gateway.calls).toEqual(['followed:1001'])
+  f.monitor.setFavorites([FAVORITES[1]])
+  f.monitor.setFavorites(FAVORITES)
+  gate.resolve()
+  expect((await pending).map(r => r.status)).toEqual(['rejected', 'rejected'])
+  expect(f.store.data.items.map(i => i.id)).toEqual(['100'])
+  expect(f.monitor.state().authors[0].hasMore).toBe(false)
+})
+
 test('a full cache stops loading earlier items instead of fetching pages that would be trimmed again', async () => {
   const f = await setup()
   await baseline(f, Array.from({ length: 295 }, (_, i) => item(1000 - i, 1001)), '1000')

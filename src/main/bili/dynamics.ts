@@ -224,12 +224,12 @@ export interface DynamicsGateway {
   /** The follow feed, from its newest page or from `offset`. */
   feed(offset?: string): Promise<DynamicFeedPage>
   /** The follow feed filtered to one followed author: same full structure (text included) as `feed`. */
-  followedAuthor(uid: number): Promise<DynamicFeedPage>
+  followedAuthor(uid: number, offset?: string): Promise<DynamicFeedPage>
   /**
    * One person's own dynamics (their space), followed or not. Its `module_author.following` tells whether the account
    * follows them. Asked for in the full shape first; if that fails, the plain shape has 图文 without text (`partial`).
    */
-  author(uid: number): Promise<DynamicFeedPage>
+  author(uid: number, offset?: string): Promise<DynamicFeedPage>
 }
 
 /**
@@ -245,18 +245,23 @@ export const dynamicsGateway: DynamicsGateway = {
     if (offset && !OFFSET.test(offset)) throw new Error('无效的动态分页')
     return parseFeed(await biliData(`${API}/feed/all?${new URLSearchParams({ type: 'all', offset, timezone_offset: '-480', features: 'itemOpusStyle' })}`))
   },
-  async followedAuthor(uid) {
+  async followedAuthor(uid, offset) {
     if (!Number.isSafeInteger(uid) || uid <= 0) throw new Error('无效的用户')
-    return parseFeed(await biliData(`${API}/feed/all?${new URLSearchParams({ host_mid: String(uid), type: 'all', timezone_offset: '-480', features: 'itemOpusStyle' })}`))
+    if (offset !== undefined && !OFFSET.test(offset)) throw new Error('无效的动态分页')
+    const params = new URLSearchParams({ host_mid: String(uid), type: 'all', timezone_offset: '-480', features: 'itemOpusStyle' })
+    if (offset) params.set('offset', offset)
+    return parseFeed(await biliData(`${API}/feed/all?${params}`))
   },
-  async author(uid) {
+  async author(uid, offset) {
     if (!Number.isSafeInteger(uid) || uid <= 0) throw new Error('无效的用户')
+    if (offset !== undefined && !OFFSET.test(offset)) throw new Error('无效的动态分页')
     try {
       // itemOpusStyle gives 图文 their text and pictures (major.opus), but the space feed only answers it with a WBI
       // signature: unsigned it is -352 (anonymous probe 2026-11-26), signed it returned full items.
-      const query = await signWbi({ host_mid: String(uid), features: 'itemOpusStyle' })
+      const query = await signWbi({ host_mid: String(uid), features: 'itemOpusStyle', ...(offset ? { offset } : {}) })
       return parseFeed(await biliData(`${API}/feed/space?${query}`, { referer: `https://space.bilibili.com/${uid}/dynamic` }))
-    } catch {
+    } catch (error) {
+      if (offset) throw error
       return parseFeed(await biliData(`${API}/feed/space?${new URLSearchParams({ host_mid: String(uid) })}`))
     }
   },
