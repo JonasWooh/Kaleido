@@ -17,17 +17,18 @@ const CANCELLED = '已取消下载'
 
 /**
  * The download started in 设置 → 关于, kept outside the page that started it: closing the settings does not lose its
- * progress or its end. With 关于 closed (nobody listening), the end is a notice: downloaded, with 立即重启, or why it failed.
+ * progress or its end. Only a listener on 关于 itself replaces the completion notice.
  */
 export function createUpdateDownloads(api: () => Api, notify: Notify) {
   let state: DownloadState = {}
-  const listeners = new Set<(state: DownloadState) => void>()
-  const set = (next: DownloadState): void => { state = next; for (const listener of listeners) listener(state) }
+  const listeners = new Map<(state: DownloadState) => void, boolean>()
+  const viewing = () => [...listeners.values()].some(Boolean)
+  const set = (next: DownloadState): void => { state = next; for (const listener of listeners.keys()) listener(state) }
   const relaunch = (): void => { void api().relaunch().catch(error => notify(`重启失败：${errorMessage(error)}`, 'error')) }
   return {
     state: (): DownloadState => state,
-    subscribe(listener: (state: DownloadState) => void): () => void {
-      listeners.add(listener)
+    subscribe(listener: (state: DownloadState) => void, inAbout = true): () => void {
+      listeners.set(listener, inAbout)
       return () => { listeners.delete(listener) }
     },
     /** A new check or attempt: what the last one said is no longer news. */
@@ -40,11 +41,11 @@ export function createUpdateDownloads(api: () => Api, notify: Notify) {
       try {
         const result = await api().downloadUpdate(repository, tag)
         set({ result })
-        if (!listeners.size && result.staged) notify(`${result.staged} 已下载，重启后生效`, 'ok', { label: '立即重启', run: relaunch })
+        if (!viewing() && result.staged) notify(`${result.staged} 已下载，重启后生效`, 'ok', { label: '立即重启', run: relaunch })
       } catch (error) {
         const message = errorMessage(error)
         set(message === CANCELLED ? {} : { failure: message })
-        if (message !== CANCELLED && !listeners.size) notify(message, 'error')
+        if (message !== CANCELLED && !viewing()) notify(message, 'error')
       } finally { off() }
     },
   }

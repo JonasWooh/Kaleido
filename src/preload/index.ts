@@ -216,6 +216,8 @@ const api: BiliApi = {
     resetRecordsFolder: () => invoke(IPC.storageResetRecords),
     relaunch: () => invoke(IPC.appRelaunch),
     checkUpdate: (repository, force) => invoke(IPC.appCheckUpdate, repository, force),
+    notifyUpdate: version => invoke(IPC.appNotifyUpdate, version),
+    onUpdateOpen: listener => subscribe<void>(IPC.appUpdateOpen, () => listener()),
     downloadUpdate: (repository, tag) => invoke(IPC.appDownloadUpdate, repository, tag),
     cancelUpdate: () => invoke(IPC.appCancelUpdate),
     onUpdateProgress: listener => subscribe<UpdateProgress>(IPC.appUpdateProgress, listener),

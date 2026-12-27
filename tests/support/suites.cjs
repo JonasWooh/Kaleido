@@ -25,7 +25,7 @@ const helpers = [
 // supplies preview frames as well as the two real playback formats.
 const source = [
   [/^main\/update-/, ['egg']],
-  [/^renderer\/src\/(SettingsAbout|automaticUpdates)\./, ['egg']],
+  [/^renderer\/src\/(SettingsAbout|automaticUpdates|UpdateNotice|updateDownload)\./, ['egg']],
   [/^main\/(bili\/revenue(-api)?|payment-consent|sc-reservations)\.ts$/, ['payment']],
   [/^shared\/(payments|money|superChatEligibility|scReservation)\.ts$/, ['payment']],
   [/^renderer\/src\/(PaymentSetting|paymentLock|paymentGuard|RevenueDialog|RevenuePanel|ScReservationSetup)\.tsx?$/, ['payment']],

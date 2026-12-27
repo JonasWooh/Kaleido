@@ -611,19 +611,19 @@ app.whenReady().then(() => {
   // Asks first when a reservation or payment would be cut short, as closing the window does (app-lifecycle.ts).
   let relaunch: (() => Promise<boolean>) | undefined
   handle(IPC.appRelaunch, async () => { await relaunch?.() })
-  // The daily check can be switched off. Opening About only reads local state (the last answer on disk, whether from the
-  // daily check or one by hand), even if a check is overdue.
+  // Opening About only reads local state, even if a scheduled check is overdue.
   // Installing from inside the app needs the start-up entry and a package to fall back to (boot.ts); without them a
   // new version is only ever a link.
   const bundles = boot?.updates ? { runtime: boot.runtime, publicKey: UPDATE_PUBLIC_KEY } : undefined
   const mirror = CNB_REPOSITORY ? { repository: CNB_REPOSITORY, publicKey: UPDATE_PUBLIC_KEY } : undefined
   const checkers = new Map<UpdateSource, UpdateChecker>()
   let preferred: Origin | undefined
+  let desktopOffer: { source: UpdateSource; version: string } | undefined
   const installer = boot?.updates && bundles ? new UpdateInstaller({ ...bundles, mirror: mirror?.repository, dir: boot.updates, current: appVersion(), fs: plainFs(),
     onProgress: progress => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.appUpdateProgress, progress) } }) : undefined
   handle(IPC.appCheckUpdate, async (repository: unknown, force: unknown) => {
     // What is already on this machine (downloaded, or failed to start) is said without asking anyone. `cached` only
-    // reads the last answer from disk, so it is given with the daily check off too: a check by hand is not forgotten.
+    // reads the last answer from disk, so a check by hand is remembered with automatic checks off too.
     if (force !== true && force !== 'cached' && settings.get().checkUpdates !== true) return { current: appVersion(), checkedAt: 0, ...installer?.status() }
     const source = settings.get().updateSource ?? 'auto'
     let updates = checkers.get(source)
@@ -634,7 +634,20 @@ app.whenReady().then(() => {
     }
     const result = force === 'cached' ? await updates.cached() : await updates.check(repository, force === true)
     if (source === 'auto' && result?.code?.source) preferred = result.code.source
+    if (force !== 'cached' && source === (settings.get().updateSource ?? 'auto')) {
+      desktopOffer = !force && result?.latest && result.url && result.attemptedAt === undefined ? { source, version: result.latest } : undefined
+    }
     return { current: appVersion(), checkedAt: 0, ...result, ...installer?.status() }
+  })
+  // The page can request the last automatic offer once. The main process supplies all notification text.
+  handle(IPC.appNotifyUpdate, (version: unknown) => {
+    const offer = desktopOffer
+    if (!offer || offer.version !== version || offer.source !== (settings.get().updateSource ?? 'auto')) return
+    desktopOffer = undefined
+    if (!settings.get().checkUpdates || !mainWindow || mainWindow.isDestroyed() || mainWindow.isFocused() || mainWindow.isFullScreen() || !Notification.isSupported()) return
+    const status = installer?.status()
+    if (status?.staged === version || status?.failed === version) return
+    showNotification(`Kaleido ${offer.version} 可用`, `当前版本 ${appVersion()}，点击查看更新`, () => mainWindow?.webContents.send(IPC.appUpdateOpen))
   })
   // Only ever on the user's own click in 设置 → 关于 (update-install.ts). It takes effect at the next start.
   handle(IPC.appDownloadUpdate, async (repository: unknown, tag: unknown) => {

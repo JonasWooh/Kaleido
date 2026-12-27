@@ -1,15 +1,11 @@
-import type { AppInfo, AppSettings, UpdateInfo, UpdateSource } from '@shared/types'
+import type { AppInfo, AppSettings, UpdateSource } from '@shared/types'
 import { Copy, ExternalLink, FolderOpen, RefreshCw } from '@icons'
 import { useEffect, useState } from 'react'
 import logo from './assets/logo.svg'
 import { errorMessage, toast } from './toasts'
 import { useTransient } from './useTransient'
 import { INTERNAL, REPOSITORY } from './repository'
-import { markUpdateSeen, onAutomaticUpdate } from './automaticUpdates'
-import { createUpdateDownloads } from './updateDownload'
-
-/** Outlives the settings: a download started here finishes, and is told about, with them closed. */
-const downloads = createUpdateDownloads(() => window.api.appWindow, (text, tone, action) => toast(text, tone, { duration: 12_000, ...(action ? { action } : {}) }))
+import { downloads, useUpdates } from './UpdateNotice'
 
 const THIRD_PARTY: [string, string, string][] = [
   ['Electron', 'MIT', 'https://www.electronjs.org/'],
@@ -36,32 +32,16 @@ interface UpdateSettings { auto: boolean; source: UpdateSource; onSettingsChange
 
 function UpdateSection({ repository, auto, source, onSettingsChange }: UpdateSettings & { repository: string }) {
   const [saving, setSaving] = useState(false)
-  const [update, setUpdate] = useState<UpdateInfo>()
+  const { update, check: readUpdate } = useUpdates()
   const [busy, setBusy] = useState(false)
   const [checkFailure, setFailure] = useState<string>()
   const [download, setDownload] = useState(downloads.state)
-  useEffect(() => {
-    let alive = true
-    // What is already known on this machine: the last check's answer (daily or by hand), and a version that is
-    // downloaded or could not start. No request is made for opening this page.
-    void window.api.appWindow.checkUpdate(repository, 'cached').then(value => {
-      if (alive) setUpdate(current => current ?? value)
-    }).catch(() => {})
-    const off = onAutomaticUpdate(setUpdate)
-    return () => { alive = false; off() }
-  }, [repository])
-  useEffect(() => { if (update?.latest) markUpdateSeen(update.latest) }, [update?.latest])
+  useEffect(() => { void readUpdate('cached').catch(() => {}) }, [readUpdate])
   useEffect(() => { setDownload(downloads.state()); return downloads.subscribe(setDownload) }, [])
-  const result = download.result
-  useEffect(() => {
-    if (!result) return
-    const { staged, failed } = result
-    setUpdate(current => current && { ...current, staged, failed })
-  }, [result])
   const progress = download.progress, failure = checkFailure ?? download.failure
   const check = async (): Promise<void> => {
     setBusy(true); setFailure(undefined); downloads.clear()
-    try { setUpdate(await window.api.appWindow.checkUpdate(repository, true)) } catch (err) { setFailure(errorMessage(err)) } finally { setBusy(false) }
+    try { await readUpdate(true) } catch (err) { setFailure(errorMessage(err)) } finally { setBusy(false) }
   }
   const save = async (patch: Pick<AppSettings, 'checkUpdates' | 'updateSource'>): Promise<void> => {
     setSaving(true)
@@ -70,7 +50,7 @@ function UpdateSection({ repository, auto, source, onSettingsChange }: UpdateSet
     finally { setSaving(false) }
   }
   const startDownload = (tag: string, total: number): void => { setFailure(undefined); void downloads.start(repository, tag, total) }
-  const latest = update?.latest, staged = update?.staged, current = update?.current
+  const latest = update?.latest, staged = download.result?.staged ?? update?.staged, current = update?.current
   // A newer release than the one already waiting replaces it; the same one is just waiting.
   const offer = latest && latest !== staged ? update?.code : undefined
   return <section className="about-update">
@@ -80,6 +60,7 @@ function UpdateSection({ repository, auto, source, onSettingsChange }: UpdateSet
       : offer ? <>有新版本 <b>{latest}</b>（当前 {current}），可直接更新，约 {megabytes(offer.size)}。</>
       : staged ? <><b>{staged}</b> 已下载，重启后生效（当前 {current}）。</>
       : latest ? <>有新版本 <b>{latest}</b>（当前 {current}），需前往发布页重新安装。</>
+      : update?.attemptedAt !== undefined || update?.partial ? (auto ? '暂未确认最新版本，稍后自动重试' : '暂未确认最新版本，请重新检查')
       : update?.checkedAt ? `已是最新版本（${new Date(update.checkedAt).toLocaleString('zh-CN', { hour12: false })} 检查）` : '尚未检查。'}</p>
     {progress && <progress className="about-progress" aria-label="下载进度" max={progress.total} value={progress.received}/>}
     {update?.failed && !progress && update.failed !== staged && <p className="about-pending" role="status">{update.failed} 启动失败，已回退到 {current}。请重试或到发布页下载安装包。</p>}
@@ -100,7 +81,8 @@ function UpdateSection({ repository, auto, source, onSettingsChange }: UpdateSet
       </select>
     </label>
     {source === 'auto' && <p className="hint">同时查询 GitHub 和 CNB，下载中断时自动切换。</p>}
-    <label className="settings-toggle"><input type="checkbox" aria-label="自动检查新版本" checked={auto} disabled={saving} onChange={event => void save({ checkUpdates: event.target.checked })}/>每天自动检查一次新版本</label>
+    <label className="settings-toggle"><input type="checkbox" aria-label="自动检查新版本" checked={auto} disabled={saving} onChange={event => void save({ checkUpdates: event.target.checked })}/>每 6 小时自动检查新版本</label>
+    <p className="hint">有新版时在主窗口提醒，后台使用静音系统通知。</p>
     <p className="hint">检查时不携带登录凭证，不自动下载更新包。</p>
   </section>
 }
@@ -119,6 +101,7 @@ export function SettingsAbout(props: UpdateSettings) {
         <p>本地运行的 B 站直播观众工具{info ? ` · 版本 ${info.version}` : ''}{INTERNAL ? ' · 内部测试版' : ''}</p>
       </div>
     </header>
+    {REPOSITORY && <UpdateSection key={props.source} repository={REPOSITORY} {...props}/>}
     {error && <p className="error" role="alert">{error}</p>}
     {info && <dl className="about-facts">
       <div><dt>Electron</dt><dd>{info.electron}</dd></div>
@@ -132,7 +115,6 @@ export function SettingsAbout(props: UpdateSettings) {
       <button type="button" disabled={!info} onClick={() => void window.api.appWindow.openDataFolder().catch(err => toast(`打开数据目录失败：${errorMessage(err)}`))}><FolderOpen size={14} aria-hidden/>打开数据目录</button>
       {REPOSITORY && <a className="about-link" href={REPOSITORY} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden/>项目主页</a>}
     </div>
-    {REPOSITORY && <UpdateSection key={props.source} repository={REPOSITORY} {...props}/>}
     <section>
       <h3>说明</h3>
       <ul className="about-notes">

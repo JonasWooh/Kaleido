@@ -9,6 +9,7 @@ import { HistoryManager } from './HistoryManager'
 import { RecorderSettings } from './RecorderSettings'
 import { Modal, type ModalHandle } from './Modal'
 import { SettingsAbout } from './SettingsAbout'
+import { UpdateMark } from './UpdateNotice'
 import { SettingsGuide } from './SettingsGuide'
 import { SettingsTransfer } from './SettingsTransfer'
 import { PaymentSetting } from './PaymentSetting'
@@ -229,6 +230,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
           <i ref={marker} className="settings-nav-marker" aria-hidden/>
           {SECTIONS.map(item => <button type="button" role="tab" key={item.id} disabled={busy} data-settings-tab={item.id} aria-selected={section === item.id} tabIndex={section === item.id ? 0 : -1} onClick={() => setSection(item.id)}>
             <item.icon size={16} aria-hidden/><span>{item.label}</span>{problems[item.id] && <i className="settings-nav-alert" title="有内容需要修改"/>}
+            {item.id === 'about' && <UpdateMark/>}
           </button>)}
         </div>
       </aside>

@@ -1,5 +1,5 @@
 // Exercise production wiring with a fresh profile, a real renderer and no desktop or Bilibili access.
-const { app, BaseWindow, BrowserWindow, dialog, ipcMain, safeStorage, session } = require('electron')
+const { app, BaseWindow, BrowserWindow, dialog, ipcMain, Notification, safeStorage, session } = require('electron')
 const { mkdirSync, writeFileSync, readFileSync, existsSync } = require('node:fs')
 const { join } = require('node:path')
 const assert = require('node:assert/strict')
@@ -35,6 +35,9 @@ for (const Window of [BaseWindow, BrowserWindow]) {
   }
 }
 const progress = [], setProgressBar = BaseWindow.prototype.setProgressBar
+const alerts = []
+Notification.isSupported = () => true
+Notification.prototype.show = function () { alerts.push(this) }
 BaseWindow.prototype.setProgressBar = function (value, ...rest) { progress.push(value); return setProgressBar.call(this, value, ...rest) }
 dialog.showSaveDialog = async () => ({ canceled: true })
 dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
@@ -47,6 +50,7 @@ let signedIn = false, orders = 0, finishOrder, spiReads = 0
 safeStorage.isAsyncEncryptionAvailable = async () => false
 global.fetch = async input => {
   const path = new URL(input).pathname
+  if (path === '/repos/JonasWooh/Kaleido/releases/latest') return Response.json({ tag_name: 'v99.0.0' })
   if (path.endsWith('/getInfoByRoom') || path.endsWith('/room_init')) {
     lookups++
     if (offline) throw new TypeError('fixture offline')
@@ -142,6 +146,23 @@ app.whenReady().then(async () => {
   await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")')
   assert.deepEqual(settingsUpdates.at(-1), { blockLotteryDanmaku: false })
   assert.equal((await ui.evaluate('window.api.settings.get()')).blockLotteryDanmaku, false)
+
+  // Use the production IPC and notification object without ever showing a desktop alert.
+  const release = await ui.evaluate('window.api.appWindow.checkUpdate("https://github.com/JonasWooh/Kaleido")')
+  assert.equal(release.latest, '99.0.0')
+  await ui.evaluate('window.api.appWindow.notifyUpdate("99.0.1")')
+  assert.equal(alerts.length, 0, 'only the release returned by the checker can be announced')
+  await ui.evaluate('window.api.appWindow.notifyUpdate("99.0.0")')
+  await ui.evaluate('window.api.appWindow.notifyUpdate("99.0.0")')
+  assert.equal(alerts.length, 1)
+  assert.equal(alerts[0].silent, true)
+  assert.match(alerts[0].title, /99\.0\.0/)
+  assert(alerts[0].body.includes(release.current))
+  const focus = win.focus
+  win.focus = () => {}
+  try { alerts[0].emit('click') } finally { win.focus = focus }
+  await ui.wait('document.querySelector(".about-update")?.textContent.includes("99.0.0")')
+  await ui.button('.settings-modal', '取消'); await ui.wait('!document.querySelector(".settings-modal")')
   const playback = await ui.evaluate('window.api.player.playbackState()')
   assert.equal(playback.mode, 'multi-mix'); assert.equal(playback.limit, 6)
   await ui.evaluate('window.api.player.setMode("single")')

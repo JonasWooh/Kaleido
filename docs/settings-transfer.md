@@ -55,7 +55,7 @@
 
 文件不包含 Cookie/登录凭证、聊天记录、消费账本、付款授权和确认偏好（`payment-consent.json`，导入设置永远不会解锁付款）、发送草稿、运行任务、当前打开的房间、窗口坐标、系统路径、表情账号分组、首次启动引导的“已看过”记录或开发排错开关。逐房间输入区折叠记忆，以及 `overlay.json` 中的浮窗样式/画面位置和 `popout.json` 中的小窗位置也不在搬运范围内。发送风控词典仍使用原有独立编辑功能，本版不搬运它。没有新增网络端点或应用依赖。
 
-`settings.json` 里另有五项也不搬运（2026-12-17 写明）：弹幕记录保留期限 `historyKeepDays` 和按房间的 `historyKeepRooms`（导入一个更短的期限会删掉更早的记录，删了找不回；按房间的还和本机打开过的房间绑定），「不在前台时保持全速」`backgroundFullSpeed`、「每天自动检查一次新版本」`checkUpdates` 和更新源 `updateSource`（属于这台电脑和它的网络）。导入时哪些设置项搬运由 [shared/preferences.ts](../src/shared/preferences.ts) 的 `SETTINGS_TRANSFER` 决定，`AppSettings` 的每个键都要在里面写明，新加的设置不写就编译不过；导出和分组类型在 [preferencesTransfer.ts](../src/renderer/src/preferencesTransfer.ts) 里逐项写，新加一项要搬运时两处都要改，`tests/preferences.test.ts` 检查导出的设置项和 `SETTINGS_TRANSFER` 一致。
+`settings.json` 里另有五项也不搬运（2026-12-17 写明）：弹幕记录保留期限 `historyKeepDays` 和按房间的 `historyKeepRooms`（导入一个更短的期限会删掉更早的记录，删了找不回；按房间的还和本机打开过的房间绑定），「不在前台时保持全速」`backgroundFullSpeed`、「每 6 小时自动检查新版本」`checkUpdates` 和更新源 `updateSource`（属于这台电脑和它的网络）。导入时哪些设置项搬运由 [shared/preferences.ts](../src/shared/preferences.ts) 的 `SETTINGS_TRANSFER` 决定，`AppSettings` 的每个键都要在里面写明，新加的设置不写就编译不过；导出和分组类型在 [preferencesTransfer.ts](../src/renderer/src/preferencesTransfer.ts) 里逐项写，新加一项要搬运时两处都要改，`tests/preferences.test.ts` 检查导出的设置项和 `SETTINGS_TRANSFER` 一致。
 
 格式使用与系统无关的偏好字段。实际界面与原生文件选择的跨平台体验仍须在对应系统验证；本轮环境为 Windows。
 

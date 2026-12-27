@@ -16,8 +16,7 @@ import { setSelfName } from './selfName'
 import { columnWatched, createHighlightAlerter } from './highlightAlerts'
 import { onRoomEvents } from './roomEvents'
 import { hostHistoryJump } from './historyJump'
-import { REPOSITORY } from './repository'
-import { startUpdateChecks } from './automaticUpdates'
+import { UpdateMark, UpdateNotice, UpdateProvider } from './UpdateNotice'
 import { followEggSeen, isFirstLaunch, markFollowEggSeen } from './onboarding'
 import { JoinForm } from './JoinForm'
 import { RoomPlaceholder } from './RoomPlaceholder'
@@ -303,16 +302,10 @@ export default function App() {
     if ((wallHeading() ?? viewNow.current) === 'wall' && focusedNow.current === undefined) leaveWall()
     await openRoom(roomId, true)
   }, [openRoom, leaveWall])
-  const checksUpdates = settings?.checkUpdates
-  useEffect(() => {
-    if (!REPOSITORY || !checksUpdates) return
-    const repository = REPOSITORY
-    return startUpdateChecks(() => window.api.appWindow.checkUpdate(repository), version => {
-      if (document.hidden || document.fullscreenElement || document.querySelector('dialog:modal, .tour, .app.is-wall')) return false
-      toast(`有新版本 ${version}`, 'info', { duration: 6000, action: { label: '查看', run: () => openSettings('about') } })
-      return true
-    })
-  }, [checksUpdates, settings?.updateSource, openSettings])
+  // A click on a desktop notice brings the window forward. Never replace a dialog with unsaved edits.
+  useEffect(() => window.api.appWindow.onUpdateOpen(() => {
+    if (!document.querySelector('dialog:modal, .tour')) openSettings('about')
+  }), [openSettings])
   // A search hit shown in its column: the column comes into view first, as for a reminder.
   useEffect(() => hostHistoryJump(openForRecord), [openForRecord])
   const liveRooms = useLiveMonitor(openNotifiedRoom, [...rooms, ...wallRooms].map(r=>r.info.roomId))
@@ -682,6 +675,7 @@ export default function App() {
   return (
     <AssetsProvider enabled={rooms.length > 0}>
       <PaymentLockProvider uid={auth?.loggedIn ? auth.user.uid : 0}>
+      <UpdateProvider settings={settings}>
       <div className={`app${focused !== undefined ? ' is-focus' : ''}${wallActive ? ' is-wall' : ''}`} onPointerDownCapture={event => {
         // The focus stage's code is fetched as the press begins, so the click does not wait for it.
         const control = (event.target as Element).closest?.('.focus-toggle, .focus-exit')
@@ -724,7 +718,7 @@ export default function App() {
               { label: '粉丝牌', ariaLabel: '管理粉丝牌', icon: <Medal size={16}/>, onSelect: () => { setCommunitySide('right'); setCommunityTab('medals') } },
               { label: '全部保存本地记录', ariaLabel: '切换本地弹幕记录', note: recordingNote, icon: <Database size={16}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
             ]}><Wrench size={16} aria-hidden/></PopMenu>
-            <button type="button" className="icon-btn" aria-label="打开设置" title="设置（Ctrl+,）" disabled={!settings} onClick={() => openSettings()}><Settings size={16} /></button>
+            <button type="button" className="icon-btn settings-trigger" aria-label="打开设置" title="设置（Ctrl+,）" disabled={!settings} onClick={() => openSettings()}><Settings size={16} /><UpdateMark/></button>
             <button type="button" className="icon-btn theme-toggle" onClick={cycle}
               title={`主题：${THEME_LABEL[preference]}（点击切换）`} aria-label={`切换主题，当前${THEME_LABEL[preference]}`}>
               <ThemeIcon size={16} />
@@ -769,6 +763,7 @@ export default function App() {
           </div>
         </header>
 
+        {!tourOpen && !wallActive && <UpdateNotice onOpen={() => openSettings('about')}/>}
         {storageWarning.value && <div className="session-storage-warning" role="alert" data-leaving={storageWarning.leaving || undefined}>{storageWarning.value}</div>}
         {/* A closing column folds to nothing with its chat clipped inside it: not a room that needs finding. */}
         {/* Kept (hidden) behind the wall, so coming back neither opens it again nor moves the columns under it. */}
@@ -869,6 +864,7 @@ export default function App() {
         <ImageViewer />
         <TitleTooltip />
       </div>
+      </UpdateProvider>
       </PaymentLockProvider>
     </AssetsProvider>
   )

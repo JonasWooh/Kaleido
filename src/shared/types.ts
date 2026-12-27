@@ -112,7 +112,7 @@ export interface AppSettings {
   historyKeepDays?: number
   /** Rooms with a limit of their own, in days; 0 keeps that room's records for good. Only the exceptions are stored. */
   historyKeepRooms?: Record<string, number>
-  /** Check once a day unless explicitly switched off. */
+  /** Check periodically unless explicitly switched off. */
   checkUpdates?: boolean
   /** Absent on older installs: use both official sources. */
   updateSource?: UpdateSource
@@ -759,6 +759,8 @@ export interface BiliApi {
     relaunch(): Promise<void>
     /** The About page reads the cache only. A manual check (true) always asks and reports errors. */
     checkUpdate(repository: string, force?: boolean | 'cached'): Promise<UpdateInfo>
+    notifyUpdate(version: string): Promise<void>
+    onUpdateOpen(listener: () => void): () => void
     /**
      * Downloads the code of release `tag` and checks it; resolves once it is ready for the next start. Only on the
      * user's request, and only for a release whose check said `code`. Nothing is installed while the app runs.

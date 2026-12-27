@@ -4,49 +4,47 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { newerVersion, UPDATE_CHECK_INTERVAL_MS, UpdateChecker } from '../src/main/update-check'
 import { publisher, release } from './support/bundles'
-import { markUpdateSeen, startUpdateChecks } from '../src/renderer/src/automaticUpdates'
+import { firstAnnouncement, startUpdateChecks } from '../src/renderer/src/automaticUpdates'
+import { PARTIAL_UPDATE_INTERVAL_MS } from '../src/shared/settings'
 import type { UpdateInfo } from '../src/shared/types'
 
 const REPO = 'https://github.com/example/app'
 
-test('the daily timer respects a cached attempt, retries quietly the next day, and skips versions already seen or staged', async () => {
+test('an offline start retries after 15 minutes, then schedules from the last successful check', async () => {
   jest.useFakeTimers()
-  const notices: string[] = []
-  let calls = 0
-  const answer: UpdateInfo = { current: '1.0.0', latest: '3.0.1', url: REPO, checkedAt: 0, attemptedAt: Date.now() - 3600000 }
-  const stop = startUpdateChecks(async () => { calls++; return { ...answer } }, version => { notices.push(version); return true })
+  const answers: UpdateInfo[] = []
+  const answer: UpdateInfo = { current: '1.3.9', latest: '1.3.12', url: REPO, checkedAt: 0, attemptedAt: Date.now() - 60_000 }
+  const stop = startUpdateChecks(async () => ({ ...answer }), result => answers.push(result))
   const advance = async (ms: number) => { jest.advanceTimersByTime(ms); await Promise.resolve() }
   try {
-    await advance(29_999)
-    expect(calls).toBe(0)
+    await advance(4999)
+    expect(answers).toHaveLength(0)
     await advance(1)
-    expect(calls).toBe(1)
-    await advance(UPDATE_CHECK_INTERVAL_MS - 3600000 - 30_001)
-    expect(calls).toBe(1)
-    answer.attemptedAt = Date.now() + 1
-    await advance(1)
-    expect(calls).toBe(2)
-    expect(notices).toEqual([])
+    expect(answers).toEqual([answer]) // offline but a known offer still belongs in the window
+    await advance(PARTIAL_UPDATE_INTERVAL_MS - 60_000 - 5001)
+    expect(answers).toHaveLength(1)
     delete answer.attemptedAt
-    answer.checkedAt = Date.now() + UPDATE_CHECK_INTERVAL_MS
-    await advance(UPDATE_CHECK_INTERVAL_MS)
-    await advance(UPDATE_CHECK_INTERVAL_MS)
-    expect(calls).toBe(4)
-    expect(notices).toEqual(['3.0.1'])
-    answer.latest = answer.staged = '3.0.2'
-    await advance(UPDATE_CHECK_INTERVAL_MS)
-    answer.latest = answer.failed = '3.0.3'
-    await advance(UPDATE_CHECK_INTERVAL_MS)
-    markUpdateSeen('3.0.4')
-    answer.latest = '3.0.4'
-    await advance(UPDATE_CHECK_INTERVAL_MS)
-    answer.latest = '3.0.5'
-    await advance(UPDATE_CHECK_INTERVAL_MS)
-    expect(notices).toEqual(['3.0.1', '3.0.5'])
+    answer.checkedAt = Date.now() + 1
+    await advance(1)
+    expect(answers).toHaveLength(2)
+    await advance(UPDATE_CHECK_INTERVAL_MS - 1)
+    expect(answers).toHaveLength(2)
+    answer.partial = true
+    answer.checkedAt = Date.now() + 1
+    await advance(1)
+    expect(answers).toHaveLength(3)
+    await advance(PARTIAL_UPDATE_INTERVAL_MS)
+    expect(answers).toHaveLength(4)
     stop()
     await advance(UPDATE_CHECK_INTERVAL_MS * 2)
-    expect(calls).toBe(8)
+    expect(answers).toHaveLength(4)
   } finally { stop(); jest.useRealTimers() }
+})
+
+test('a desktop alert is offered once per version', () => {
+  expect(firstAnnouncement('3.0.1')).toBe(true)
+  expect(firstAnnouncement('3.0.1')).toBe(false)
+  expect(firstAnnouncement('3.0.2')).toBe(true)
 })
 
 test('switching off before the reply stops the reminder and all future checks', async () => {
@@ -63,38 +61,6 @@ test('switching off before the reply stops the reminder and all future checks', 
     jest.advanceTimersByTime(UPDATE_CHECK_INTERVAL_MS * 2)
     expect([checks, notices]).toEqual([1, 0])
   } finally { stop(); jest.useRealTimers() }
-})
-
-test('a notice the window could not show is offered again within a minute, without another check', async () => {
-  jest.useFakeTimers()
-  let checks = 0, shown = false
-  const offered: string[] = []
-  const stop = startUpdateChecks(async () => { checks++; return { current: '1.0.0', latest: '4.0.0', url: REPO, checkedAt: Date.now() } },
-    version => { offered.push(version); return shown })
-  try {
-    jest.advanceTimersByTime(30_000)
-    await Promise.resolve(); await Promise.resolve()
-    expect(offered).toEqual(['4.0.0']) // the window was hidden (or over the wall, or under a dialog)
-    jest.advanceTimersByTime(60_000)
-    expect(offered).toEqual(['4.0.0', '4.0.0'])
-    shown = true
-    jest.advanceTimersByTime(60_000)
-    expect(offered).toEqual(['4.0.0', '4.0.0', '4.0.0'])
-    jest.advanceTimersByTime(60_000 * 10)
-    expect(offered.length).toBe(3) // said once: not again
-    expect(checks).toBe(1)
-  } finally { stop(); jest.useRealTimers() }
-  // Seen in About before the window could say it: not offered again.
-  jest.useFakeTimers()
-  const later: string[] = []
-  const again = startUpdateChecks(async () => ({ current: '1.0.0', latest: '5.0.0', url: REPO, checkedAt: Date.now() }), version => { later.push(version); return false })
-  try {
-    jest.advanceTimersByTime(30_000)
-    await Promise.resolve(); await Promise.resolve()
-    markUpdateSeen('5.0.0')
-    jest.advanceTimersByTime(60_000 * 3)
-    expect(later).toEqual(['5.0.0'])
-  } finally { again(); jest.useRealTimers() }
 })
 
 test('About is local only and overlapping automatic and manual checks handle the same failure differently', async () => {
@@ -122,7 +88,7 @@ test('only a plain, higher version counts as newer', () => {
   for (const odd of ['1.1.0-beta.1', 'latest', '', '1.1', '1.1.0.0']) expect(newerVersion(odd, '1.0.0')).toBe(false)
 })
 
-test('GitHub is asked at most once a day, with nothing about the user, and failures stay quiet unless asked for', async () => {
+test('GitHub is asked at most once per interval, with nothing about the user, and failures stay quiet unless asked for', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kaleido-update-'))
   try {
     let now = 1_000_000, answer: () => Response = () => Response.json({ tag_name: 'v1.2.0', html_url: `${REPO}/releases/tag/v1.2.0` })
@@ -137,7 +103,7 @@ test('GitHub is asked at most once a day, with nothing about the user, and failu
     expect(requests[0].init.headers).toEqual({ Accept: 'application/vnd.github+json', 'User-Agent': 'Kaleido-update-check' })
     expect(requests[0].init.credentials).toBe('omit')
 
-    // Within a day the remembered answer is used, also by a new instance (a restart).
+    // Within the interval the remembered answer is used, also by a new instance (a restart).
     now += UPDATE_CHECK_INTERVAL_MS - 1
     const restarted = new UpdateChecker({ file: join(dir, 'update-check.json'), current: '1.0.0', now: () => now, fetch: (async () => { throw new Error('no request expected') }) as unknown as typeof fetch })
     expect((await restarted.check(REPO)).latest).toBe('1.2.0')
@@ -146,7 +112,7 @@ test('GitHub is asked at most once a day, with nothing about the user, and failu
     const updated = new UpdateChecker({ file: join(dir, 'update-check.json'), current: '1.2.0', now: () => now, fetch: (async () => Response.json({ tag_name: 'v1.2.0' })) as unknown as typeof fetch })
     expect((await updated.check(REPO)).latest).toBeUndefined()
 
-    // A day later it asks again. A link that is not this repository's release page is replaced by the releases list.
+    // One interval later it asks again. A link that is not this repository's release page is replaced by the releases list.
     now += UPDATE_CHECK_INTERVAL_MS
     answer = () => Response.json({ tag_name: '1.3.0', html_url: 'https://evil.example/download' })
     const again = new UpdateChecker({ file: join(dir, 'other.json'), current: '1.0.0', now: () => now,
@@ -163,9 +129,16 @@ test('GitHub is asked at most once a day, with nothing about the user, and failu
       fetch: (async () => { requests.push({ url: 'unexpected', init: {} }); throw Error('offline') }) as unknown as typeof fetch })
     expect(await reopened.check(REPO)).toEqual(offline)
     expect(requests).toHaveLength(before + 1)
+    // A failed check is retried sooner without turning every launch into another request.
+    now += PARTIAL_UPDATE_INTERVAL_MS - 1
+    expect(await again.check(REPO)).toEqual(offline)
+    expect(requests).toHaveLength(before + 1)
+    now++
+    expect((await again.check(REPO)).attemptedAt).toBe(now)
+    expect(requests).toHaveLength(before + 2)
     // Asked for by the user: always a request, and the failure is said.
     await expect(again.check(REPO, true)).rejects.toThrow('检查更新失败：暂无发布的版本')
-    expect(requests).toHaveLength(before + 2)
+    expect(requests).toHaveLength(before + 3)
     answer = () => Response.json({ tag_name: 'v1.0.0' })
     expect(await again.check(REPO, true)).toEqual({ current: '1.0.0', checkedAt: now })
 
