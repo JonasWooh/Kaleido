@@ -51,7 +51,11 @@ let signedIn = false, orders = 0, finishOrder, spiReads = 0
 safeStorage.isAsyncEncryptionAvailable = async () => false
 global.fetch = async input => {
   const path = new URL(input).pathname
-  if (path === '/repos/JonasWooh/Kaleido/releases/latest') return Response.json({ tag_name: 'v99.0.0' })
+  // Mac looks up its own tags. A Windows release must not satisfy this notification check.
+  if (process.platform === 'darwin') {
+    if (path === '/repos/JonasWooh/Kaleido/git/matching-refs/tags/mac-v') return Response.json([{ ref: 'refs/tags/mac-v99.0.0' }])
+    if (path === '/repos/JonasWooh/Kaleido/releases/tags/mac-v99.0.0') return Response.json({ tag_name: 'mac-v99.0.0' })
+  } else if (path === '/repos/JonasWooh/Kaleido/releases/latest') return Response.json({ tag_name: 'v99.0.0' })
   if (path.endsWith('/getInfoByRoom') || path.endsWith('/room_init')) {
     lookups++
     if (offline) throw new TypeError('fixture offline')
