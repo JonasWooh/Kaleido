@@ -84,13 +84,13 @@ exports.run = async ({ ui, win, dir, preferenceExportPath, preferenceBackupPath,
   await ui.button('.settings-modal .modal-actions', '关闭'); await ui.wait('!document.querySelector(".settings-modal")')
   await ui.evaluate(`for(let i=0;i<1005;i++)localStorage.removeItem('player.volume.v1.'+(9000000+i));void 0`)
 
-  // Settings can open above the wall via Ctrl+Comma. Never apply a single-picture mode behind it.
+  // Open settings over the wall with Ctrl+Comma on Windows or Command+Comma on Mac. Never apply a single-picture mode behind it.
   const beforePlayer = settingsStore.get().playbackMode
   await writeFile(incomingPath, JSON.stringify({ ...exported, groups: {
     player: { ...exported.groups.player, playbackMode: 'single' }, filters: exported.groups.filters,
   } }))
   await ui.click('.wall-trigger'); await ui.wait('document.querySelector(".monitor-wall")')
-  await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:",",code:"Comma",ctrlKey:true,bubbles:true}));void 0')
+  await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:",",code:"Comma",ctrlKey:window.api.platform!=="darwin",metaKey:window.api.platform==="darwin",bubbles:true}));void 0')
   await ui.click('[data-settings-tab=transfer]'); await pick()
   await ui.wait('document.querySelector(".transfer-preview") && !document.querySelector("[data-settings-tab=transfer]").disabled')
   assert.equal(await ui.evaluate('document.querySelector(".transfer-preview button.primary").disabled'), true)
