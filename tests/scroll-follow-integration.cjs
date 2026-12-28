@@ -130,7 +130,7 @@ module.exports = async ({ ui, send, win, url, join, reads }) => {
   // list and a downward wheel just before that must leave the list following.
   forward(many('slide-a', 120)); await shown('slide-a-119')
   forward(many('slide-b', 120)); await shown('slide-b-119'); await ui.settled('.room-slot'); await settle()
-  const firstChunk = () => ui.evaluate(`document.querySelector('.event-list > .event-chunk').querySelectorAll('[data-event-id]').length`)
+  const firstChunk = () => ui.evaluate(`document.querySelector('.event-list .event-stream > .event-chunk').querySelectorAll('[data-event-id]').length`)
   const dropFirstChunk = async (prefix, before) => {
     const left = await firstChunk()
     if (left > 3) { forward(many(`${prefix}-trim`, left - 3)); await shown(`${prefix}-trim-${left - 4}`); await delay(300); await settle() }
@@ -219,7 +219,7 @@ module.exports = async ({ ui, send, win, url, join, reads }) => {
   // it and pushed the rows on screen down by the difference at once.
   const tall = id => ({ ...say(id), text: `消息 ${id} ` + '小时候家里经常都是海鲜很少有我喜欢吃的牛肉鸡肉猪肉'.repeat(4) })
   const end = await ui.evaluate(`(()=>{const l=document.querySelector('.event-list'),tops=[...l.querySelectorAll('[data-event-id]')].slice(-2).map(row=>row.getBoundingClientRect().top);
-    return {client:l.clientHeight,pitch:tops[1]-tops[0],rows:l.querySelector(':scope > .event-chunk:last-child').querySelectorAll('[data-event-id]').length}})()`)
+    return {client:l.clientHeight,pitch:tops[1]-tops[0],rows:l.querySelector('.event-stream > .event-chunk:last-child').querySelectorAll('[data-event-id]').length}})()`)
   // A chunk holds 25 places of the room's stream: the tall rows end on such a boundary, the short ones after them are the last chunk.
   const tallRows = 100 + (25 - (end.rows + 100) % 25) % 25, shortRows = Math.floor(end.client / end.pitch) + 1
   assert(end.pitch > 20 && shortRows <= 25, `the last chunk can be made taller than the list ${JSON.stringify(end)}`)
@@ -229,7 +229,7 @@ module.exports = async ({ ui, send, win, url, join, reads }) => {
   await ui.wait('document.querySelector(".jump-latest")?.textContent.includes("99+ 条新消息")')
   for (let i = 0; i < 12 && (await state()).paused; i++) await wheel(-120)
   await resumed('scrolling down to the end after a long read', `last-${shortRows - 1}`)
-  const above = await ui.evaluate(`(()=>{const l=document.querySelector('.event-list'),last=l.querySelector(':scope > .event-chunk:last-child'),before=last.previousElementSibling;
+  const above = await ui.evaluate(`(()=>{const l=document.querySelector('.event-list'),last=l.querySelector('.event-stream > .event-chunk:last-child'),before=last.previousElementSibling;
     return {rows:last.querySelectorAll('[data-event-id]').length,reach:Math.round(l.getBoundingClientRect().top-last.getBoundingClientRect().top),
       drawn:before.querySelector('[data-event-id]').checkVisibility({contentVisibilityAuto:true}),height:Math.round(before.getBoundingClientRect().height)}})()`)
   assert(above.rows === shortRows && above.reach > 0 && above.reach <= 60 && !above.drawn, `the chunk above the last one was never drawn and is a few pixels above the list ${JSON.stringify(above)}`)

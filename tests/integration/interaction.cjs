@@ -10,7 +10,7 @@ exports.run = async ({ ui, win, send, data, join }) => {
   const said = (roomId, id, uid = 9, text = '弹幕内容') => ({ roomId, id, ts: Date.now(), kind: 'danmaku', uid, uname: uid === 123 ? '测试账号' : `观众${uid}`, text, guardLevel: 0, isAdmin: false })
   // Rows may sit in chunks of the list (MessageRows): find them as descendants, and the newest as the last of the last chunk.
   const rows = id => `document.querySelectorAll('${slot(id)} .event-list [data-event-id]').length`
-  const newest = id => `${slot(id)} :is(.event-list > [data-event-id]:last-child, .event-list > .event-chunk:last-child [data-event-id]:last-child)`
+  const newest = id => `${slot(id)} :is(.event-list > [data-event-id]:last-child, .event-stream > .event-chunk:last-child [data-event-id]:last-child)`
   const fill = async (roomId, count, prefix) => {
     for (let i = 0; i < count; i += 100) send('room:events', [{ roomId, events: Array.from({ length: Math.min(100, count - i) }, (_, k) => said(roomId, `${prefix}-${i + k}`, 10 + (i + k) % 40, `第 ${i + k} 条，带一点长度的内容`)) }])
     await ui.wait(`document.querySelector('${slot(roomId)} [data-event-id="${prefix}-${count - 1}"]')`)
