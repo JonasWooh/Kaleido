@@ -62,11 +62,30 @@ exports.run = async ({ win, ui, views, port, dir, built, shift, hls, popoutChild
     await rate(1.25)
     const source = await evaluate('v.src')
     const measured = async wanted => {
-      const actual = await evaluate(`new Promise(resolve=>{
-        const t=performance.now(),at=v.currentTime
-        setTimeout(()=>resolve((v.currentTime-at)*1000/(performance.now()-t)),1200)
+      // Setting playbackRate does not retime audio already queued. Start at the
+      // first media clock report after the change and measure two seconds of
+      // uninterrupted playback, including the time between timestamp updates.
+      const sample = await evaluate(`new Promise(resolve=>{
+        let at, start
+        const finish = result => {
+          for(const name of ['waiting','seeking','pause']) v.removeEventListener(name, interrupted)
+          v.removeEventListener('timeupdate', step)
+          clearTimeout(timer)
+          resolve(result)
+        }
+        const interrupted = event => finish({error:event.type})
+        const step = () => {
+          const now = performance.now()
+          if(v.playbackRate!==${wanted}) return finish({error:'rate changed',rate:v.playbackRate})
+          if(start===undefined) { start=now; at=v.currentTime }
+          if(now-start>=2000) finish({rate:(v.currentTime-at)*1000/(now-start),ms:now-start})
+        }
+        const timer = setTimeout(()=>finish({error:'media clock stopped'}),5000)
+        for(const name of ['waiting','seeking','pause']) v.addEventListener(name, interrupted)
+        v.addEventListener('timeupdate', step)
       })`)
-      assert.ok(Math.abs(actual - wanted) < 0.09, `expected ${wanted}×, measured ${actual}×`)
+      assert.ok(!sample.error && Math.abs(sample.rate - wanted) < 0.09, `expected ${wanted}×, measured ${JSON.stringify(sample)}`)
+      console.log('Media clock', wanted, sample)
     }
     await measured(1.25)
     await set(1)
