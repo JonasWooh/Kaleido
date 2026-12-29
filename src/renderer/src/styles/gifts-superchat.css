@@ -234,6 +234,15 @@
   color: var(--text-3);
   font-size: 13px;
 }
+/* Keep the usual 56 px above the empty state when space allows. A short
+   list keeps the words and has no empty scroll range. */
+.room-column .event-stream[data-empty]:only-child { height: 100%; container: empty-stream / size; }
+.room-column .event-stream:only-child > .ev-empty {
+  height: 100%; max-height: calc(112px + 24px + 8px + 1lh); justify-content: center; padding-top: 0;
+}
+@container empty-stream (height < 53px) {
+  .ev-empty > svg { display: none; }
+}
 .dots::after { content: ''; animation: dots 1.4s steps(4, end) infinite; }
 
 /* A line of no height at the list's end (RoomMessages.tsx); the button stands on it. */
