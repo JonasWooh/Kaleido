@@ -466,7 +466,9 @@ export function SettingsDialog({ settings, muteUnavailable, preferences, theme, 
             </div>
             {problems.shortcuts ? <p className="error" role="alert">与已有快捷键冲突，请换一组按键</p>
               : muteUnavailable && muteKey === settings.muteShortcut ? <p className="error" role="alert">快捷键不可用。换一组按键或保存重试</p>
-              : <p className="hint">切到其他应用也生效。再按一次恢复收听</p>}
+              : <p className="hint">{onMac() && muteKey
+                ? '再按一次恢复收听。其他应用也可能响应这组按键'
+                : '切到其他应用也生效。再按一次恢复收听'}</p>}
           </section>}
           {section === 'shortcuts' && <section className="settings-group settings-shortcuts">
             <dl className="shortcut-list">{shortcutList().map(([keys, action]) => <div key={keys}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></div>)}</dl>
