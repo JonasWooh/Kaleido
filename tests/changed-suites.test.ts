@@ -26,7 +26,7 @@ test('documentation, unit tests and version bumps have separate fast paths', () 
 test('renderer edits keep web checks, file readers and mixed tests, with a full fallback across layers', () => {
   const ui = 'src/renderer/src/useRooms.ts'
   const plan = planFor([ui, 'README.md'])
-  expect(plan).toMatchObject({ typecheck: true, full: [], suites: ['rooms'] })
+  expect(plan).toMatchObject({ typecheck: true, full: [], suites: ['important', 'rooms'] })
   expect(plan.logic).not.toBe('all')
   for (const name of ['room-fill', 'ipc-handler', 'style-surface', 'ui-text-rules', 'palette']) {
     expect(plan.logic).toContain('tests/' + name + '.test.ts')
@@ -107,7 +107,7 @@ test('the main entry, preload, compiled main modules and renderer logic each run
   expect(forChanges(['src/preload/index.ts'])).toEqual(['startup', 'rooms', 'player', 'hoverplayer', 'overlay', 'shift'])
   expect(forChanges(['src/main/popout.ts'])).toEqual(['player'])
   expect(forChanges(['src/renderer/src/useRoomTimeline.ts'])).toEqual(['history'])
-  expect(forChanges(['src/renderer/src/useRooms.ts'])).toEqual(['rooms'])
+  expect(forChanges(['src/renderer/src/useRooms.ts'])).toEqual(['important', 'rooms'])
   expect(forChanges(['src/renderer/src/wallMorph.ts'])).toEqual(['player'])
   expect(forChanges(['src/renderer/src/preferencesTransfer.ts'])).toEqual(['preferences'])
   expect(forChanges(['src/renderer/src/OverlayApp.tsx'])).toEqual(['fit', 'hover', 'rooms'])

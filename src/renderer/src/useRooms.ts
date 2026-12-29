@@ -123,6 +123,11 @@ function updateAudience(roomId: number, count: number | undefined): void {
   else audiences.set(roomId, count)
   audienceSubscribers.get(roomId)?.forEach(notify => notify())
 }
+/** The inbox resolves a hit against the same live window as the column. It never owns a copy of the messages. */
+export const liveMessageRooms = () => liveRooms.values()
+export const liveMessageRoom = (id: number) => liveRooms.get(id)
+export const watchMessageRoom = (id: number, notify: () => void) => subscribeToRoom(id, notify, subscribers)
+
 export function liveMemorySample() { return sampleMessageMemory([...liveRooms.values()].map(room => room.events)) }
 /**
  * While the window is minimized or fully covered nobody reads the columns, yet every 100 ms batch would still render
