@@ -3,7 +3,7 @@ exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important',
 exports.onRequest = process.platform === 'darwin' ? ['tour', 'mac-audio'] : ['tour']
 
 // Offline research. Four-stream motion and the SQLite soak have separate workloads and clocks.
-exports.onRequest.push('motion', 'archive-watch', 'shiftspeedhls')
+exports.onRequest.push('motion', 'archive-watch', 'idle-watch', 'shiftspeedhls')
 
 // The entry points in integration.cjs sometimes use a different name or share a helper.
 // Only background scenarios are eligible here. A unit test never selects an Electron scenario.
@@ -123,6 +123,7 @@ exports.INTEGRATION_MODULES = ['index', 'archive', 'archive-client', 'archive-wo
  * tests the pictures in the page with their windows (2026-12-18) it takes about 70 s, and gets 120 s.
  */
 exports.limitFor = name => name === 'archive-watch' ? 240000 + require('../research/archive-watch.cjs').options.seconds * 1000
+  : name === 'idle-watch' ? 60000 + require('../integration/idle-watch.cjs').seconds * 1000
   : name.startsWith('shiftspeed') ? 90000 + require('../integration/shiftspeed.cjs').away * (name === 'shiftspeedhls' ? 5000 : 3000)
   : name === 'tour' ? 240000 : name === 'player' ? 120000 : (name === 'motion' || name === 'sleep' || name.startsWith('shift')) ? 90000 : 45000
 /** The integration process as a whole: every scenario's own limit, once per repeat, plus Electron and Vite starting. */
