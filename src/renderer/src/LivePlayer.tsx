@@ -1,4 +1,5 @@
 import { DEFAULT_QN, NO_PICTURE_STATUS, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, type PlayerUiState, streamUrl, shiftUrl, shiftListUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
+import { sleepLevel } from '@shared/sleep'
 import type { LiveStatus } from '@shared/types'
 import type Mpegts from 'mpegts.js'
 import type Hls from 'hls.js'
@@ -135,7 +136,8 @@ function workerEnabled(): boolean {
  * inside the container the registry moves between surfaces (DomPlayers.tsx), and draws nothing but the picture: the
  * surface around it draws the stage and the controls.
  */
-export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'column', fullscreen = false, effect = 'clear', listening, requested, visible }: {
+export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'column', fullscreen = false, effect = 'clear', listening, requested, visible, fadeUntil }: {
+  fadeUntil?: number
   listening: boolean
   requested: boolean
   visible: boolean
@@ -202,7 +204,13 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const soundElement = (): HTMLMediaElement | null => (round || hls) && audioOnly ? audio.current : video.current
   const [level, setLevel] = useState(() => readVolume(roomId))
   const volume = { volume: level, muted: !listening }
-  const volumeRef = useRef(volume); volumeRef.current = volume
+  const output = { ...volume, fadeUntil }
+  const volumeRef = useRef(output); volumeRef.current = output
+  const applyVolume = (media: HTMLMediaElement): void => {
+    const current = volumeRef.current
+    media.volume = sleepLevel(current.volume, current.fadeUntil, Date.now())
+    media.muted = current.muted
+  }
   /** The main-process policy also applies before this renderer has registered command listeners. */
   const [wanted, setWanted] = useState(requested)
   const [attempt, setAttempt] = useState(0)
@@ -307,8 +315,16 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     if (!requested) setPhase('paused')
   }, [requested])
   useEffect(() => {
-    for (const el of [video.current, audio.current]) if (el) { el.volume = volume.volume; el.muted = volume.muted }
-  }, [roomId, level, listening])
+    for (const el of [video.current, audio.current]) if (el) applyVolume(el)
+    if (!listening || !level || fadeUntil === undefined) return
+    // No renders or IPC for the ramp. Do not touch muted here: the registry can have muted this room already.
+    const fade = window.setInterval(() => {
+      const now = Date.now()
+      for (const el of [video.current, audio.current]) if (el) el.volume = sleepLevel(level, fadeUntil, now)
+      if (now >= fadeUntil) window.clearInterval(fade)
+    }, 200)
+    return () => window.clearInterval(fade)
+  }, [roomId, level, listening, fadeUntil])
 
   useEffect(() => {
     if (expired) { lookBack(undefined); setShiftNotice('上一场录像已不可用，已退出回看'); return }
@@ -454,7 +470,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
             // The list has ended and all of it is in the player: as `LOADING_COMPLETE` below.
             instance.on(Hls.Events.BUFFER_EOS, () => { sent = true })
             const attached = new Promise<void>(resolve => instance.once(Hls.Events.MEDIA_ATTACHED, () => resolve()))
-            el.volume = volumeRef.current.volume; el.muted = volumeRef.current.muted
+            applyVolume(el)
             instance.loadSource(shiftListUrl(roomId, startMs, Date.now(), owner, shift.tape))
             instance.attachMedia(el)
             await playRecording(() => attached.then(() => el.play()))
@@ -468,7 +484,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           // All of it has been sent (it is not being added to any more), but the last of it is still ahead of the
           // picture: the watch further down puts the live picture back once that has been played.
           player.on(mpegts.Events.LOADING_COMPLETE, () => { sent = true })
-          el.volume = volumeRef.current.volume; el.muted = volumeRef.current.muted
+          applyVolume(el)
           attachLive(player, el)
           player.load()
           await playRecording(() => player!.play())
@@ -494,7 +510,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         setStream(info.format === 'mp4' ? { format: 'mp4' } : { format: info.format, codec: info.codec })
         setSoundOnly(info.soundOnly === true)
         const el = video.current!
-        el.volume = volumeRef.current.volume; el.muted = volumeRef.current.muted
+        applyVolume(el)
         if (info.format === 'mp4' && info.round) {
           const prior = endedRound.current
           if (prior && prior.id === info.round.id && info.round.position >= prior.duration - 1) {
@@ -505,7 +521,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           }
           endedRound.current = undefined
           const media = audioOnly ? audio.current! : el
-          media.volume = volumeRef.current.volume; media.muted = volumeRef.current.muted
+          applyVolume(media)
           const ended = () => {
             if (disposed) return
             if (info.round?.id !== undefined) endedRound.current = { id: info.round.id, duration: media.duration, checks: 1 }
@@ -525,7 +541,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           if (disposed) return
           if (!Hls.isSupported()) { setPhase('error'); setMessage('当前系统不支持直播播放（缺少 MSE）'); return }
           const media = audioOnly ? audio.current! : el
-          media.volume = volumeRef.current.volume; media.muted = volumeRef.current.muted
+          applyVolume(media)
           const instance = new Hls({ ...HLS_CONFIG, enableWorker: workerEnabled() })
           hlsPlayer = instance
           instance.on(Hls.Events.LEVEL_LOADED, (_event, data) => { segment.current = data.details.targetduration })
@@ -570,7 +586,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           }
           fail(noPicture ? '当前直播流仅有声音，没有画面' : type === mpegts.ErrorTypes.NETWORK_ERROR ? '直播流中断' : `播放出错（${detail}）`)
         })
-        el.volume = volumeRef.current.volume; el.muted = volumeRef.current.muted
+        applyVolume(el)
         attachLive(player, el)
         player.load()
         await awaitPlaybackStart(() => player!.play(), startup.signal)

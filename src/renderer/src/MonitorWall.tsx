@@ -148,7 +148,7 @@ function WallSlotMenu({ roomId, title, onChoose }: { roomId: number; title: stri
 }
 
 const WallTile = memo(function WallTile({
-  room, rect, index, selected, admitted, main, listening, playing, replaying, playingCount, limit, movable, moving, wallOnly, parked, onSelect, onFocus, onPromote, onMoveStart, onRemove, onKeepAsColumn, onReconnect,
+  room, rect, index, selected, admitted, sleepPaused, main, listening, playing, replaying, playingCount, limit, movable, moving, wallOnly, parked, onSelect, onFocus, onPromote, onMoveStart, onRemove, onKeepAsColumn, onReconnect,
   selfUid, historyLimit, sendFloating, sendFocus, onSendToggle, onSendClose, onSendDrop, onSendPick, onSendLeave, onSendGone,
 }: {
   room: RoomView
@@ -174,6 +174,7 @@ const WallTile = memo(function WallTile({
   onReconnect: () => void
   selected: boolean
   admitted: boolean
+  sleepPaused: boolean
   main: boolean
   listening: boolean
   playing: boolean
@@ -267,8 +268,10 @@ const WallTile = memo(function WallTile({
     {!parked && liveStatus === 0 && !showPlayer && <div className="wall-tile-state" role="status"><strong>未开播</strong></div>}
     {!parked && liveStatus === 2 && !showPlayer && <div className="wall-tile-state" role="status"><strong>轮播中</strong><button type="button" onClick={() => setManualPlay(true)}>播放</button></div>}
     {!parked && liveStatus === 1 && !showPlayer && <div className="wall-tile-state" role="status">
-      <strong>已播放 {playingCount} 路{playingCount === limit && '，已达上限'}</strong>
-      {playingCount === limit && playingCount > 0
+      <strong>{sleepPaused && (limit === null || playingCount < limit) ? '已暂停' : `已播放 ${playingCount} 路${playingCount === limit ? '，已达上限' : ''}`}</strong>
+      {sleepPaused && (limit === null || playingCount < limit)
+        ? <button type="button" onClick={() => void window.api.player.command({ roomId: room.info.roomId, action: 'play' }).catch(e => toast(errorMessage(e)))}>播放</button>
+        : playingCount === limit && playingCount > 0
         ? <WallSlotMenu roomId={room.info.roomId} title={title} onChoose={activate}/>
         : <>{limit !== null && <span>当前上限 {limit} 路</span>}<button type="button" onClick={openPlaybackMenu}>调整上限</button></>}
     </div>}
@@ -300,7 +303,7 @@ const WallTile = memo(function WallTile({
   previous.room.status.state === next.room.status.state && previous.room.status.message === next.room.status.message &&
   previous.parked === next.parked && previous.onReconnect === next.onReconnect &&
   previous.rect === next.rect && previous.index === next.index &&
-  previous.selected === next.selected && previous.admitted === next.admitted && previous.main === next.main &&
+  previous.sleepPaused === next.sleepPaused && previous.selected === next.selected && previous.admitted === next.admitted && previous.main === next.main &&
   previous.listening === next.listening && previous.playing === next.playing && previous.replaying === next.replaying &&
   previous.playingCount === next.playingCount && previous.limit === next.limit &&
   previous.movable === next.movable && previous.moving === next.moving && previous.wallOnly === next.wallOnly &&
@@ -426,15 +429,16 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     const rect = placed.get(roomId)
     return rect === ZERO ? undefined : rect
   }).join(','), [visibleRooms, placed])
+  const sleepPaused = useMemo(() => new Set(playback.sleepPaused), [playback.sleepPaused])
   const selectedForPlayback = useMemo(() => {
     const byId = new Map(visibleRooms.map(room => [room.info.roomId, room]))
     const tiles = screenOrder ? screenOrder.split(',').map(Number).flatMap(roomId => {
       const room = byId.get(roomId)
-      return room ? [{ roomId, live: readLiveStatus(room) === 1, waiting: connecting.has(roomId) }] : []
+      return room ? [{ roomId, live: readLiveStatus(room) === 1, waiting: connecting.has(roomId) || sleepPaused.has(roomId) }] : []
     }) : []
     return wallAdmission({ tiles, sessions: playback.rooms, limit: playback.limit })
-  }, [screenOrder, visibleRooms, playback.rooms, playback.limit, connecting])
-  const liveOnlyOverflow = visibleRooms.filter(room => readLiveStatus(room) === 1 && !selectedForPlayback.has(room.info.roomId)).length
+  }, [screenOrder, visibleRooms, playback.rooms, playback.limit, connecting, sleepPaused])
+  const liveOnlyOverflow = visibleRooms.filter(room => readLiveStatus(room) === 1 && !selectedForPlayback.has(room.info.roomId) && !sleepPaused.has(room.info.roomId)).length
 
   // Gesture handlers read the newest arrangement without being recreated, so memoised tiles stay put.
   const latest = useRef({ tiles, view, freeLayout, size, visibleKey, free, placed, preferences, orderedRooms, sendFloating, connecting, hidden })
@@ -998,6 +1002,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
           index={index}
           selected={selectedRoom === room.info.roomId || (selectedRoom === undefined && index === 0)}
           admitted={admitted}
+          sleepPaused={!admitted && sleepPaused.has(room.info.roomId)}
           main={preferences.layout === 'spotlight' && index === 0}
           listening={current?.listening ?? false}
           playing={current?.playing ?? false}

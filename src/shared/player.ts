@@ -41,6 +41,9 @@ export const validPlaybackMode = (value: unknown): value is PlaybackMode => PLAY
 export const DEFAULT_PLAYING_LIMIT = 3
 export const validPlaybackLimit = (value: unknown): value is number | null => value === null || (Number.isSafeInteger(value) && Number(value) > 0)
 export interface PlaybackState {
+  sleep?: import('./sleep').SleepTimer
+  /** Rooms open when the timer stopped all pictures. Their places do not automatically refill on the wall. */
+  sleepPaused?: number[]
   canRestoreSound?: boolean
   soloRoom?: number
   mode: PlaybackMode
@@ -64,6 +67,7 @@ export interface PlayerSurfaceSpec {
 }
 export interface PlayerSurfaceResult { id: string; state?: PlayerViewState; error?: string }
 export interface PlayerViewState {
+  fadeUntil?: number
   surfaceId?: string
   effect?: 'clear' | 'conceal'
   roomId?: number

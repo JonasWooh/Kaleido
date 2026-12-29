@@ -1,4 +1,4 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'seek']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'sleep', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'seek']
 // Run the design review explicitly.
 exports.onRequest = process.platform === 'darwin' ? ['tour', 'mac-audio'] : ['tour']
 
@@ -24,6 +24,7 @@ const helpers = [
 // Each rule names one feature boundary. Overlaps are intentional, e.g. the tape reader
 // supplies preview frames as well as the two real playback formats.
 const source = [
+  [/^renderer\/src\/(SleepTimerForm|PlaybackMenu)\.tsx$|^shared\/sleep\.ts$/, ['sleep']],
   [/^renderer\/src\/MonitorWall\.tsx$|^shared\/wallAdmission\.ts$/, ['wall']],
   [/^main\/update-/, ['egg']],
   [/^renderer\/src\/(SettingsAbout|automaticUpdates|UpdateNotice|updateDownload)\./, ['egg']],
@@ -114,7 +115,7 @@ exports.INTEGRATION_MODULES = ['index', 'archive', 'archive-client', 'archive-wo
  * about 40 s on a quiet machine, and on a busy one 45 s cut it off mid-step (2026-12-13: twice in six runs); since it
  * tests the pictures in the page with their windows (2026-12-18) it takes about 70 s, and gets 120 s.
  */
-exports.limitFor = name => name === 'tour' ? 240000 : name === 'player' ? 120000 : name.startsWith('shift') ? 90000 : 45000
+exports.limitFor = name => name === 'tour' ? 240000 : name === 'player' ? 120000 : (name === 'sleep' || name.startsWith('shift')) ? 90000 : 45000
 /** The integration process as a whole: every scenario's own limit, once per repeat, plus Electron and Vite starting. */
 exports.integrationBudget = ({ suites, repeat }) => suites.reduce((sum, name) => sum + exports.limitFor(name), 0) * repeat + 30000
 exports.suiteReasons = files => {

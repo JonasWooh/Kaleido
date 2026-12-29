@@ -157,6 +157,7 @@ export const IPC = {
   playbackMode: 'player:playback-mode',
   playbackLimit: 'player:playback-limit',
   playbackMuteAll: 'player:mute-all',
+  playbackSleep: 'player:sleep',
   playbackChanged: 'player:playback-changed',
   displayUpdate: 'display:update',
   overlayState: 'overlay:state',

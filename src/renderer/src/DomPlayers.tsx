@@ -23,7 +23,7 @@ export function DomPlayers() {
     {rooms.map(room => room.view?.surfaceId && createPortal(<LivePlayer roomId={room.roomId} variant={room.view.variant}
       effect={embeddedEffect(room.view.variant, room.view.fullscreen ?? false, concealed ? 'conceal' : 'clear')}
       fullscreen={room.view.fullscreen ?? false} liveStatus={room.view.liveStatus} title={room.view.title} subtitle={room.view.subtitle}
-      listening={room.view.listening ?? false} requested={room.view.requested ?? false} visible={room.view.visible ?? false}/>, room.container, String(room.roomId)))}
+      fadeUntil={room.view.fadeUntil} listening={room.view.listening ?? false} requested={room.view.requested ?? false} visible={room.view.visible ?? false}/>, room.container, String(room.roomId)))}
     <DomPopout/>
     <DomOverlayPicture/>
   </>

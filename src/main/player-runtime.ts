@@ -21,6 +21,7 @@ interface Options {
   sessionReady: Promise<void>
   settings: SettingsStore
   room: (id: number) => RoomInfo | undefined
+  openRooms: () => number[]
   /** 回看: the files saved of a room's broadcast, if any can be looked back into. */
   shift: (roomId: number, tape: string) => ShiftSource | undefined
   timelines: () => ShiftTimeline[]
@@ -31,8 +32,8 @@ interface Options {
 }
 
 /** Playing sessions, stream ownership and the protocol share one lifetime. */
-export function createPlayerRuntime({ handle, sessionReady, settings, room, shift, timelines, broadcast, liveTap }: Options) {
-  const playerView = new PlayerViewService({ room,
+export function createPlayerRuntime({ handle, sessionReady, settings, room, openRooms, shift, timelines, broadcast, liveTap }: Options) {
+  const playerView = new PlayerViewService({ room, openRooms,
     publish: state => { for (const win of uiWindows()) win.webContents.send(IPC.playerViewChanged, state) },
     publishPlayback: state => { for (const win of uiWindows()) win.webContents.send(IPC.playbackChanged, state) },
   })
@@ -52,6 +53,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, shif
   })
   handleWithEvent(IPC.playerUiState, (_event, roomId?: number) => ({ ok: true, data: playerView.uiState(roomId) }))
   handle(IPC.playbackState, () => playerView.playbackState())
+  handle(IPC.playbackSleep, (request: unknown, current: unknown) => playerView.setSleep(request, current))
   handle(IPC.playbackMuteAll, (restore?: boolean) => playerView.muteAll(restore))
   handle(IPC.playbackMode, async (mode: PlaybackMode) => {
     await sessionReady

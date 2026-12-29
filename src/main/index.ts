@@ -212,7 +212,7 @@ app.whenReady().then(() => {
   })
   initHttp(jar)
   const { playerView, playback, streams } = createPlayerRuntime({ handle, sessionReady, settings,
-    room: id => rooms.info(id), shift: (id, tape) => recorder.shift(id, tape),
+    room: id => rooms.info(id), openRooms: () => rooms.openRooms(), shift: (id, tape) => recorder.shift(id, tape),
     timelines: () => recorder.shifts(), broadcast: (roomId, liveTime) => recorder.broadcast(roomId, liveTime), liveTap: roomId => recorder.liveTap(roomId) })
   const auth = new AuthService(jar)
   const sender = new DanmakuSender(auth, jar, roomId => rooms.info(roomId)?.anchorUid)
