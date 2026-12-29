@@ -238,6 +238,7 @@
 .rank-place.place-1 { color: var(--gold-text); }
 .rank-place.place-2, .rank-place.place-3 { color: var(--accent); }
 .rank-name { display: block; flex: 1; min-width: 0; height: 22px; min-height: 22px; padding: 0; line-height: 22px; border: 0; background: none; color: var(--text); font-size: 12px; font-weight: 400; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+button.rank-name { margin-inline-start: -6px; padding-inline: 6px; }
 button.rank-name:hover { color: var(--accent); }
 .rank-value { flex: none; color: var(--text-2); font: 600 11px var(--font-num); font-variant-numeric: tabular-nums; }
 .rank-own { margin: 4px 2px 0; color: var(--accent); font-size: 11px; }

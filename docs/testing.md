@@ -40,6 +40,16 @@ bun run dev          # 开发模式手动体验
 
 后台集成只生成 `test-results/integration/` 测试构建，不生成生产版本或安装包。使用临时资料、隐藏窗口、模拟 B 站接口和本地真实解码视频；禁止显示窗口、抢焦点和访问真实账号。真实入口另起一个隔离 Electron 子进程，检查启动接线、IPC 注册、重载及退出落盘；这不等同于在真实桌面验证第二个实例的激活行为。
 
+## 离屏检查
+
+临时测量和截图用 `node tests/support/page-probe.cjs test-results/cases.json test-results/results.json`，两份文件放在已有目录里。Node 等待隐藏的 Electron 子进程退出，标准输出和错误直接写入 `results.json.log`，每次使用独立的临时资料目录。直接从 PowerShell 启动 Electron 时，终端可能先退出，脚本再写日志会触发 `EPIPE` 弹窗。
+
+输入是本地测试用例数组，按顺序返回页面表达式的值或异常信息。可选的 `hover` 强制匹配元素进入悬停状态，`zoom` 指定缩放倍数，`capture` 是结果目录下的 PNG 文件名。有用例失败时命令返回非零状态。示例输入如下。
+
+```json
+[{"html":"<button>进入直播间</button>","code":"document.querySelector('button').offsetWidth","hover":"button","zoom":1.25,"capture":"button.png"}]
+```
+
 ## 多房间恢复与播放保护
 
 | 场景 | 验收方式 |
