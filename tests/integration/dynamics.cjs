@@ -577,14 +577,34 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await altD(); await ui.wait('document.querySelector(".community-backdrop").hidden')
   await altD(); await ui.wait(`document.querySelector('${tab}')?.getAttribute('aria-pressed')==='true'`)
 
-  // A favorite's own switch is stored with the favorite and only when off.
+  // Keep the menu open for a second edit, make every change local to this favorite, and return
+  // keyboard focus to the bell without dismissing the surrounding drawer.
   await ui.click('.community-tabs [data-tab=following]')
-  await ui.wait('document.querySelectorAll(".favorite-dynamics").length===2')
-  await ui.click('.favorite-dynamics[aria-label="收藏乙 的动态提醒"]')
-  await ui.wait('JSON.parse(localStorage.getItem("favoriteRooms.v1")).find(f=>f.roomId===457)?.dynamics===false')
-  assert.equal(await ui.evaluate('"dynamics" in JSON.parse(localStorage.getItem("favoriteRooms.v1")).find(f=>f.roomId===456)'), false)
-  await ui.click('.favorite-dynamics[aria-label="收藏乙 的动态提醒"]')
-  await ui.wait('!("dynamics" in JSON.parse(localStorage.getItem("favoriteRooms.v1")).find(f=>f.roomId===457))')
+  const bell = '.favorite-reminders[aria-label="收藏乙 的提醒"]'
+  const option = '.favorite-tools .pop-menu:popover-open [role=menuitemcheckbox]'
+  const favorite = 'JSON.parse(localStorage.getItem("favoriteRooms.v1")).find(f=>f.roomId===457)'
+  const menuKey = key => ui.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"${key}",bubbles:true,cancelable:true}));void 0`)
+  await ui.wait('document.querySelectorAll(".favorite-reminders").length===2')
+  assert.equal(await ui.evaluate('document.querySelectorAll(".favorite-tools [role=menuitemcheckbox]").length'), 0)
+  await ui.click(bell)
+  await ui.wait(`document.querySelectorAll("${option}").length===3 && document.activeElement===document.querySelector("${option}")`)
+  await menuKey('ArrowUp')
+  assert.equal(await ui.evaluate('document.activeElement.textContent'), '仅在应用内提醒')
+  await ui.evaluate('document.activeElement.click()')
+  await ui.click(option + ':nth-child(2)')
+  await ui.wait(`${favorite}.dynamics===false && ${favorite}.appOnly===true && !("live" in ${favorite})`)
+  if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'favorite-reminders')
+  await ui.click(option)
+  await ui.wait(`${favorite}.live===false && ${favorite}.dynamics===false`)
+  assert.deepEqual(await ui.evaluate('JSON.parse(localStorage.getItem("favoriteRooms.v1"))[0]'), { roomId: 456, name: '收藏甲' })
+  await menuKey('Escape')
+  await ui.wait(`document.activeElement===document.querySelector('${bell}') && !document.querySelector("${option}")`)
+  await ui.pointerClick(bell)
+  await ui.wait(`document.querySelectorAll("${option}").length===3`)
+  for (const i of [1, 2, 3]) await ui.click(option + ':nth-child(' + i + ')')
+  await ui.wait(`!("dynamics" in ${favorite}) && !("appOnly" in ${favorite}) && !("live" in ${favorite})`)
+  await ui.pointerClick(bell)
+  await ui.wait(`!document.querySelector("${option}")`)
   await ui.click('.community-heading > .icon-btn'); await ui.wait('document.querySelector(".community-backdrop").hidden')
 
   // Settings → 提醒: the same switch, the interval and the kinds.

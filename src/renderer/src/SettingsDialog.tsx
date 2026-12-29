@@ -375,7 +375,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
           {section === 'reminders' && <>
             <section className="settings-group settings-notifications">
               <h4>开播提醒</h4>
-              <label className="entry-setting"><span><strong>接收开播提醒</strong><small>静音提示，几秒后自动消失</small></span><input type="checkbox" aria-label="启用开播提醒" checked={reminders.enabled} disabled={busy} onChange={e=>setReminders({...reminders,enabled:e.target.checked})}/></label>
+              <label className="entry-setting"><span><strong>接收开播提醒</strong><small>点收藏旁的铃铛单独设置提醒</small></span><input type="checkbox" aria-label="启用开播提醒" checked={reminders.enabled} disabled={busy} onChange={e=>setReminders({...reminders,enabled:e.target.checked})}/></label>
               <fieldset className="reminder-options" disabled={busy||!reminders.enabled}>
                 <legend>范围与方式</legend>
                 <label className="revenue-field">弹出位置<select aria-label="开播提醒弹出位置" value={reminders.position} onChange={e=>setReminders({...reminders,position:e.target.value as LiveReminderPosition})}>

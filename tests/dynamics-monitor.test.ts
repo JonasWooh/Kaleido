@@ -55,17 +55,18 @@ async function setup({ store = new MemoryStore(), gateway = new FakeGateway(), f
   // `nav`: what the login check finds after a "not logged in": the login expired (as in auth.ts, the account change is
   // announced before the check settles), or it stands.
   const clock = { now: 1_000_000 }, account = { uid: 10, rejections: 0, nav: 'expired' as 'expired' | 'stands' }, notices: DynamicNotice[] = [], states: DynamicsState[] = [], resolved: number[] = []
+  const systemNotices: DynamicNotice[] = []
   const uids: Record<number, number> = { 1: 1001, 2: 1002, 3: 1003 }
   const monitor: DynamicsMonitor = new DynamicsMonitor({ gateway, store, uid: () => account.uid, ...(batch ? { resolveUids: batch } : {}), ...(detail ? { detail } : {}),
     ...(ensureChecked ? { ensureChecked } : {}),
     resolveUid: async roomId => { resolved.push(roomId); if (!uids[roomId]) throw Error('没有这个房间'); return uids[roomId] },
-    publish: state => states.push(state), notify: notice => notices.push(notice),
+    publish: state => states.push(state), notify: (notice, system) => { notices.push(notice); if (system) systemNotices.push(system) },
     loginRejected: async () => { account.rejections++; await Promise.resolve(); if (account.nav === 'expired') { account.uid = 0; monitor.accountChanged() } },
     now: () => clock.now, random: () => 0.5, autoPoll: false, pause: async () => {}, publishMs: 0, log: () => {} })
   monitor.configure(settings)
   monitor.setFavorites(favorites)
   await settle()
-  return { monitor, gateway, store, clock, account, notices, states, resolved, uids, advance: (ms: number) => { clock.now += ms } }
+  return { monitor, gateway, store, clock, account, notices, systemNotices, states, resolved, uids, advance: (ms: number) => { clock.now += ms } }
 }
 /** The baseline round: the first page has these items. */
 async function baseline(f: Awaited<ReturnType<typeof setup>>, items: DynamicItem[] = [item(100, 1001), item(99, 9999)], baselineId = '100') {
@@ -1206,4 +1207,21 @@ test('statistics timestamps are bounded to the retained feed', async () => {
   expect(ids.length).toBe(300)
   expect(new Set(f.monitor['statAt'].keys())).toEqual(new Set(ids))
   f.monitor.dispose()
+})
+
+test('in-app-only favorites are removed before summarising a mixed notification, including large offline batches', async () => {
+  const f = await setup()
+  await baseline(f)
+  const g = await setup({ store: f.store, settings: { ...ON, system: true },
+    favorites: [{ ...FAVORITES[0], appOnly: true }, { ...FAVORITES[1], live: false }] })
+  g.gateway.count = 22
+  g.gateway.pages[''] = page([...Array.from({ length: 21 }, (_, i) => item(122 - i, 1001)), item(101, 1002), item(100, 1001)], { baseline: '122' })
+  await g.monitor.poll()
+  expect(g.notices[0]).toEqual({ count: 22, authors: 2, summary: true, items: [] })
+  expect(g.systemNotices).toEqual([{ count: 1, authors: 1, summary: true, items: [expect.objectContaining({ id: '101' })] }])
+  g.gateway.count = 1
+  g.gateway.pages[''] = page([item(123, 1001), item(122, 1001)], { baseline: '123' })
+  await g.monitor.poll()
+  expect(g.notices).toHaveLength(2)
+  expect(g.systemNotices).toHaveLength(1)
 })

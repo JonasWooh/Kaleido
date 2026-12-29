@@ -38,6 +38,7 @@ import { closeTopPanel } from './FloatingPanel'
 import { dismissAll, dismissTop } from './dismissStack'
 import { focusRoomComposer, openWallSend } from './composerFocus'
 import { assignPlayers, setPlayerOpen } from './playerOpen'
+import { ReminderSettings } from './favorites'
 import { PopMenu } from './PopMenu'
 import { ConfirmActions } from './ConfirmActions'
 import { readLogoutImpact, sameAuth } from './account'
@@ -743,6 +744,7 @@ export default function App() {
     <AssetsProvider enabled={rooms.length > 0}>
       <PaymentLockProvider uid={auth?.loggedIn ? auth.user.uid : 0}>
       <UpdateProvider settings={settings}>
+      <ReminderSettings.Provider value={settings}>
       <div className={`app${focused !== undefined ? ' is-focus' : ''}${wallActive ? ' is-wall' : ''}`} onPointerDownCapture={event => {
         // The focus stage's code is fetched as the press begins, so the click does not wait for it.
         const control = (event.target as Element).closest?.('.focus-toggle, .focus-exit')
@@ -933,6 +935,7 @@ export default function App() {
         <ImageViewer />
         <TitleTooltip />
       </div>
+      </ReminderSettings.Provider>
       </UpdateProvider>
       </PaymentLockProvider>
     </AssetsProvider>

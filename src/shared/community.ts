@@ -101,6 +101,10 @@ export interface FavoriteRoom {
   roomId: number; name: string
   /** false: this favorite's dynamics are not reminded or counted as unread. Absent means watched. */
   dynamics?: boolean
+  /** false also silences the opened-room scope for this streamer. */
+  live?: boolean
+  /** Keep both kinds of reminders inside the app, even when background notifications are enabled. */
+  appOnly?: boolean
 }
 export interface InteractionNotice {
   id: string; roomId: number; ts: number; uid: number; name: string

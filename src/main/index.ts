@@ -489,10 +489,10 @@ app.whenReady().then(() => {
         send(IPC.roomStatus, status)
       }
     },
-    notify: (notice) => {
+    notify: (notice, allowSystem) => {
       if (!mainWindow || mainWindow.isDestroyed()) return
       mainWindow.webContents.send(IPC.liveStarted, notice)
-      if (!settings.get().liveReminders.system || mainWindow.isFocused() || !Notification.isSupported()) return
+      if (!allowSystem || !settings.get().liveReminders.system || mainWindow.isFocused() || !Notification.isSupported()) return
       showNotification(`${notice.name} 开播了`, notice.title || `直播间 ${notice.roomId}`,
         () => mainWindow?.webContents.send(IPC.liveOpen, notice.roomId))
     },
@@ -520,14 +520,14 @@ app.whenReady().then(() => {
       const payload = dynamicsPush.payload(state)
       if (mainWindow && !mainWindow.isDestroyed() && payload !== undefined) mainWindow.webContents.send(IPC.dynamicsChanged, payload)
     },
-    notify: (notice) => {
+    notify: (notice, system) => {
       if (!mainWindow || mainWindow.isDestroyed()) return
       mainWindow.webContents.send(IPC.dynamicsNotice, notice)
-      if (!settings.get().dynamicReminders.system || mainWindow.isFocused() || !Notification.isSupported()) return
-      showNotification(noticeTitle(notice), noticeBody(notice), () => mainWindow?.webContents.send(IPC.dynamicsOpen))
+      if (!system || mainWindow.isFocused() || !Notification.isSupported()) return
+      showNotification(noticeTitle(system), noticeBody(system), () => mainWindow?.webContents.send(IPC.dynamicsOpen))
     },
   })
-  // One favorites list for both monitors; the live monitor validates it and ignores the dynamics field.
+  // Both monitors validate the same favorites before updating their own subscriptions.
   handle(IPC.liveWatch, (favorites: unknown) => {
     const snapshots = liveMonitor.setFavorites(favorites)
     dynamics.setFavorites(favorites)

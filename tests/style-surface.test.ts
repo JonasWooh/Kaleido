@@ -116,7 +116,7 @@ describe('quiet surfaces', () => {
     // its fallback; a fallback does not make a misspelt name right. Set by tokens.css and the other sheets, or here: the
     // properties components write on an element, each with the file that writes it.
     const RUNTIME: Record<string, string> = {
-      '--at': 'Segmented.tsx', '--count': 'Segmented.tsx', '--n': 'PopMenu.tsx', '--i': 'GiftTicker.tsx', '--cols': 'DynamicCard.tsx',
+      '--at': 'Segmented.tsx', '--count': 'Segmented.tsx', '--n': 'ChatItem.tsx', '--i': 'GiftTicker.tsx', '--cols': 'DynamicCard.tsx',
       '--bubble': 'ChatItem.tsx', '--bubble-dark-image': 'ChatItem.tsx', '--bubble-dark-slice': 'ChatItem.tsx', '--bubble-dark-width': 'ChatItem.tsx',
       '--bubble-dark-background': 'ChatItem.tsx', '--bubble-light-image': 'ChatItem.tsx', '--bubble-light-slice': 'ChatItem.tsx',
       '--bubble-light-width': 'ChatItem.tsx', '--bubble-light-background': 'ChatItem.tsx',

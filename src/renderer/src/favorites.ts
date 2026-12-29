@@ -1,8 +1,10 @@
 import type { FavoriteRoom } from '@shared/community'
-import { useEffect, useState } from 'react'
+import type { AppSettings } from '@shared/types'
+import { createContext, useEffect, useState } from 'react'
 import { normalizeFavorites } from '../../shared/favorites'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 export { normalizeFavorites } from '../../shared/favorites'
+export const ReminderSettings = createContext<Pick<AppSettings, 'liveReminders' | 'dynamicReminders'> | undefined>(undefined)
 const KEY=STORAGE_KEYS.favorites
 const CHANGED='favorite-rooms-changed'
 export function readFavorites(): FavoriteRoom[] {
