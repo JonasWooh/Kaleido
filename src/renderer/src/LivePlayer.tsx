@@ -1,4 +1,4 @@
-import { DEFAULT_QN, NO_PICTURE_STATUS, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, type PlayerUiState, streamUrl, shiftUrl, shiftListUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
+import { DEFAULT_QN, NO_PICTURE_STATUS, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, type PlayerUiState, type ShiftRate, streamUrl, shiftUrl, shiftListUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
 import { sleepLevel } from '@shared/sleep'
 import type { LiveStatus } from '@shared/types'
 import type Mpegts from 'mpegts.js'
@@ -12,8 +12,8 @@ import {
 import { errorMessage, toast } from './toasts'
 import { shiftTimeline, useShiftTape } from './recorder'
 import { claimMediaKeys, followSystemPause, onMac } from './mediaKeys'
-import { watchShift, type ShiftPosition } from './shiftPlayback'
-import { livePlace, ShiftClock, SHIFT_MIN_MS } from '@shared/shift-scale'
+import { finishReopenedRecording, watchShift, type ShiftPosition } from './shiftPlayback'
+import { atLiveEdge, livePlace, ShiftClock, SHIFT_MIN_MS } from '@shared/shift-scale'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
 import { awaitPlaybackStart } from './playbackStart'
 import { playRound, ROUND_START_TIMEOUT_MS } from './roundPlayback'
@@ -108,9 +108,15 @@ export class LiveMediaSource extends MediaSource {
     this.addEventListener('sourceopen', () => { try { this.duration = Infinity } catch { /* keep the default */ } }, { once: true })
   }
 }
-function attachLive(player: Mpegts.Player, el: HTMLVideoElement): void {
+class RecordedMediaSource extends LiveMediaSource {
+  constructor() {
+    super()
+    finishReopenedRecording(this)
+  }
+}
+function attachLive(player: Mpegts.Player, el: HTMLVideoElement, source = LiveMediaSource): void {
   const original = window.MediaSource
-  window.MediaSource = LiveMediaSource
+  window.MediaSource = source
   try { player.attachMediaElement(el) } finally { window.MediaSource = original }
 }
 
@@ -218,6 +224,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   // Every position, including one kept while paused, belongs to a single broadcast.
   const tape = useShiftTape(roomId)
   const [shift, setShift] = useState<ShiftTarget>()
+  const [shiftRate, setShiftRate] = useState<ShiftRate>(1)
   const shiftRef = useRef(shift); shiftRef.current = shift
   const shiftNow = useRef<number>(undefined)
   const [shiftSeen, setShiftSeen] = useState<ShiftPosition>()
@@ -232,12 +239,28 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     shiftRef.current = target
     shiftNow.current = undefined
     if (target) setShiftNotice(undefined)
+    if (!target || target.tape !== shift?.tape) setShiftRate(1)
     setShiftSeen(undefined)
     setShift(target)
   }
   // Going offline while looking back must not tear the decoder down. A different tape invalidates even a pause.
   const expired = shift !== undefined && shift.tape !== tape
   const sourceStatus = shift ? undefined : liveStatus
+
+  // The speed belongs to this room's replay, across pauses, seeks and file changes.
+  // Never make it a dependency of the decoder: a change must not reopen the stream.
+  useEffect(() => {
+    const el = video.current
+    if (!shift || !el || phase !== 'playing' || shiftRate === 1) return
+    el.playbackRate = shiftRate
+    return () => { el.playbackRate = 1 }
+  }, [shift, phase, shiftRate])
+  useEffect(() => {
+    if (!shift || shiftRef.current !== shift || shiftRate === 1 || !shiftSeen?.moving ||
+      liveStatus !== 1 || phase !== 'playing' || !wanted || !requested) return
+    const timeline = shiftTimeline(roomId)
+    if (timeline?.tape === shift.tape && atLiveEdge(timeline, shiftSeen.at, Date.now())) lookBack(undefined)
+  }, [roomId, wanted, requested, liveStatus, phase, shift, shiftSeen, shiftRate])
   const nextAlternate = useRef<string>(undefined)
   const retries = useRef(new StreamRetries())
   /** Set by the connection in use: ends it as a failed stream, from the watch on the buffer further down. */
@@ -485,7 +508,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           // picture: the watch further down puts the live picture back once that has been played.
           player.on(mpegts.Events.LOADING_COMPLETE, () => { sent = true })
           applyVolume(el)
-          attachLive(player, el)
+          attachLive(player, el, RecordedMediaSource)
           player.load()
           await playRecording(() => player!.play())
           return
@@ -822,6 +845,17 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         if (!command.value || (enhancementAllowed && visible)) { setInterpolating(command.value); setChainFailure(undefined) }
         break
       case 'compare': setComparing(command.value); break
+      case 'shift-rate': {
+        if (!shift || command.tape !== shift.tape || command.value === shiftRate) break
+        // Anchor the new slope at the shown frame, not the previous once-a-second report.
+        const el = video.current
+        if (phase === 'playing' && el && shiftSeen) {
+          shiftNow.current = shiftSeen.startMs + el.currentTime * 1000
+          setShiftSeen({ ...shiftSeen, at: shiftNow.current, when: Date.now(), moving: shiftSeen.moving && !el.paused && !el.seeking })
+        }
+        setShiftRate(command.value)
+        break
+      }
       case 'shift':
         if (command.value === null) { if (shift && command.tape === shift.tape) lookBack(undefined) }
         // The same place asked for again is still a place to go to: the picture has moved on from it since.
@@ -832,8 +866,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   useEffect(() => window.api.player.onCommand(command => commands.current(command)), [])
   // 回看, as the bar is told: where the picture was last seen while it plays; otherwise the place it is paused at or on
   // its way to.
-  const shiftReport = (asked: ShiftTarget): NonNullable<PlayerUiState['shift']> => phase === 'playing' && shiftSeen ? { ...shiftSeen, tape: asked.tape }
-    : { tape: asked.tape, at: shiftNow.current ?? asked.at, when: Date.now(), moving: false, ...(wanted && phase !== 'paused' ? { jump: true } : {}) }
+  const shiftReport = (asked: ShiftTarget): NonNullable<PlayerUiState['shift']> => phase === 'playing' && shiftSeen ? { ...shiftSeen, tape: asked.tape, rate: shiftRate }
+    : { tape: asked.tape, rate: shiftRate, at: shiftNow.current ?? asked.at, when: Date.now(), moving: false, ...(wanted && phase !== 'paused' ? { jump: true } : {}) }
   useEffect(() => {
     const state: PlayerUiState = { roomId, phase, message, qualities, current, requestedQuality: qn, audioOnly, soundOnly: soundOnly && !audioOnly, volume, latency, buffer, starting, round, stream, enhancement, interpolation, comparing: processed && comparing, videoSize,
       ...(shift !== undefined ? { shift: shiftReport(shift) } : {}), shiftNotice }
@@ -841,7 +875,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     // the other windows.
     acceptPlayerUi(state)
     void window.api.player.reportUi(state).catch(() => {})
-  }, [roomId, phase, message, qualities, current, qn, audioOnly, soundOnly, level, listening, latency, buffer, starting, round, stream, enhancement, interpolation, processed, comparing, videoSize, shift, shiftSeen, shiftNotice])
+  }, [roomId, phase, message, qualities, current, qn, audioOnly, soundOnly, level, listening, latency, buffer, starting, round, stream, enhancement, interpolation, processed, comparing, videoSize, shift, shiftSeen, shiftRate, shiftNotice])
   // Nothing to compare with once the processed picture is gone: the next one starts on itself, not on the original.
   useEffect(() => { if (!processed) setComparing(false) }, [processed])
   const enhanced = processed && !comparing

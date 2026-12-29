@@ -1,5 +1,5 @@
 import { clock, type ShiftPiece, type ShiftTimeline } from './recorder'
-import { SHIFT_LIVE_MS } from './player'
+import { SHIFT_LIVE_MS, type ShiftRate } from './player'
 
 /**
  * 回看: how the bar over a picture lays out what can be looked back into. Nothing here touches the page.
@@ -278,6 +278,15 @@ export function crossed(view: ShiftView, before: number, after: number): ShiftVi
 }
 
 /** Where a picture that looks back is by `now`: it moves on from where it last said it was while it plays. */
-export function shiftPosition(shift: { at: number; when: number; moving: boolean }, now: number): number {
-  return shift.at + (shift.moving ? Math.max(0, Math.min(now - shift.when, 3000)) : 0)
+export function shiftPosition(shift: { at: number; when: number; moving: boolean; rate?: ShiftRate }, now: number): number {
+  return shift.at + (shift.moving ? Math.max(0, Math.min(now - shift.when, 3000)) * (shift.rate ?? 1) : 0)
+}
+
+/** The same live region as End / a seek to the right. A stopped or stale writer
+ * cannot tell us that the decoder has caught up. Do not jump across a gap. */
+export function atLiveEdge(timeline: ShiftTimeline, at: number, now: number): boolean {
+  const last = timeline.pieces.at(-1)
+  if (!timeline.growing || timeline.over || !last || now < last.end) return false
+  if (now - last.end + Math.max(0, last.to - at) > SHIFT_LIVE_MS) return false
+  return at >= (timeline.pieces.findLast(piece => piece.gap)?.from ?? timeline.pieces[0].from)
 }

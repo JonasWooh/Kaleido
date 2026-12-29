@@ -80,7 +80,7 @@ test('video controls, seek, capture and shared replay have different scenarios',
   expect(forChanges(['src/main/recorder/fmp4.ts'])).toEqual(['shifthls'])
   expect(forChanges(['src/main/recorder/service.ts'])).toEqual(['startup'])
   expect(forChanges(['src/renderer/src/PlayerSeek.tsx'])).toEqual(['seek'])
-  expect(forChanges(['src/renderer/src/PlayerChrome.tsx'])).toEqual(['hoverplayer', 'seek'])
+  expect(forChanges(['src/renderer/src/PlayerChrome.tsx'])).toEqual(['hoverplayer', 'shiftspeed', 'seek'])
   expect(forChanges(['src/renderer/src/MonitorWall.tsx'])).toEqual(['hover', 'wall', 'hoverplayer'])
   expect(forChanges(['src/renderer/src/PlayerVolume.tsx'])).toEqual(['interaction', 'hoverplayer'])
   expect(forChanges(['src/renderer/src/mediaKeys.ts'])).toEqual(['shift'])

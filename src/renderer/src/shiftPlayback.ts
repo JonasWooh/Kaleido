@@ -1,5 +1,26 @@
 import { STARVED_MS } from './streamRetry'
 
+/**
+ * The FLV reader signals the end when the last bytes have been sent. An
+ * updateend still queued in the muxer can append the last audio or video
+ * samples after that, reopening the MediaSource. Signal the end of this
+ * finite source again once both tracks finish, so Chromium plays the tail.
+ * Each seek and each new recording uses a different source.
+ */
+export function finishReopenedRecording(source: MediaSource): void {
+  const finish = (): void => {
+    if (source.readyState !== 'open') return
+    for (const track of source.sourceBuffers) {
+      if (track.updating) {
+        track.addEventListener('updateend', finish, { once: true })
+        return
+      }
+    }
+    source.endOfStream()
+  }
+  source.addEventListener('sourceended', () => source.addEventListener('sourceopen', finish), { once: true })
+}
+
 export interface ShiftPosition { at: number; when: number; moving: boolean; startMs: number }
 
 /**
