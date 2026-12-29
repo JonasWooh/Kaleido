@@ -16,4 +16,4 @@ const WALL_ONLY_MESSAGE_LIMIT = constant('src/shared/messageMemory.ts', 'WALL_ON
 /** Rows per chunk of a column's list. */
 const CHUNK_ROWS = constant('src/renderer/src/MessageRows.tsx', 'CHUNK_ROWS')
 
-module.exports = { LIVE_RENDER_LIMIT, WALL_ONLY_MESSAGE_LIMIT, CHUNK_ROWS }
+module.exports = { constant, LIVE_RENDER_LIMIT, WALL_ONLY_MESSAGE_LIMIT, CHUNK_ROWS }

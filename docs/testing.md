@@ -217,3 +217,13 @@ GPU 增强、性能研究、真实公开源验证仍是按需专项，不属于�
 补帧的探针是 `bun tests/research/interpolation-probe.cjs [--seconds=5]`：先跑仿直播画面（噪点、软边、平坦区域上的小细节、不动的字幕），量中间帧是否闪烁：清晰度与真实帧之比、是否在前后两帧的「路」上，以及和各档超分串联时的耗时、输出帧率和是否降档（`--scenes` 只跑这一部分，再加 `--light` 则不读回画面，只看帧率和耗时）；再用应用自己的补帧代码在这台电脑的显卡上跑，一个带花纹的方块按已知速度移动，记录输出帧率、每对帧耗时，以及中间帧里方块的位置（应在前后两帧正中）和大小（应与真实帧一样），以此区分「按运动补帧」和「两帧叠加」。也测超出搜索范围的运动、整幅平移和显示器刷新率不够时的拒绝。窗口不显示，不访问网络，结果写入 `test-results/interpolation/report.json`，并存两张中间帧的局部截图。
 
 `tests/research/rife-probe.cjs` 量一个 RIFE 的 ONNX 模型在本机 WebGPU 上算一对帧要多久。它需要的推理库（`bun add -d onnxruntime-web`，测完再移除）和模型文件都不在仓库里，文件头写了怎么准备；结果写入 `test-results/interpolation/rife-report.json`。
+
+### 百万条记录与连续播放
+
+`archive-watch` 是自选的[离屏长测](../tests/research/archive-watch.cjs)。在临时目录生成本地视频和 SQLite 库，模拟持续写入。每组搜索逐页核对记录序号，再关闭面板检查内存。末尾核对数据库逐房计数、视频元素与活动连接归零、WAL 清空。只在测试进程采样前请求垃圾回收，实际程序没有定时回收。
+
+```sh
+KALEIDO_WATCH_ROOMS=1 KALEIDO_WATCH_SEED=1000000 KALEIDO_WATCH_RATE=8 KALEIDO_WATCH_PAGES=100 KALEIDO_WATCH_SECONDS=35 KALEIDO_WATCH_INTERVAL=15 bun run test:integration -- --suite=archive-watch
+```
+
+`RATE` 是每房每秒条数，`PAGES` 是每轮页数，`SECONDS` 是建库后的时长，`INTERVAL` 是两轮开始时间的间隔。并行录像用 `KALEIDO_WATCH_RECORDINGS=2`，不得超过房间数。把 `KALEIDO_UI_SHOTS` 指向每次试验独立目录，保存截图和 `samples.jsonl`。未指定时只写 `test-results/archive-watch` 下的采样日志。测量从发起查询或翻页到结果挂载后两个显示帧，另记数据库保存和查询的往返时间。多路离屏环境、真实显卡和公网直播各自记录。

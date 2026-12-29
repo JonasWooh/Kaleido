@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { exportHeader, exportLine, ftsQuery, indexedFields, indexText, findMoments, MAX_MOMENTS, MAX_SESSION_MS, MAX_SESSION_POINTS, MAX_SESSIONS, SESSION_GAP_MS, SessionBuilder, validExportOptions } from '../src/shared/history'
+import { HISTORY_HIT_LIMIT, joinHistoryPage, type HistoryWindow } from '../src/renderer/src/historyWindow'
 import type { ChatEvent } from '../src/shared/types'
 
 const danmaku = (ts: number, text = '你好', uid = 1): ChatEvent => ({ kind: 'danmaku', id: `d${ts}`, roomId: 1, ts, uid, uname: `u${uid}`, text, guardLevel: 0, isAdmin: false })
@@ -174,4 +175,33 @@ test('a session lists its moments with the record to show, and leaves them out w
   for (let minute = 0; minute < 20; minute++) paid.add(danmaku(start + minute * 60_000, 'x', 1), minute + 1)
   for (let i = 0; i < 80; i++) paid.add({ kind: 'superchat', id: `s${i}`, roomId: 1, ts: start + 10 * 60_000 + i, uid: 4, uname: '乙', text: 'x', price: 30 }, 100 + i)
   expect(paid.finish()[0].moments).toEqual([])
+})
+
+test('search keeps a bounded contiguous window and the original ceiling through partial pages in both directions', () => {
+  const query = { text: '你好' }
+  const page = (first: number, length: number) => Array.from({ length }, (_, n) => {
+    const seq = first - n
+    return { seq, roomId: 1, roomName: '房间', event: danmaku(seq) }
+  })
+  let result: HistoryWindow | undefined
+  let top = 10_000
+  for (let i = 0; i < 80; i++) {
+    const length = (i * 7) % 50 + 1
+    result = joinHistoryPage(query, { hits: page(top, length), before: top - length + 1, hasMore: true, indexing: false }, result)
+    top -= length
+    expect(result.hits.length).toBeLessThanOrEqual(HISTORY_HIT_LIMIT)
+    expect(result.older?.cursor).toBe(top + 1)
+    expect(result.newest).toBe(10_000)
+  }
+  expect(result!.hits).toEqual(page(top + HISTORY_HIT_LIMIT, HISTORY_HIT_LIMIT))
+  const held = result!
+  const exhausted = joinHistoryPage(query, { hits: [], hasMore: false, indexing: false }, held)
+  expect(exhausted.older).toBeUndefined()
+  const continued = joinHistoryPage(query, { hits: [], after: held.newer!.cursor + 90, hasMore: true, indexing: false }, exhausted, true)
+  expect(continued.newer?.idle).toBeTrue()
+  expect(continued.hits).toEqual(held.hits)
+  const newer = joinHistoryPage(query, { hits: page(held.newer!.cursor + 18, 18), after: held.newer!.cursor + 18, hasMore: true, indexing: false }, exhausted, true)
+  expect(newer.older?.cursor).toBe(newer.hits.at(-1)?.seq)
+  expect(newer.hits).toEqual(page(top + HISTORY_HIT_LIMIT + 18, HISTORY_HIT_LIMIT))
+  expect(newer.newest).toBe(10_000)
 })

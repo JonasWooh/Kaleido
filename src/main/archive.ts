@@ -216,23 +216,28 @@ export class ArchiveStore {
     const range = roomId === undefined ? db.prepare('SELECT (SELECT MIN(seq) FROM events) AS low, (SELECT MAX(seq) FROM events) AS high').get()
       : db.prepare('SELECT (SELECT MIN(seq) FROM events WHERE room = ?) AS low, (SELECT MAX(seq) FROM events WHERE room = ?) AS high').get(roomId, roomId)
     if (range?.low == null || range.high == null) return { hits: [], hasMore: false, indexing }
-    const low = Number(range.low)
+    const newer = query.after !== undefined
+    if (newer && (!Number.isSafeInteger(query.after) || query.after! <= 0 || query.after! >= before)) throw new Error('无效的搜索范围')
+    const low = Math.max(Number(range.low), newer ? query.after! + 1 : 1)
+    const high = Math.min(before, Number(range.high) + 1)
     // The index outside, in its own order (CROSS JOIN keeps SQLite from turning it round); each match is one step in
     // the records' primary key. The JSON test keeps a damaged record from failing the whole query.
     const stretch = db.prepare(`SELECT f.rowid AS seq, e.room, e.payload, n.name FROM events_fts f CROSS JOIN events e ON e.seq = f.rowid
       LEFT JOIN room_names n ON n.room = e.room
       WHERE f.events_fts MATCH ? AND f.rowid < ? AND f.rowid >= ?${roomId === undefined ? '' : ' AND e.room = ?'}${kinds === undefined ? ''
         : " AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload, '$.kind') END IN (SELECT value FROM json_each(?))"}
-      ORDER BY f.rowid DESC`)
+      ORDER BY f.rowid ${newer ? 'ASC' : 'DESC'}`)
     const filters = [...(roomId === undefined ? [] : [roomId]), ...(kinds === undefined ? [] : [kinds])]
     const hits: HistorySearchHit[] = []
     const started = performance.now()
-    let high = Math.min(before, Number(range.high) + 1), span = firstSpan, cursor: number | undefined
-    while (high > low) {
-      const from = Math.max(low, high - span), began = performance.now()
-      for (const found of stretch.iterate(match, high, from, ...filters)) {
+    let edge = newer ? low : high, span = firstSpan, cursor: number | undefined
+    while (newer ? edge < high : edge > low) {
+      const from = newer ? edge : Math.max(low, edge - span)
+      const to = newer ? Math.min(high, edge + span) : edge
+      const began = performance.now()
+      for (const found of stretch.iterate(match, to, from, ...filters)) {
         const seq = Number(found.seq)
-        if (hits.length >= SEARCH_PAGE) { cursor = seq + 1; break }
+        if (hits.length >= SEARCH_PAGE) { cursor = newer ? seq - 1 : seq + 1; break }
         let event: ChatEvent
         try { event = JSON.parse(String(found.payload)) as ChatEvent } catch { continue }
         if (query.uid && !('uid' in event && event.uid === query.uid)) continue
@@ -240,17 +245,19 @@ export class ArchiveStore {
         hits.push({ seq, roomId: Number(found.room), roomName: String(found.name ?? ''), event })
       }
       if (cursor !== undefined) break
-      high = from
+      edge = newer ? to : from
       if (hits.length >= SEARCH_PAGE || performance.now() - started >= budget) break
       const took = performance.now() - began
       if (took < budget / 16) span = Math.min(MAX_SEARCH_SPAN, span * 2)
       else if (took > budget / 2) span = Math.max(firstSpan / 10, Math.floor(span / 2))
     }
-    if (cursor === undefined && high > low) cursor = high
+    if (newer) hits.reverse() // The list is always newest first.
+    if (cursor === undefined && (newer ? edge < high : edge > low)) cursor = newer ? edge - 1 : edge
     if (cursor === undefined) return { hits, hasMore: false, indexing }
     // Of any room: everything saved since that record has been looked through.
-    const reached = Number(db.prepare(`SELECT ${EVENT_TIME} AS ts FROM events WHERE seq >= ? ORDER BY seq LIMIT 1`).get(cursor)?.ts ?? 0)
-    return { hits, hasMore: true, before: cursor, ...(reached > 0 ? { reached } : {}), indexing }
+    const reached = Number(db.prepare(`SELECT ${EVENT_TIME} AS ts FROM events WHERE seq ${newer ? '<=' : '>='} ?
+      ORDER BY seq ${newer ? 'DESC' : 'ASC'} LIMIT 1`).get(cursor)?.ts ?? 0)
+    return { hits, hasMore: true, ...(newer ? { after: cursor } : { before: cursor }), ...(reached > 0 ? { reached } : {}), indexing }
   }
 
   /**

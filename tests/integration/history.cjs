@@ -85,6 +85,7 @@ exports.run = async ({ ui, data, room, send, join, reload, win, image, settingsS
   assert.equal(data.historySearches.at(-1).before, 600)
   assert.equal(await ui.evaluate('document.querySelector(".history-tools").textContent.includes("暂无")'), false)
 
+  await checkSearchWindow(ui, data)
   // A hit shown in its column: the list becomes the records around it, with the hit in the middle; paging further up
   // continues from there, and 回到最新 returns to the live list.
   const shown = []
@@ -382,4 +383,48 @@ async function checkChunkGaps(ui, send) {
     })()`)
     assert.deepEqual(gaps, [[normal, normal], [compact, compact]], 'spacing within and across chunks: ' + JSON.stringify({ before, after }))
   }
+}
+
+async function checkSearchWindow(ui, data) {
+  let high = 1200
+  const load = async () => {
+    await ui.fill('[aria-label=搜索内容]', '直播')
+    await ui.evaluate('document.querySelector(".history-search").requestSubmit()')
+  }
+  data.searchResult = query => {
+    const newer = query.after !== undefined
+    const first = newer ? query.after + 50 : (query.before ?? high + 1) - 1
+    if (newer) assert.equal(query.before, 1201, 'paging up never includes later writes')
+    const hits = Array.from({ length: 50 }, (_, index) => {
+      const seq = first - index
+      return { roomId: 456, roomName: '直播间', seq, event: { kind: 'danmaku', uname: '观众', id: 'test' + seq, roomId: 456, ts: seq,
+        text: '直播 ' + seq + ' 这是段比较长的内容'.repeat(seq % 11) } }
+    })
+    return { hits, hasMore: newer ? first < 1200 : first > 50, ...(newer ? { after: first } : { before: first - 49 }), indexing: false }
+  }
+  const list = '.history-hits'
+  const verify = async (top, count) => {
+    await ui.wait(`document.querySelector('.history-hits > li')?.dataset.seq==='${top}' && document.querySelectorAll('.history-hit').length===${count}`)
+    const rows = await ui.evaluate("[...document.querySelectorAll('.history-hits > li')].map(row=>Number(row.dataset.seq))")
+    assert.deepEqual(rows, Array.from({ length: count }, (_, i) => top - i))
+  }
+  const step = async (newer, top, count) => {
+    const button = newer ? '.history-newer' : '.history-older'
+    const seq = await ui.evaluate(`(()=>{const b=document.querySelector('${button}');b.scrollIntoView({block:'nearest',behavior:'instant'})
+      const r=document.querySelector('${list} > li:${newer ? 'first' : 'last'}-child');return [r.dataset.seq,r.getBoundingClientRect().top]})()`)
+    await ui.click(button)
+    await verify(top, count)
+    const y = await ui.evaluate(`document.querySelector('.history-hits > li[data-seq="${seq[0]}"]').getBoundingClientRect().top`)
+    assert(Math.abs(y - seq[1]) <= 1, 'search boundary moved while paging ' + (newer ? 'up' : 'down') + ': ' + [seq[0], seq[1], y])
+  }
+  await load()
+  await verify(1200, 50)
+  await ui.settled('.floating-panel:has(.history-tools)')
+  high += 400
+  for (let i = 1; i < 7; i++) await step(false, Math.min(1200, 1350 - i * 50), Math.min(200, 50 * (i + 1)))
+  for (let i = 1; i <= 3; i++) await step(true, 1050 + i * 50, 200)
+  assert.equal(await ui.evaluate("document.querySelector('.history-newer')"), null)
+  data.searchResult = undefined
+  await load()
+  await ui.wait('document.querySelectorAll(".history-hit").length===1')
 }
