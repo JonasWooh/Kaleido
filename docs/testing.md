@@ -32,7 +32,7 @@ bun run dev          # 开发模式手动体验
 
 主进程入口、preload、`shared/ipc.ts`、设置和数据 IPC 跑 `startup`（只有它走真实入口，其他场景的 IPC 由 [app.cjs](../tests/support/app.cjs) 接）。`shared/ipcAccess.ts`（置顶窗能用哪些接口）另跑 `rooms`、`player`、`hoverplayer`、`overlay`、`shift`：这些场景用真实 preload 打开主界面和置顶窗。集成构建编译的主进程模块（`suites.cjs` 的 `INTEGRATION_MODULES`）按用到它的场景选：归档、账本、过滤 Worker 跑 `storage`，账本另跑 `payment`，独轮车和过滤跑 `chat`，置顶窗跑 `rooms`、`player`、`overlay`，小窗跑 `player`。渲染层的 `.ts` 按功能选：消息列表跑 `history`，房间与直播列表跑 `rooms`，监控室和聚焦跑 `player`，导入导出跑 `preferences`。`src/` 下没被任何规则选中的文件至少跑 `startup`（2026-12-17 起；原来主进程核心、preload 和渲染层 `.ts` 改了不跑任何场景）。`tests/changed-suites.test.ts` 检查每个已跟踪的 `src/` 文件都有场景。
 
-每个场景在集成进程里有自己的时限（`suites.cjs` 的 `limitFor`：设计巡检 240 秒，`player` 120 秒，回看各场景 90 秒，其他 45 秒）。`run-tests.cjs` 给整个集成进程的时限是各场景时限之和乘重复次数，再加 30 秒启动；超时时连同子进程一起结束，并写明停在哪个场景。
+每个场景在集成进程里有自己的时限（`suites.cjs` 的 `limitFor`：设计巡检 240 秒，`player` 120 秒，回看各场景 90 秒（倍速另加暂停与追赶用时），其他 45 秒）。`run-tests.cjs` 给整个集成进程的时限是各场景时限之和乘重复次数，再加 30 秒启动；超时时连同子进程一起结束，并写明停在哪个场景。
 
 `bun install` 会启用[推送钩子](../.githooks/pre-push)（已设其他钩子目录时不动）。已有分支只比较远端原提交与本次推送的提交。新分支或本机缺少远端原提交时，从与 `origin/main` 的共同祖先算起。纯文档推送直接跳过。工作区另有代码改动时，钩子用临时目录检查实际推送的提交，共用本机已装的依赖，日志保存在 `test-results/checks/push-<提交号>/`。
 
@@ -105,6 +105,7 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 | `retry` | 对端拒绝连接（同一个文件）：上游断开并对之后的请求一律返回 503；检查三次快速重试后显示带「稍后自动重试」的错误和「重试」按钮，上游恢复并收到联网事件后几秒内自己恢复播放，其间没有多余请求 |
 | `shift` | [FLV 回看](../tests/integration/shift.cjs)。本地录制、跨文件播放、暂停后定位、下播和换场、监控室标记，以及两路同时出声时的媒体键交接、系统暂停键停止拉流和播放键连同声音恢复（暂停键之后从控制条播放又暂停过的，播放键不再恢复）。 |
 | `shiftlive` | [回到最新](../tests/integration/shiftlive.cjs)从录像连接起播。每条连接的时间戳从约 2 毫秒起，播放器自己的连接晚 1.5 秒应答：点下 0.8 秒内出画面（不经录像要等满 1.5 秒），换到自己的连接时画面里读出的帧号逐帧连续、不停顿，之后停录不影响画面。自己的连接晚 3 秒、点下 0.5 秒后停录时，画面停一阵后接上，不重连。`KALEIDO_SHIFTLIVE_DUMP=<文件>` 另存逐帧记录 |
+| `shiftspeed` | [回看倍速](../tests/integration/shiftspeed.cjs)。用 FLV 检查暂停点、倍速切换、进度条、自动和手动回直播。`shiftspeedhls` 用 HLS 做同一组检查，按需单独运行。 |
 | `shifthls` | [HLS 回看](../tests/integration/shifthls.cjs)。验证 fMP4 时间戳、连续分段、停录后播完回直播、双向跨格式播放时不跳过首文件。 |
 | `seek` | [进度条](../tests/integration/seek.cjs)。模拟两小时录像、断口、按住和取消、缩略图缓存、延迟响应、窄栏和矮画面；「后退 10 秒」从直播点按、暂停时连按两次、340 px 下只剩箭头。 |
 | `mac-audio` | 仅在 Mac 点名运行。至少两个可用输出，按系统设备名与浏览器音频输出匹配，依次切换双路本地无声视频的内建、蓝牙及 USB 输出，检查静音、手动暂停、原生暂停恢复、播放进度与连接数。不改系统默认设备，不记录设备名或标识。不能代替真实耳机插拔与系统路由切换听测。 |

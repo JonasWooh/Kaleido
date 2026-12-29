@@ -16,6 +16,8 @@ export const shiftUrl = (roomId: number, at: number, nonce: number | string, own
 export const shiftListUrl = (roomId: number, at: number, since: number, owner: string, tape: string): string => `${STREAM_SCHEME}://shift/${roomId}/list.m3u8?t=${at}&since=${Math.round(since)}&owner=${encodeURIComponent(owner)}&tape=${encodeURIComponent(tape)}`
 /** How close to the end of what is recorded a place asked for counts as the live picture, in milliseconds. */
 export const SHIFT_LIVE_MS = 5000
+export const SHIFT_RATES = [1, 1.25, 1.5] as const
+export type ShiftRate = typeof SHIFT_RATES[number]
 
 /** Bilibili's 原画 (best available). The server answers with the best quality the account may use. */
 export const DEFAULT_QN = 10000
@@ -113,10 +115,10 @@ export interface PlayerUiState {
   comparing?: boolean
   /**
    * 回看: the picture is the room's recording, not its live stream. `at` is where it was on the recording's clock (ms)
-   * at `when` (the clock on the wall); while `moving` it has gone on from there at the speed of time, so whoever draws
+   * at `when` (the clock on the wall); while `moving` it has gone on from there at `rate`, so whoever draws
    * it need not be told more than once a second. `jump`: it is on its way to `at` and shows nothing from there yet.
    */
-  shift?: { tape: string; startMs?: number; at: number; when: number; moving: boolean; jump?: boolean }
+  shift?: { tape: string; rate: ShiftRate; startMs?: number; at: number; when: number; moving: boolean; jump?: boolean }
   /** Brief explanation when a recording ends unexpectedly, also shown outside the decoder's own window. */
   shiftNotice?: string
 }
@@ -134,6 +136,7 @@ export type PlayerCommand = { roomId: number } & (
   | { action: 'compare'; value: boolean }
   /** 回看: play the recording from `value` ms on its clock; `null` goes back to the live stream. */
   | { action: 'shift'; value: number | null; tape: string }
+  | { action: 'shift-rate'; value: ShiftRate; tape: string }
   | { action: 'switch-line'; source: string; host?: string }
   | { action: 'codec'; source: string; value: StreamCodecPreference }
 )

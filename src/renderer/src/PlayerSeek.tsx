@@ -259,7 +259,15 @@ export function PlayerSeek({ timeline, shift, always, onSeek }: {
     const current = state.current
     current.scale = undefined; current.refit = undefined; current.glide = undefined; current.x = -1
     const measure = (): void => {
-      current.width = element.clientWidth
+      const width = element.clientWidth
+      if (width !== current.width) {
+        // A new width changes the coordinate space, not the playback position.
+        // Never glide from an old pixel outside a newly narrowed column.
+        current.width = width
+        current.x = -1
+        current.glide = undefined
+        wake.current?.()
+      }
       pictures.current.height = stage.clientHeight - bar.offsetHeight - TIP_SPACE
       pictures.current.drawn = undefined
     }
@@ -426,5 +434,5 @@ export function ShiftLag({ timeline, shift }: { timeline: ShiftTimeline; shift: 
   }
   const [text, setText] = useState(read)
   useEffect(() => { const timer = setInterval(() => setText(read()), 250); return () => clearInterval(timer) }, [])
-  return <>{text}</>
+  return <>{text}{shift.rate > 1 && ` · ${shift.rate}×`}</>
 }

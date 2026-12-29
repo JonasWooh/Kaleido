@@ -6,7 +6,7 @@ import type { RoomInfo } from '../shared/types'
 import type { ShiftTimeline } from '../shared/recorder'
 import { FADE_MS, validSleep, type SleepTimer } from '../shared/sleep'
 import { PlaybackPolicy } from './playback'
-import { canEnhancePlayer } from '../shared/player'
+import { canEnhancePlayer, SHIFT_RATES } from '../shared/player'
 
 interface Surface extends PlayerSurfaceSpec { window: UiWindow }
 interface Session {
@@ -215,7 +215,8 @@ export class PlayerViewService {
     // The 播放 key brings back only a room it stopped; one already playing is not started again.
     const resume = command.action === 'play' && command.resume === true
     if (resume && (session.requested || this.sleepPaused.has(command.roomId))) return
-    if (!['play', 'pause', 'mute', 'solo', 'catchup', 'audio', 'volume', 'quality', 'latency', 'enhancement', 'interpolation', 'compare', 'switch-line', 'codec', 'shift'].includes(command.action)) return
+    if (!['play', 'pause', 'mute', 'solo', 'catchup', 'audio', 'volume', 'quality', 'latency', 'enhancement', 'interpolation', 'compare', 'switch-line', 'codec', 'shift', 'shift-rate'].includes(command.action)) return
+    if (command.action === 'shift-rate' && (!session.ui?.shift || command.tape !== session.ui.shift.tape || !SHIFT_RATES.includes(command.value))) return
     if (command.action === 'shift') {
       if (typeof command.tape !== 'string' || !command.tape) return
       // A late End from a previous broadcast must not displace the room that is playing now.

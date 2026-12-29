@@ -273,3 +273,19 @@ test('a changed or cancelled sleep timer releases the fade and ignores the old d
   expect(service.state(1)).toMatchObject({ requested: true, listening: true })
   service.dispose()
 })
+
+test('only an active replay accepts its own speed choices, even when paused', () => {
+  const { service, page, spec, attach, commands } = setup()
+  attach(spec(201))
+  const choose = { roomId: 201, action: 'shift-rate', tape: 'concert', value: 1.25 } as const
+  service.command(page as never, choose)
+  service.report(page as never, { roomId: 201, phase: 'paused', shift: { tape: 'concert' } } as never)
+  for (const value of [0, -1, 0.9, 1.4, 2, '1.25', Infinity, NaN]) service.command(page as never, { ...choose, value } as never)
+  service.command(page as never, { ...choose, tape: 'old' })
+  expect(commands()).toEqual([])
+  service.command(page as never, choose)
+  service.command(page as never, { ...choose, value: 1.5 })
+  service.command(page as never, { ...choose, value: 1 })
+  expect(commands()).toEqual([choose, { ...choose, value: 1.5 }, { ...choose, value: 1 }])
+  expect(service.uiState(201)?.phase).toBe('paused')
+})

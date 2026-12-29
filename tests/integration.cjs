@@ -57,6 +57,9 @@ async function run(name, context) {
     return require('./player-integration.cjs')({ ...context, roomIds: Array.from({ length: watch.options.rooms }, (_, i) => 201 + i), research: watch.run })
   }
   if (name === 'motion') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202, 203, 204], research: require('./research/motion.cjs') })
+  if (name === 'shiftspeed' || name === 'shiftspeedhls') return require('./player-integration.cjs')({ ...context,
+    hlsFixture: name === 'shiftspeedhls', roomIds: [201], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
+    research: require('./integration/shiftspeed.cjs').run })
   if (name === 'shift') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202], research: require('./integration/shift.cjs') })
   // 回到最新 from the recording's connection, on connections that each keep their own clock. Eight seconds of numbered
   // pictures: a frame's bytes come round again only after that, longer than any gap between two connections here.

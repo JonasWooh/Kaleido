@@ -144,6 +144,42 @@ module.exports = async ({ win, ui, host, views, port, dir, built, shift }) => {
       assert.ok(fragmentTimes(file).filter(time => time.track === 1)[0].seconds < 0.1, 'its picture begins at zero')
     }
 
+    // FLV remuxes to fMP4. Reproduce the browser's event ordering with two real
+    // fragments: the final append lands after the first endOfStream call.
+    const bytes = readFileSync(tape.parts[0].path)
+    const [, secondAt, thirdAt] = tape.parts[0].segAt
+    const start = bytes.subarray(0, secondAt).toString('base64')
+    const tail = bytes.subarray(secondAt, thirdAt).toString('base64')
+    const result = await host.evaluate(`(async()=>{
+      const { finishReopenedRecording } = await import('/src/shiftPlayback.ts')
+      const source = new MediaSource(), picture = document.createElement('video')
+      finishReopenedRecording(source)
+      const url = URL.createObjectURL(source)
+      const once = (target, name) => new Promise(resolve => target.addEventListener(name, resolve, {once:true}))
+      try {
+        picture.muted = true
+        picture.src = url
+        await once(source, 'sourceopen')
+        const track = source.addSourceBuffer('video/mp4; codecs="avc1.42001f,mp4a.40.2"')
+        track.appendBuffer(Uint8Array.from(atob('${start}'), ch=>ch.charCodeAt(0)))
+        await once(track, 'updateend')
+        source.endOfStream()
+        const first = source.duration
+        track.appendBuffer(Uint8Array.from(atob('${tail}'), ch=>ch.charCodeAt(0)))
+        const reopened = source.readyState
+        await once(track, 'updateend')
+        await new Promise(resolve => requestAnimationFrame(resolve))
+        return { first, reopened, final:source.readyState, duration:source.duration }
+      } finally {
+        picture.removeAttribute('src')
+        picture.load()
+        URL.revokeObjectURL(url)
+      }
+    })()`)
+    assert.equal(result.reopened, 'open')
+    assert.equal(result.final, 'ended')
+    assert.ok(result.duration > result.first + 0.9, 'both fragments reached the media clock')
+
     // A connection's last decoded timestamp is imprecise. Continue with the recorder's next file even
     // when only 20 ms separate the files, or the first decoder reports a time past the seam.
     for (const [before, after, growing] of [[tape, flv, false], [flv, tape, true]]) {
@@ -168,7 +204,7 @@ module.exports = async ({ win, ui, host, views, port, dir, built, shift }) => {
       await until(() => shift.asked.length === count + 2 && looking(), 'the right decoder takes over at the format change', 14_000)
       const [first, second] = shift.asked.slice(count)
       assert.equal(first.hls, before === tape)
-      assert.equal(second.hls, after === tape)
+      assert.equal(second.hls, after === tape, `format handoff at ${boundary}: ${JSON.stringify([first, second])}`)
       assert.equal(second.at, boundary, 'the first file of the new format was not skipped')
       assert.equal(second.startMs, boundary)
       await moving('the first file plays')

@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { canEnhancePlayer, streamLabel, type PlayerUiState, type PlayerVariant, type PlayerCommand } from '@shared/player'
+import { canEnhancePlayer, SHIFT_RATES, streamLabel, type PlayerUiState, type PlayerVariant, type PlayerCommand } from '@shared/player'
 import { backPlace, livePlace, ShiftClock, SHIFT_MIN_MS, qualityAt, shiftPosition } from '@shared/shift-scale'
 import { useShiftTimeline } from './recorder'
 import { PlayerSeek, ShiftLag } from './PlayerSeek'
@@ -139,11 +139,21 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       onChange={event => setLatency(event.target.value as LatencyMode)}>
       {(Object.keys(LATENCY) as LatencyMode[]).map(mode => <option key={mode} value={mode}>{LATENCY[mode].label}</option>)}
     </select>
+  // While replaying the saved quality is read-only. Fold it before the speed selector.
+  const qualityFold = shift ? FOLD_LATENCY : FOLD_QUALITY
+  const speedChoice = (where: 'bar' | 'menu') => shift &&
+    <select {...(where === 'bar' ? barChoice(FOLD_QUALITY) : {})} aria-label="回看倍速" title="回看倍速，追上直播后恢复原速" value={shift.rate}
+      onChange={event => {
+        const rate = SHIFT_RATES.find(v => v === Number(event.target.value))
+        if (rate) send({ action: 'shift-rate', value: rate, tape: shift.tape })
+      }}>
+      {SHIFT_RATES.map(rate => <option key={rate} value={rate}>{rate}×</option>)}
+    </select>
   const quality = qualities.find(q => q.qn === current)
   const qualityLabel = quality ? `清晰度：${quality.name}` : '清晰度'
   const qualityTitle = stream ? `${qualityLabel}（当前直播流：${streamLabel(stream)}）` : qualityLabel
   const qualityChoice = (where: 'bar' | 'menu') => {
-    const props = where === 'bar' ? barChoice(FOLD_QUALITY) : {}
+    const props = where === 'bar' ? barChoice(qualityFold) : {}
     if (shift) return <select {...props} aria-label="清晰度" disabled title={savedQuality ? `${savedQuality}（回看中，清晰度同录像）` : '回看中，清晰度同录像'}>
       <option>{savedQuality ?? '录像'}</option>
     </select>
@@ -190,6 +200,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         title={`缓冲时长：目标 ${buffer.target.toFixed(1)} 秒${stream?.format === 'hls' ? '（HLS 较 FLV 延迟高 1–2 秒）' : ''}`}>
         {buffer.ahead.toFixed(1)}s</span>}
       {hasLatency && latencyChoice('bar')}
+      {speedChoice('bar')}
       {/* 回看: the way back is the one control here that says what it does; the room for it is the latency list's. */}
       {shift
         ? <button type="button" className="shift-live" aria-label={canReturnLive ? '回到最新画面' : '退出回看'} title={canReturnLive ? '回到最新' : '退出回看'} onClick={() => send({ action: 'shift', value: null, tape: shift.tape })}><FastForward size={14}/><span>{canReturnLive ? '回到最新' : '退出回看'}</span></button>
@@ -230,8 +241,11 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         onClick={e => morePanel.current?.toggleAttribute('data-instant', e.detail === 0)}><Ellipsis size={16}/></button>
       <div id={moreId} ref={morePanel} popover="auto" className="player-more-panel" style={morePosition} inert={!moreOpen}
         onBeforeToggle={e => setMoreOpen(e.newState === 'open')}>
-        {moreOpen && (fold >= FOLD_QUALITY || fold >= FOLD_LATENCY && hasLatency) && <div className="player-more-choices">
-          {fold >= FOLD_QUALITY && <label className="player-more-choice">清晰度{qualityChoice('menu')}</label>}
+        {moreOpen && (fold >= qualityFold || fold >= FOLD_LATENCY && hasLatency) && <div className="player-more-choices">
+          {shift && fold >= FOLD_QUALITY && <label className="player-more-choice">回看倍速{speedChoice('menu')}</label>}
+          {fold >= qualityFold && (shift
+            ? <div className="player-more-choice recorded-quality">录像画质<span title={savedQuality}>{savedQuality ?? '同录像'}</span></div>
+            : <label className="player-more-choice">清晰度{qualityChoice('menu')}</label>)}
           {hasLatency && <label className="player-more-choice">延迟模式{latencyChoice('menu')}</label>}
         </div>}
         <button type="button" aria-label="仅听声音" title="不解码画面，流量不变" aria-pressed={audioOnly} onClick={() => { send({action:'audio'}); morePanel.current?.hidePopover() }}><AudioLines size={16}/>{audioOnly ? '恢复画面' : '仅听声音'}</button>

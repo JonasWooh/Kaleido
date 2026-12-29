@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { ShiftTimeline } from '../src/shared/recorder'
-import { backPlace, breakText, crossed, fitScale, hasPreview, lagText, livePlace, outgrown, placeAt, previewSize, ShiftClock, shiftPosition, skipText, stepPlace, stretches, ticks, wallOf, xOf, SHIFT_BACK_MS, SHIFT_BREAK_PX } from '../src/shared/shift-scale'
+import { atLiveEdge, backPlace, breakText, crossed, fitScale, hasPreview, lagText, livePlace, outgrown, placeAt, previewSize, ShiftClock, shiftPosition, skipText, stepPlace, stretches, ticks, wallOf, xOf, SHIFT_BACK_MS, SHIFT_BREAK_PX } from '../src/shared/shift-scale'
 
 // 回看: where things lie on the bar over a picture (src/shared/shift-scale.ts).
 
@@ -253,4 +253,31 @@ test('what the bar says', () => {
   expect(skipText({ ...two.breaks[0], to: day + 625_000 })).toBe('跳过 25 秒')
   expect(skipText({ ...two.breaks[0], to: day + 600_000 + 3_900_000 })).toBe('跳过 1 小时 5 分钟')
   expect(skipText({ ...two.breaks[0], to: day + 600_000 + 7_200_000 })).toBe('跳过 2 小时')
+})
+
+test('the replay clock follows the chosen rate and stops extrapolating if the player goes silent', () => {
+  for (const rate of [1, 1.25, 1.5] as const) {
+    const at = { at: 20_000, when: T0, moving: true, rate }
+    expect(shiftPosition(at, T0 + 400)).toBe(20_000 + 400 * rate)
+    expect(shiftPosition(at, T0 - 100)).toBe(20_000)
+    expect(shiftPosition(at, T0 + 60_000)).toBe(20_000 + 3000 * rate)
+    expect(shiftPosition({ ...at, moving: false }, T0 + 600)).toBe(20_000)
+  }
+})
+
+test('only the current live stretch reaches the edge, regardless of file boundaries', () => {
+  const full = growing(120_000)
+  expect(atLiveEdge(full, 115_700, T0 + 700)).toBeTrue()
+  expect(atLiveEdge(full, 115_699, T0 + 700)).toBeFalse()
+  expect(atLiveEdge(full, 120_000, T0 + 6500)).toBeFalse()
+  expect(atLiveEdge(full, 120_000, T0 - 1000)).toBeFalse()
+  expect(atLiveEdge({ ...full, over: true }, 120_000, T0)).toBeFalse()
+  expect(atLiveEdge({ ...full, growing: false }, 120_000, T0)).toBeFalse()
+  expect(atLiveEdge({ ...full, pieces: [] }, 0, T0)).toBeFalse()
+  const next = { from: 120_000, to: 121_000, end: T0 + 1000 }
+  full.pieces.push(next)
+  expect(atLiveEdge(full, 119_000, T0 + 1100)).toBeTrue()
+  full.pieces[1].gap = 'unsaved'
+  expect(atLiveEdge(full, 119_000, T0 + 1100)).toBeFalse()
+  expect(atLiveEdge(full, 120_500, T0 + 1100)).toBeTrue()
 })

@@ -554,6 +554,8 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 .player-more-panel > * { flex: none; }
 .player-more-choices { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 8px; padding-inline: 10px; font-size: 12px; }
 .player-more-choice { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding-block: 4px; white-space: nowrap; }
+.player-more-choice.recorded-quality { padding-block: 0; line-height: 16px; color: var(--text-2); }
+.recorded-quality > span { overflow: hidden; text-overflow: ellipsis; }
 .live-player-bar .player-more-choice select { width: 100%; min-width: 0; }
 .player-diagnostics { width: 100%; min-width: 0; font-size: 12px; }
 .player-diagnostics > summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; border-radius: var(--radius-sm); list-style: none; cursor: pointer; transition: background-color var(--dur-fast); }
