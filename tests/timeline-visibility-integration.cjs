@@ -11,7 +11,10 @@ module.exports = async ({ ui, data, send, win }) => {
     await ui.wait('!document.querySelector(".settings-modal")')
   }
   const bottom = '(() => { const list = document.querySelector(".event-list"); return list.scrollHeight - list.clientHeight - list.scrollTop < 2 })()'
-  const sliding = 'Array.from(document.querySelectorAll(".event-stream > .event-chunk")).some(chunk => chunk.getAnimations().length)'
+  // A theme change with reduced motion can still leave a 1 ms CSS color transition
+  // on every chunk. Check for movement, including slides just starting or ending.
+  const sliding = `Array.from(document.querySelectorAll(".event-stream > .event-chunk")).some(chunk =>
+    chunk.getAnimations().some(animation => animation.effect.getKeyframes().some(frame => 'transform' in frame || 'translate' in frame)))`
   const pause = () => ui.evaluate(`(() => {
     const list = document.querySelector('.event-list')
     list.scrollTop = list.scrollHeight - list.clientHeight - 180
