@@ -2,23 +2,17 @@ import { compareDynamicIds, matchesDynamic, newerId, pollInterval, type DynamicA
 import type { LiveRoomSnapshot } from '@shared/live'
 import { Bell, Newspaper, QrCode, RefreshCw, Settings } from '@icons'
 import { type CSSProperties, Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { DynamicCard } from './DynamicCard'
-import DynamicDetail from './DynamicDetail'
+import { useDynamicDetail } from './useDynamicDetail'
 import { avatarInitial, ThumbnailImage } from './ThumbnailImage'
 import { errorMessage, toast } from './toasts'
 import { showListTop, useDynamicsState } from './useDynamics'
-import { usePresence } from './usePresence'
-
-/** Matches `detail-out` in dynamics.css. */
-const DETAIL_EXIT_MS = 180
 
 const FILTERS: { id: DynamicFilter; label: string }[] = [{ id: 'all', label: '全部' }, { id: 'video', label: '视频' }, { id: 'draw', label: '图文' }, { id: 'forward', label: '转发' }]
 /** Cards rendered at first, and added each time the end of the list scrolls into view. */
 const PAGE = 60
 /** The top of the list has to stay in view this long before what is shown counts as read. */
 const READ_AFTER_MS = 1500
-const minute = (at: number): number => Math.floor(at / 60_000) * 60_000
 const clock = (at: number): string => new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
 /** Every card already put on screen once in this run: reopening the tab never plays their entrance again. */
 const shown = new Set<string>()
@@ -84,44 +78,13 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
   const [author, setAuthor] = useState<number>()
   const [filter, setFilter] = useState<DynamicFilter>('all')
   const [limit, setLimit] = useState(PAGE)
-  const [now, setNow] = useState(() => minute(Date.now()))
   const [busy, setBusy] = useState<'refresh' | 'more' | 'enable'>()
   const [message, setMessage] = useState<string>()
   const [error, setError] = useState<string>()
   const [reading, setReading] = useState<number>()
-  // Comments slide over the list instead of replacing it, so the list keeps its scroll position underneath.
-  const [detail, setDetail] = useState<DynamicItem>()
-  const lastDetail = useRef<DynamicItem>(undefined)
-  if (detail) lastDetail.current = detail
-  const detailPresence = usePresence(detail !== undefined, DETAIL_EXIT_MS)
-  const root = useRef<HTMLDivElement>(null)
-  const opener = useRef<HTMLElement | null>(null)
-  const [panel, setPanel] = useState<HTMLElement | null>(null)
-  const openDetail = useCallback((item: DynamicItem) => {
-    opener.current = document.activeElement as HTMLElement | null
-    setPanel(root.current?.closest<HTMLElement>('.community-panel') ?? null)
-    setDetail(item)
-  }, [])
-  const closeDetail = useCallback(() => {
-    const id = lastDetail.current?.id
-    setDetail(undefined)
-    // Back to that card's comment button (what opened it), or whatever had focus if the card is gone.
-    requestAnimationFrame(() => {
-      const button = root.current?.querySelector<HTMLElement>(`.dynamic-card[data-dynamic-id="${id}"] .dynamic-action:not(.dynamic-like)`)
-        ?? (opener.current?.isConnected ? opener.current : undefined)
-      button?.focus({ preventScroll: true })
-    })
-  }, [])
-  // While comments are open, what is underneath is out of reach for Tab and clicks.
-  useEffect(() => {
-    if (!detail || !panel) return
-    const others = [...panel.children].filter((el): el is HTMLElement => el instanceof HTMLElement && !el.classList.contains('dynamic-detail'))
-    for (const el of others) el.inert = true
-    return () => { for (const el of others) el.inert = false }
-  }, [detail, panel])
+  const { root, now, detail, openDetail, openRoom, layer } = useDynamicDetail(state, { uid, liveRooms, onLogin, onClose, onOpenRoom })
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
-  useEffect(() => { const timer = setInterval(() => setNow(minute(Date.now())), 60_000); return () => clearInterval(timer) }, [])
   const listingRevision = useRef(0)
   useEffect(() => {
     listingRevision.current++
@@ -250,10 +213,6 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
       setMessage(result.added ? `又加载了 ${result.added} 条` : result.full ? '最多保留最近 300 条动态' : result.hasMore ? '这几页没有符合条件的动态，可继续加载' : '没有更早的动态了')
     }, message => { if (revision === listingRevision.current) setError(message) })
   }
-  const openRoom = useCallback((roomId: number) => {
-    // A toast: the press is on a card anywhere down the list, or in the comments page, which covers the list.
-    onOpenRoom(roomId).then(onClose).catch(e => { if (alive.current) toast(`打开直播间失败：${errorMessage(e)}`) })
-  }, [onOpenRoom, onClose])
   const pick = useCallback((uid: number) => setAuthor(current => current === uid ? undefined : uid), [])
 
   if (!state) return <Skeleton/>
@@ -285,18 +244,13 @@ export default function DynamicsFeed({ uid, pollSeconds, liveRooms, onOpenRoom, 
   if (dividerAt === items.length - 1) dividerAt = -1
   const reached = items.length <= limit
   const hasMore = selected ? selected.hasMore : state.hasMore && authors.some(a => !a.muted)
-  const shownDetail = detail ?? lastDetail.current
-  const detailAuthor = shownDetail && byUid.get(shownDetail.uid)
   const checking = selected ? reading === selected.uid || busy === 'refresh' : state.checking
   const checkedAt = selected ? selected.checkedAt : state.checkedAt
   // The last round failed (network, a changed response): said until the next one succeeds. A person's own read or check
   // says its failure in a notice instead.
   const failedAt = !selected && !checking ? state.failedAt : undefined
   return <div className="dynamics-feed" ref={root}>
-    {detailPresence.mounted && shownDetail && panel && createPortal(<DynamicDetail key={shownDetail.id} item={shownDetail}
-      cached={state.items.find(item => item.id === shownDetail.id)} uid={uid} now={now} leaving={detailPresence.closing}
-      liveRoomId={detailAuthor && liveRooms[detailAuthor.roomId]?.liveStatus === 1 ? detailAuthor.roomId : undefined}
-      onBack={closeDetail} onClose={onClose} onOpenRoom={openRoom} onLogin={onLogin}/>, panel)}
+    {layer}
     <div className="dynamic-status">
       {state.status === 'paused' && state.pausedUntil
         ? <span role="status" className="dynamic-paused">B 站暂时限制了查询，{clock(state.pausedUntil)} 后重试</span>

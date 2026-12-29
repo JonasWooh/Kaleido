@@ -13,6 +13,7 @@ export const IPC = {
   liveRooms: 'live:rooms',
   liveStarted: 'live:started',
   liveOpen: 'live:open',
+  liveRecent: 'live:recent',
   dynamicsState: 'dynamics:state',
   dynamicsChanged: 'dynamics:changed',
   dynamicsNotice: 'dynamics:notice',

@@ -47,6 +47,7 @@ import { revenueGateway } from './bili/revenue-api'
 import { RevenueService } from './bili/revenue'
 import { RoomManager } from './rooms'
 import { LiveMonitor } from './live-monitor'
+import { RecentNotices } from './recent-notices'
 import { DynamicsPush } from './dynamics-push'
 import { DynamicsMonitor } from './dynamics-monitor'
 import { DynamicsStore } from './dynamics-store'
@@ -447,6 +448,7 @@ app.whenReady().then(() => {
     }
     return saved
   })
+  const recent = new RecentNotices()
   const liveMonitor = new LiveMonitor({
     load: (roomId) => community.roomInfo(String(roomId), true, true),
     loadMany: roomsBaseInfo,
@@ -454,6 +456,7 @@ app.whenReady().then(() => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC.liveRooms, snapshots)
       for (const snapshot of snapshots) {
         const { roomId, liveStatus } = snapshot, title = snapshot.titleUnavailable ? undefined : snapshot.title
+        if (liveStatus !== 1) recent.ended(roomId)
         popout.observe(roomId, liveStatus, title)
         overlay.observe(roomId, liveStatus)
         // Published only on a change, for open and favourite rooms alike; reservations recheck over HTTP before acting.
@@ -478,6 +481,7 @@ app.whenReady().then(() => {
       }
     },
     notify: (notice, allowSystem) => {
+      recent.started(notice)
       if (!mainWindow || mainWindow.isDestroyed()) return
       mainWindow.webContents.send(IPC.liveStarted, notice)
       if (!allowSystem || !settings.get().liveReminders.system || mainWindow.isFocused() || !Notification.isSupported()) return
@@ -508,13 +512,15 @@ app.whenReady().then(() => {
       const payload = dynamicsPush.payload(state)
       if (mainWindow && !mainWindow.isDestroyed() && payload !== undefined) mainWindow.webContents.send(IPC.dynamicsChanged, payload)
     },
-    notify: (notice, system) => {
+    notify: (notice, system, items) => {
+      recent.dynamics(items, notice.summary, Date.now())
       if (!mainWindow || mainWindow.isDestroyed()) return
       mainWindow.webContents.send(IPC.dynamicsNotice, notice)
       if (!system || mainWindow.isFocused() || !Notification.isSupported()) return
       showNotification(noticeTitle(system), noticeBody(system), () => mainWindow?.webContents.send(IPC.dynamicsOpen))
     },
   })
+  handle(IPC.liveRecent, (uid: unknown) => recent.list(!!uid && uid === auth.uid, roomId => liveMonitor.monitored(roomId)))
   // Both monitors validate the same favorites before updating their own subscriptions.
   handle(IPC.liveWatch, (favorites: unknown) => {
     const snapshots = liveMonitor.setFavorites(favorites)
@@ -717,7 +723,10 @@ app.whenReady().then(() => {
   auth.listen((status, accountChanged, requested) => {
     // Reconnects open rooms too, so danmaku arrive with real (unmasked) user names. Pictures belong to no account: only
     // a QR login or a logout the user asked for stops them, not a login confirmed late or a session found expired.
-    if (accountChanged) resetAccount({ keepPictures: !requested })
+    if (accountChanged) {
+      recent.accountChanged()
+      resetAccount({ keepPictures: !requested })
+    }
     for (const win of uiWindows()) if (!win.isDestroyed()) win.webContents.send(IPC.authChanged, status)
   })
   const paymentBusy = (): boolean => revenue.isAnyPaying() || reservations.submittedCount() > 0

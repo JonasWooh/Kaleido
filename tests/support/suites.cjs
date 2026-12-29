@@ -1,4 +1,4 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'wall', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'seek']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'seek']
 // Run the design review explicitly.
 exports.onRequest = ['tour']
 
@@ -68,6 +68,7 @@ const source = [
   [/^renderer\/src\/(arrivalMotion|followScroll|listScroll|useFollowEnd)\.ts$/, ['follow', 'history']],
   [/^renderer\/src\/(useRooms|roomFill|roomMenu|useColumn\w+|useRoomColumnResize|useOpeningRooms|giftTickerLines|highlightAlerts|spotlight|displayPreferences|compactCount|favorites|favoriteLookups|useLiveMonitor|layouts)\.ts$/, ['rooms']],
   [/^shared\/(roomInput|display|giftDisplay|lottery|favorites|community|liveDiscovery|live|layouts)\.ts$/, ['rooms']],
+  [/^renderer\/src\/(RecentReminders|useDynamicDetail|CommunityPanel)\.tsx$|^main\/recent-notices\.ts$/, ['dynamics', 'recent']],
   [/^renderer\/src\/(useDynamics|dynamicsState|replyDrafts|replyEmotes|replyThreads|focusTrap)\.ts$|^shared\/dynamics\.ts$/, ['dynamics']],
   [/^renderer\/src\/(wallMorph|wallList|focusMorph|player[A-Z]\w*|playbackStart|usePlayback|usePlayerTransfer|windowFullscreen\w*|wallPreferences|latencyController|videoEnhancement|enhancementPolicy|interpolationPolicy|frameInterpolation)\.ts$|^shared\/wall\w+\.ts$/, ['player']],
   [/^renderer\/src\/roundPlayback\.ts$/, ['round']],

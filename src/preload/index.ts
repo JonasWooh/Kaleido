@@ -38,6 +38,7 @@ const api: BiliApi = {
   },
   live: {
     watch: (favorites) => invoke(IPC.liveWatch, favorites),
+    recent: uid => invoke(IPC.liveRecent, uid),
     onRooms: (listener) => subscribe<LiveRoomSnapshot[]>(IPC.liveRooms, listener),
     onStarted: (listener) => subscribe<LiveStartedNotice>(IPC.liveStarted, listener),
     onOpen: (listener) => subscribe<number>(IPC.liveOpen, listener),

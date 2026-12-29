@@ -65,7 +65,7 @@ export interface DynamicsMonitorDeps {
   detail?: (id: string) => Promise<DynamicItem>
   store: DynamicsPersistence
   publish: (state: DynamicsState) => void
-  notify: (notice: DynamicNotice, system: DynamicNotice | undefined) => void
+  notify: (notice: DynamicNotice, system: DynamicNotice | undefined, all: readonly DynamicItem[]) => void
   now?: () => number
   /** For the ±10% jitter; fixed in tests. */
   random?: () => number
@@ -709,7 +709,7 @@ export class DynamicsMonitor {
         })
         const app = notice(remind)
         const system = this.settings.system ? remind.filter(item => !eligible.get(item.uid)?.appOnly) : []
-        this.deps.notify(app, !system.length ? undefined : system.length === remind.length ? app : notice(system))
+        this.deps.notify(app, !system.length ? undefined : system.length === remind.length ? app : notice(system), remind)
       }
     } catch (error) {
       if (check()) this.roundFailed(id, error)

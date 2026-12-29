@@ -227,6 +227,7 @@ app.whenReady().then(async () => {
     cmd: 'DANMU_MSG', dm_v2, info: [[0, 1, 25, 16777215, Date.now(), 0, 0, 0, 0, 0], text, [1, '观众']],
   })
   await ui.evaluate('window.api.live.watch([{roomId:456,name:"测试主播"}])')
+  assert.deepEqual(await ui.evaluate('window.api.live.recent(99)'), [], 'existing dynamics are not reminders from this run')
   const cached = await ui.evaluate('window.api.dynamics.state()')
   assert.equal(cached.authors[0].uid, 789)
   assert.equal(cached.authors[0].followed, undefined)
