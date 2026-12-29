@@ -1,4 +1,4 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'seek']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', 'follow', 'fit', 'hover', 'rooms', 'dynamics', 'interaction', 'payment', 'preferences', 'player', 'wall', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'seek']
 // Run the design review explicitly.
 exports.onRequest = ['tour']
 
@@ -24,6 +24,7 @@ const helpers = [
 // Each rule names one feature boundary. Overlaps are intentional, e.g. the tape reader
 // supplies preview frames as well as the two real playback formats.
 const source = [
+  [/^renderer\/src\/MonitorWall\.tsx$|^shared\/wallAdmission\.ts$/, ['wall']],
   [/^main\/update-/, ['egg']],
   [/^renderer\/src\/(SettingsAbout|automaticUpdates|UpdateNotice|updateDownload)\./, ['egg']],
   [/^main\/(bili\/revenue(-api)?|payment-consent|sc-reservations)\.ts$/, ['payment']],

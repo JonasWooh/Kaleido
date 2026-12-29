@@ -3,6 +3,8 @@ import { type KeyboardEvent, type ReactNode, useCallback, useId, useLayoutEffect
 
 export interface PopMenuItem {
   label: string
+  id?: string
+  title?: string
   icon?: ReactNode
   /** Toggle items show their state. */
   checked?: boolean
@@ -19,8 +21,8 @@ export interface PopMenuItem {
  * A small menu in the browser's top layer, so a narrow column or the video cannot clip it. Native popovers bring light
  * dismiss and Esc; the entrance and exit animations live in styles.css.
  */
-export function PopMenu({ className, label, title, pressed, disabled, expandedLabel, children, items, onTriggerClick }: {
-  className: string; label: string; title?: string; pressed?: boolean; disabled?: boolean; expandedLabel?: string; children: ReactNode; items: PopMenuItem[]
+export function PopMenu({ className, label, title, pressed, disabled, expandedLabel, heading, children, items, onTriggerClick }: {
+  className: string; label: string; title?: string; pressed?: boolean; disabled?: boolean; expandedLabel?: string; heading?: string; children: ReactNode; items: PopMenuItem[] | (() => PopMenuItem[])
   /** Return true when the click was handled and the menu should stay shut. */
   onTriggerClick?: () => boolean
 }) {
@@ -88,8 +90,9 @@ export function PopMenu({ className, label, title, pressed, disabled, expandedLa
         if (event.newState === 'closed') delete event.currentTarget.dataset.positioned
         setOpen(event.newState === 'open')
       }}>
-      {mounted && items.map(item => <button type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} aria-label={item.ariaLabel}
-        key={item.label} disabled={item.disabled} className={item.danger ? 'is-danger' : undefined}
+      {mounted && heading && <div className="pop-menu-heading" role="presentation" title={heading}>{heading}</div>}
+      {mounted && (typeof items === 'function' ? items() : items).map(item => <button type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} aria-label={item.ariaLabel}
+        key={item.id ?? item.label} title={item.title} disabled={item.disabled} className={item.danger ? 'is-danger' : undefined}
         onClick={() => { if (!item.keepOpen && panel.current?.matches(':popover-open')) panel.current.hidePopover(); item.onSelect() }}>
         {item.icon}<span>{item.label}{item.note && <small>{item.note}</small>}</span>
         {item.checked !== undefined && <i className={`pop-menu-switch${item.checked ? ' is-on' : ''}`} aria-hidden/>}

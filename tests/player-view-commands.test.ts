@@ -182,3 +182,35 @@ test('global mute shares the menu selection, never pauses streams or revives a s
   service.toggleMuteAll()
   expect(heard()).toEqual([])
 })
+
+test('a wall switch is restricted to the host, cannot be repeated, and does not undo a later pause', async () => {
+  const { service, page, overlay, spec, attach } = setup()
+  service.setMode('multi-mix')
+  service.setLimit(2)
+  attach(spec(1, 'wall'), spec(2, 'wall'))
+  const request = { roomId: 2, action: 'replace', nextRoom: 4 } as const
+  expect(() => service.command(overlay as never, request)).toThrow('已变化')
+  expect(() => service.command(page as never, { ...request, nextRoom: 1 })).toThrow('已变化')
+  const ready = service.command(page as never, request)
+  expect(() => service.command(page as never, request)).toThrow('已变化')
+  attach(spec(4, 'wall'))
+  service.command(page as never, { roomId: 4, action: 'pause' })
+  await ready
+  service.report(page as never, { roomId: 4, phase: 'error' } as never)
+  expect(service.canStream(2)).toBe(false)
+  expect(service.canStream(4)).toBe(false)
+})
+
+test('a late start failure cannot bring a closed room or its sound back', async () => {
+  const { service, page, spec, attach } = setup()
+  service.setMode('multi-mix')
+  service.setLimit(2)
+  attach(spec(1, 'wall'), spec(2, 'wall'))
+  const ready = service.command(page as never, { roomId: 1, action: 'replace', nextRoom: 5 })
+  attach(spec(5, 'wall'))
+  service.closeRoom(1)
+  service.report(page as never, { roomId: 5, phase: 'offline' } as never)
+  await expect(ready).rejects.toThrow('无法恢复')
+  expect(service.showsRoom(1)).toBe(false)
+  expect(service.playbackState().rooms.some(r => r.listening)).toBe(false)
+})

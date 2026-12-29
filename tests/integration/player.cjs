@@ -1258,7 +1258,7 @@ module.exports = async context => {
   assert.equal(views.showsRoom(204), false, 'an offline room does not create a decoder')
   assert.match(await ui.evaluate('document.querySelector(".wall-tile[data-room-id=\\\"205\\\"] .wall-tile-state").textContent'), /轮播中/)
   assert.equal(views.showsRoom(205), false, 'round playback does not start until requested')
-  assert.match(await ui.evaluate(`document.querySelector('.wall-tile[data-room-id="206"] .wall-tile-state').textContent`), /已播放 3 路，请先暂停其他画面或调高上限/)
+  assert.match(await ui.evaluate(`document.querySelector('.wall-tile[data-room-id="206"] .wall-tile-state').textContent`), /已播放 3 路，已达上限换一路/)
   assert.equal(views.showsRoom(206), false, 'room 206 is not opened above the playback limit')
   assert.equal(await ui.evaluate(`!${video(204)} && !${video(205)} && !${video(206)}`), true, 'no player in the page for a tile that does not play')
   // Each playing room's picture is in its own tile, and seen: the grid, the tile and its blurred avatar used to paint

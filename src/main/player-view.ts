@@ -11,6 +11,7 @@ interface Surface extends PlayerSurfaceSpec { window: UiWindow }
 interface Session {
   roomId: number; value: PlayerViewState; ui?: PlayerUiState
   requested: boolean; resumeSound?: boolean; detachTimer?: ReturnType<typeof setTimeout>
+  replacement?: { previous: Session; undo: () => boolean; finish: (error?: string) => void }
 }
 
 /**
@@ -92,11 +93,51 @@ export class PlayerViewService {
     if (this.disposed || !session || sender !== this.dom) return
     const changedSource = Boolean(session.ui?.shift) !== Boolean(state.shift)
     session.ui = state
+    if (session.replacement) {
+      if (state.phase === 'playing') this.endReplacement(session)
+      else if (state.phase === 'error' || state.phase === 'offline' || state.phase === 'yielded') {
+        if (this.endReplacement(session, true)) { this.destroySession(session.roomId); return }
+      }
+    }
     if (changedSource) this.publishPlayback()
     // The page that plays it has told its own controls already (playerRegistry.ts `acceptPlayerUi`).
     for (const win of uiWindows()) if (!win.isDestroyed() && win.webContents !== this.dom) win.webContents.send(IPC.playerUiChanged, state)
   }
-  command(sender: WebContents, command: PlayerCommand): void {
+  private replace(previous: Session | undefined, next: number, sender: WebContents): Promise<void> {
+    if (sender !== this.dom || !previous?.requested || previous.replacement || !Number.isSafeInteger(next) ||
+        this.sessions.has(next) || this.deps.room(next)?.liveStatus !== 1) throw new Error('播放状态已变化，请重新选择')
+    const heard = this.policy.isSelected(previous.roomId)
+    const undo = this.policy.replace(previous.roomId, next)
+    previous.resumeSound = heard
+    // The bar's pause keeps the position of a room looking back at its recording.
+    sender.send(IPC.playerCommand, { roomId: previous.roomId, action: 'pause' } satisfies PlayerCommand)
+    const incoming: Session = { roomId: next, value: { roomId: next, variant: 'wall', revision: this.revision }, requested: false }
+    const ready = new Promise<void>((resolve, reject) => {
+      incoming.replacement = { previous, undo, finish: error => error ? reject(new Error(error)) : resolve() }
+    })
+    this.refused.delete(next)
+    this.sessions.set(next, incoming)
+    this.applyPolicy()
+    // The admission above mounts the waiting tile. Use the same surface lifetime as a move between windows.
+    this.place(incoming)
+    return ready
+  }
+
+  private endReplacement(incoming: Session, failed = false): boolean {
+    const change = incoming.replacement
+    if (!change) return false
+    incoming.replacement = undefined
+    if (!failed) { change.finish(); return false }
+    const previous = change.previous
+    const room = this.deps.room(previous.roomId)
+    const restored = this.sessions.get(previous.roomId) === previous && !previous.requested &&
+      !!room && (room.liveStatus !== 0 || !!previous.ui?.shift) && change.undo()
+    if (restored) previous.resumeSound = undefined
+    change.finish(restored ? `新画面未能起播，正在恢复${previous.value.title || '原画面'}` : '新画面未能起播，原画面无法恢复')
+    return restored
+  }
+
+  command(sender: WebContents, command: PlayerCommand): void | Promise<void> {
     if (this.disposed || !command || typeof command !== 'object') return
     const session = this.sessions.get(command.roomId)
     const player = this.dom
@@ -105,6 +146,7 @@ export class PlayerViewService {
     // controls) share every control, including for rooms playing in another window. Nothing else is heard: a page
     // whose window is gone, say.
     if (!uiWindows().some(win => win.webContents === sender)) return
+    if (command.action === 'replace') return this.replace(session, command.nextRoom, sender)
     if (!session) {
       // Refused at the limit and shown by a window that does not place it (the overlay's controls): its 播放 asks the
       // page that places it to try again, as that page's own 播放 does.
@@ -213,7 +255,16 @@ export class PlayerViewService {
       this.deps.publish({ roomId, variant: 'column', revision: ++this.revision, listening: false })
     }
   }
-  observe(roomId: number): void { if (this.sessions.has(roomId)) { this.reconcile(); this.publishPlayback() } }
+  observe(roomId: number): void {
+    const session = this.sessions.get(roomId)
+    if (!session) return
+    if (session.replacement && this.deps.room(roomId)?.liveStatus !== 1 && this.endReplacement(session, true)) {
+      this.destroySession(roomId)
+      return
+    }
+    this.reconcile()
+    this.publishPlayback()
+  }
   closeRoom(roomId: number): void {
     for (const [key, surface] of this.surfaces) if (surface.roomId === roomId) this.surfaces.delete(key)
     this.dropRefusals()
@@ -232,6 +283,7 @@ export class PlayerViewService {
     for (const s of ordered) {
       const requested = playing.includes(s.roomId), audible = listening.includes(s.roomId)
       s.requested = requested
+      if (!requested && s.replacement) this.endReplacement(s)
       if (s.value.listening !== audible || s.value.requested !== requested) { s.value = { ...s.value, listening: audible, requested }; this.publish(s) }
     }
     this.publishPlayback()
@@ -268,6 +320,7 @@ export class PlayerViewService {
     const s = this.sessions.get(roomId)
     if (!s) return
     clearTimeout(s.detachTimer)
+    if (s.replacement) this.endReplacement(s, !this.disposed && !s.value.surfaceId)
     this.sessions.delete(roomId); this.policy.pause(roomId)
     s.value = { roomId, variant: 'column', revision: this.revision, listening: false }
     this.publish(s); this.applyPolicy()

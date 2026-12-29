@@ -41,12 +41,12 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, shif
   handleWithEvent(IPC.playerUiReport, (event, state: PlayerUiState) => {
     playerView.report(event.sender, state); return { ok: true, data: undefined }
   })
-  handleWithEvent(IPC.playerCommand, (event, command: PlayerCommand) => {
+  handleWithEvent(IPC.playerCommand, async (event, command: PlayerCommand) => {
     try {
       const next = gateSwitch(command, { fromWindow: !!uiWindow(event.sender), diagnostics: roomId => streams.diagnostics(roomId),
         canPlay: (roomId, source) => playback.canPlay(roomId, source) && playerView.canStream(roomId),
         switchHost: (roomId, source) => streams.switchHost(roomId, source), inFlight: switchInFlight })
-      if (next) playerView.command(event.sender, next)
+      if (next) await playerView.command(event.sender, next)
       return { ok: true, data: undefined }
     } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
   })
