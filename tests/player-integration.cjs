@@ -24,6 +24,10 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   // The checks player-runtime.ts makes on the player IPC, the same code rather than a copy.
   const gates = load('player-gates'), switchInFlight = new Map(), playbackClients = new Set()
   const { OverlayService } = load('overlay')
+  // The directory, playback and settings dialog share the same complete profile as the running app.
+  const settings = new (load('settings').SettingsStore)(join(dir, 'player-settings.json'))
+  // This local-only decoder fixture has no release server or update IPC.
+  await settings.update({ checkUpdates: false })
   const primaryRoomId = roomIds[0]
   // The face is opaque on purpose: the wall draws it blurred behind a picture until the picture plays.
   const face = 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="#f8a"/></svg>').toString('base64')
@@ -111,9 +115,8 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   }
   for (const [channel, fn] of Object.entries({
     'auth:status': () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }),
-    'settings:get': () => ({ saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveMessageLimit: 5000 }),
-    // The settings dialog saves through here.
-    'settings:update': (_event, patch) => ({ saveDanmaku: false, blockLotteryDanmaku: true, saveIntervalSeconds: 30, liveMessageLimit: 5000, ...patch }),
+    'settings:get': () => settings.get(),
+    'settings:update': (_event, patch) => settings.update(patch),
     'ledger:get': () => ({ uid: 123, revision: 0, preferences: { enabled: true, monthlyReminderGold: 0 }, entries: [] }),
     'live:watch': () => [], 'display:update': () => {}, 'history:rooms': () => [],
     'recorder:get': () => recorderSnapshot(),
