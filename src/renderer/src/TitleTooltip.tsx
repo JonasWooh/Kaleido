@@ -19,7 +19,7 @@ const OPEN_SELECTOR = '[aria-haspopup][aria-expanded=true], :popover-open'
  */
 export function TitleTooltip() {
   const id = useId()
-  const [tip, setTip] = useState<{ text: string; left: number; top: number; below: boolean; open: boolean }>()
+  const [tip, setTip] = useState<{ text: string; anchor?: DOMRect }>()
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // The document this bubble is rendered in. With pictures in the page (option B) the picture window is a second
@@ -49,11 +49,10 @@ export function TitleTooltip() {
       wasQuiet = now
     }
     const place = (target: HTMLElement, text: string): boolean => {
-      const r = target.getBoundingClientRect()
-      if (!r.width) return false
-      const below = r.top < 56, left = r.left + r.width / 2, top = below ? r.bottom + 7 : r.top - 7
+      const anchor = target.getBoundingClientRect()
+      if (!anchor.width) return false
       shown = true
-      setTip(last => last?.open && last.text === text && last.left === left && last.top === top ? last : { text, left, top, below, open: true })
+      setTip({ text, anchor })
       return true
     }
     /** Ends the bubble and any pending one. The element keeps its title held. */
@@ -67,7 +66,7 @@ export function TitleTooltip() {
       recentlyShown = performance.now()
       shown = false
       // The text and position stay for the exit transition.
-      setTip(last => last && { ...last, open: false })
+      setTip(last => last && { text: last.text })
     }
     // A title whose text changes is written by React while we hold it. Take it again and show the new text; a title
     // taken away ends the bubble.
@@ -150,6 +149,9 @@ export function TitleTooltip() {
       keyboard = true
       if (event.key === 'Escape') conceal()
     }
+    const resize = (): void => {
+      if (current && shown && !place(current, current.dataset.tipTitle ?? '')) conceal()
+    }
     // A followed chat scrolls with every batch. Only a scroll that moves what is under the pointer matters, and the
     // pointer does not have to move for another row's title to arrive under it.
     let slide: { list: Element; animation: Animation } | undefined
@@ -185,6 +187,7 @@ export function TitleTooltip() {
     doc.addEventListener('focusout', focusOut)
     view.addEventListener('keydown', keyDown, true)
     view.addEventListener('blur', conceal)
+    view.addEventListener('resize', resize)
     view.addEventListener('scroll', scrolled, { capture: true, passive: true })
     doc.addEventListener(ARRIVAL_SLIDE, scrolled)
     return () => {
@@ -196,6 +199,7 @@ export function TitleTooltip() {
       doc.removeEventListener('focusout', focusOut)
       view.removeEventListener('keydown', keyDown, true)
       view.removeEventListener('blur', conceal)
+      view.removeEventListener('resize', resize)
       view.removeEventListener('scroll', scrolled, true)
       doc.removeEventListener(ARRIVAL_SLIDE, scrolled)
       view.cancelAnimationFrame(settle)
@@ -205,15 +209,19 @@ export function TitleTooltip() {
   useLayoutEffect(() => {
     const element = box.current
     if (!element) return
-    const open = Boolean(tip?.open)
-    if (open && !element.matches(':popover-open')) element.showPopover()
-    if (!open && element.matches(':popover-open')) element.hidePopover()
-    if (!open) return
-    element.style.marginLeft = ''
-    const rect = element.getBoundingClientRect()
-    const overflow = Math.max(0, rect.right - (element.ownerDocument.defaultView ?? window).innerWidth + 8) - Math.max(0, 8 - rect.left)
-    if (overflow) element.style.marginLeft = `${-overflow}px`
+    const anchor = tip?.anchor
+    if (!anchor) { if (element.matches(':popover-open')) element.hidePopover(); return }
+    if (!element.matches(':popover-open')) element.showPopover()
+    // Measure the wrapped bubble at full size, even while its entrance or exit is scaling it.
+    const view = element.ownerDocument.defaultView ?? window
+    const width = element.offsetWidth, height = element.offsetHeight
+    const centre = anchor.left + anchor.width / 2, above = anchor.top - 7, below = anchor.bottom + 7
+    const placeBelow = above < height + 8 && view.innerHeight - below > above
+    const left = Math.max(8, Math.min(view.innerWidth - width - 8, centre - width / 2))
+    const top = Math.max(8, Math.min(view.innerHeight - height - 8, placeBelow ? below : above - height))
+    element.style.left = `${left}px`
+    element.style.top = `${top}px`
+    element.style.transformOrigin = `${Math.max(0, Math.min(width, centre - left))}px ${placeBelow ? 'top' : 'bottom'}`
   }, [tip])
-  return <div id={id} ref={box} popover="manual" role="tooltip" className={`app-tooltip${tip?.below ? ' is-below' : ''}`}
-    style={tip ? { left: tip.left, top: tip.top } : undefined}>{tip?.text}</div>
+  return <div id={id} ref={box} popover="manual" role="tooltip" className="app-tooltip">{tip?.text}</div>
 }

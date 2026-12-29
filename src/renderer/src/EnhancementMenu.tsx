@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, ChevronRight } from '@icons'
 import type { EnhancementMode, EnhancementStrength } from '@shared/player'
+import { POPOVER_EXIT_MS, useLingering } from './usePresence'
 
 type Way = Exclude<EnhancementMode, 'off'>
 const WAYS: { way: Way; name: string; about: string; strengths: { strength: EnhancementStrength; name: string; about: string }[] }[] = [
@@ -38,8 +39,11 @@ export function EnhancementMenu({ mode, strength, disabled, onChoose }: {
    * closed or opened the strengths in turn, leaving `focusInner` set for a later hover to jump the focus.
    */
   const [opened, setOpened] = useState(0)
-  const openWay = (next: Way): void => { focusInner.current = true; setWay(next); setOpened(n => n + 1) }
-  const shown = WAYS.find(item => item.way === way)
+  const openWay = (next: Way, instant: boolean): void => {
+    inner.current?.toggleAttribute('data-instant', instant)
+    focusInner.current = true; setWay(next); setOpened(n => n + 1)
+  }
+  const { value: shown } = useLingering(WAYS.find(item => item.way === way), POPOVER_EXIT_MS)
   useLayoutEffect(() => {
     const box = menu.current, anchor = trigger.current
     if (!open || !box || !anchor) return
@@ -47,12 +51,16 @@ export function EnhancementMenu({ mode, strength, disabled, onChoose }: {
     const view = anchor.ownerDocument.defaultView ?? window
     const place = (): void => {
       const rect = anchor.getBoundingClientRect(), width = box.offsetWidth, height = box.offsetHeight
-      const above = rect.top - 6 - height
-      box.style.left = `${Math.max(8, Math.min(view.innerWidth - width - 8, rect.left))}px`
-      box.style.top = `${above >= 8 ? above : Math.max(8, Math.min(view.innerHeight - height - 8, rect.bottom + 6))}px`
+      const left = Math.max(8, Math.min(view.innerWidth - width - 8, rect.left))
+      const above = rect.top - 6 - height >= 8
+      box.style.left = `${left}px`
+      box.style.top = `${above ? rect.top - 6 - height : Math.max(8, Math.min(view.innerHeight - height - 8, rect.bottom + 6))}px`
+      box.style.transformOrigin = `${Math.max(0, Math.min(width, rect.left + rect.width / 2 - left))}px ${above ? 'bottom' : 'top'}`
       box.dataset.positioned = ''
     }
     place()
+    const selected = box.querySelector<HTMLButtonElement>('[aria-checked="true"], [data-current]') ?? box.querySelector<HTMLButtonElement>('button')
+    selected?.focus({ preventScroll: true })
     view.addEventListener('resize', place)
     return () => view.removeEventListener('resize', place)
   }, [open])
@@ -64,13 +72,22 @@ export function EnhancementMenu({ mode, strength, disabled, onChoose }: {
     if (!item) return
     if (!box.matches(':popover-open')) box.showPopover()
     const view = item.ownerDocument.defaultView ?? window
-    const rect = item.getBoundingClientRect(), width = box.offsetWidth, height = box.offsetHeight
-    // Beside the item it belongs to: to the right where there is room, else to the left; its last row level with the item.
-    const right = rect.right + 4
-    box.style.left = `${right + width <= view.innerWidth - 8 ? right : Math.max(8, rect.left - 4 - width)}px`
-    box.style.top = `${Math.max(8, Math.min(view.innerHeight - height - 8, rect.bottom + 5 - height))}px`
-    box.dataset.positioned = ''
+    const place = (): void => {
+      // The first level can still be scaling in. Use its final layout so the submenu stays beside the selected row.
+      const x = parent.offsetLeft + parent.clientLeft + item.offsetLeft
+      const y = parent.offsetTop + parent.clientTop + item.offsetTop
+      const width = box.offsetWidth, height = box.offsetHeight
+      const right = x + item.offsetWidth + 4, onRight = right + width <= view.innerWidth - 8
+      const top = Math.max(8, Math.min(view.innerHeight - height - 8, y + item.offsetHeight + 5 - height))
+      box.style.left = `${onRight ? right : Math.max(8, x - 4 - width)}px`
+      box.style.top = `${top}px`
+      box.style.transformOrigin = `${onRight ? 'left' : 'right'} ${Math.max(0, Math.min(height, y + item.offsetHeight / 2 - top))}px`
+      box.dataset.positioned = ''
+    }
+    place()
     if (focusInner.current) { focusInner.current = false; (box.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? box.querySelector<HTMLButtonElement>('button'))?.focus({ preventScroll: true }) }
+    view.addEventListener('resize', place)
+    return () => view.removeEventListener('resize', place)
   }, [way, open, opened])
   const close = (): void => { if (menu.current?.matches(':popover-open')) menu.current.hidePopover() }
   const choose = (next: EnhancementMode, level?: EnhancementStrength): void => { close(); onChoose(next, level) }
@@ -81,7 +98,7 @@ export function EnhancementMenu({ mode, strength, disabled, onChoose }: {
       event.preventDefault(); event.stopPropagation()
       buttons[at < 0 ? 0 : (at + (event.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length]?.focus()
     } else if (level === 'outer' && event.key === 'ArrowRight' && buttons[at]?.dataset.enhanceWay) {
-      event.preventDefault(); openWay(buttons[at].dataset.enhanceWay as Way)
+      event.preventDefault(); openWay(buttons[at].dataset.enhanceWay as Way, true)
     } else if (level === 'inner' && event.key === 'ArrowLeft') {
       event.preventDefault(); event.stopPropagation()
       const back = way; setWay(undefined)
@@ -90,26 +107,26 @@ export function EnhancementMenu({ mode, strength, disabled, onChoose }: {
   }
   return <>
     <button type="button" ref={trigger} className="enhancement-trigger" popoverTarget={id} aria-label="画面增强" aria-haspopup="menu" aria-expanded={open}
-      data-value={mode === 'off' ? 'off' : `${mode}:${strength ?? 'medium'}`} disabled={disabled}>
+      data-value={mode === 'off' ? 'off' : `${mode}:${strength ?? 'medium'}`} disabled={disabled}
+      onClick={event => menu.current?.toggleAttribute('data-instant', event.detail === 0)}>
       <span>{nameOf(mode, strength)}</span><ChevronDown size={12} aria-hidden/>
     </button>
-    <div id={id} ref={menu} popover="auto" role="menu" aria-label="画面增强" className="enhancement-menu" onKeyDown={event => move(event, 'outer')}
+    <div id={id} ref={menu} popover="auto" role="menu" aria-label="画面增强" className="enhancement-menu" inert={!open} onKeyDown={event => move(event, 'outer')}
       onToggle={event => {
         // The inner level is a popover inside this one: its toggles pass through here too.
         if (event.target !== event.currentTarget) return
         const now = event.newState === 'open'
         if (!now) { delete event.currentTarget.dataset.positioned; setWay(undefined); focusInner.current = false }
         setOpen(now)
-        if (now) requestAnimationFrame(() => (menu.current?.querySelector<HTMLButtonElement>('[aria-checked="true"], [data-current]') ?? menu.current?.querySelector<HTMLButtonElement>('button'))?.focus({ preventScroll: true }))
       }}>
       <button type="button" role="menuitemradio" aria-checked={mode === 'off'} data-enhance="off" onPointerEnter={() => setWay(undefined)} onFocus={() => setWay(undefined)} onClick={() => choose('off')}>
         <span>关</span>{mode === 'off' && <Check size={14} aria-hidden/>}
       </button>
       {WAYS.map(item => <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={way === item.way} key={item.way} data-enhance-way={item.way} data-current={mode === item.way ? '' : undefined}
-        onPointerEnter={() => setWay(item.way)} onClick={() => openWay(item.way)}>
+        onPointerEnter={() => { inner.current?.removeAttribute('data-instant'); setWay(item.way) }} onClick={event => openWay(item.way, event.detail === 0)}>
         <span>{item.name}<small>{mode === item.way ? `当前：${item.strengths.find(level => level.strength === (strength ?? 'medium'))?.name}` : item.about}</small></span><ChevronRight size={14} aria-hidden/>
       </button>)}
-      <div ref={inner} popover="auto" role="menu" aria-label={shown ? `${shown.name}的强度` : '强度'} className="enhancement-menu enhancement-submenu" onKeyDown={event => move(event, 'inner')}
+      <div ref={inner} popover="auto" role="menu" aria-label={shown ? `${shown.name}的强度` : '强度'} className="enhancement-menu enhancement-submenu" inert={!way || !open} onKeyDown={event => move(event, 'inner')}
         onToggle={event => { event.stopPropagation(); if (event.newState === 'closed') { delete event.currentTarget.dataset.positioned; setWay(current => current && !inner.current?.matches(':popover-open') ? undefined : current) } }}>
         {shown?.strengths.map(level => <button type="button" role="menuitemradio" aria-checked={mode === shown.way && (strength ?? 'medium') === level.strength} key={level.strength}
           data-enhance={`${shown.way}:${level.strength}`} onClick={() => choose(shown.way, level.strength)}>

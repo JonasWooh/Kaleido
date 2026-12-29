@@ -13,6 +13,7 @@
 
 - 文字：一处只说一件事；不讲原理，不安抚。付款、隐私和删了找不回的说明可以写全。写法和例子见 `docs/ui-text-style.md`。
 - 样式：间距、圆角、字号怎么选见 `docs/ui-scale.md`；底色分层、描边和颜色见 `docs/ui-surface.md`。
+- 交互：打磨单个控件用 `$emil-design-eng`，审查已有动效用 `$improve-animations review`，多个元素一起动用 `$choreograph`，极端数据排版用 `$break-ui`。沿用项目的[动效原则](docs/interaction.md#动效原则)和离屏检查，适用范围见[界面设计审查](docs/ui-design-review.md)。
 
 ## 提交与发布
 

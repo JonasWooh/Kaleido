@@ -14,6 +14,7 @@ import { useColumnReorder } from './useColumnReorder'
 import { DEFAULT_COLUMN_WIDTH, useColumnWidths } from './useColumnWidths'
 import { type RoomView, markRoomSeen, useRooms } from './useRooms'
 import { setSelfName } from './selfName'
+import { avatarInitial } from './ThumbnailImage'
 import { columnWatched, createHighlightAlerter } from './highlightAlerts'
 import { onRoomEvents } from './roomEvents'
 import { hostHistoryJump } from './historyJump'
@@ -137,14 +138,18 @@ export default function App() {
   /** Focus mode: one room fills the window; the others stay connected but hidden. */
   const [focusRoom, setFocusRoom] = useState<number>()
   const { view, viewNow, showView } = useWallView()
-  const [navigationOpen, setNavigationOpen] = useState(false)
+  // The last action determines the transition, including when it interrupts one in the other direction.
+  const [navigationRequest, setNavigationRequest] = useState<{ open: boolean; instant?: boolean; input?: boolean }>({ open: false })
+  const navigationOpen = navigationRequest.open
   const navigationInput = useRef<HTMLInputElement>(null)
-  /** Ctrl+L opened the panel to type: its input takes the keyboard once it is up. Opened any other way, it does not. */
-  const navigationWantsInput = useRef(false)
   const navigationTrigger = useRef<HTMLButtonElement>(null)
-  const closeNavigation = useCallback(() => {
-    setNavigationOpen(false)
-    requestAnimationFrame(() => navigationTrigger.current?.focus())
+  const closeNavigation = useCallback((instant = false) => {
+    setNavigationRequest({ open: false, instant })
+    requestAnimationFrame(() => {
+      // A quick reopen (especially Ctrl+L) may already have put the keyboard back in the panel.
+      const trigger = navigationTrigger.current
+      if (trigger?.getAttribute('aria-expanded') === 'false') trigger.focus()
+    })
   }, [])
   // Pressing anywhere else in the window puts the panel away. Not what it opened itself (a menu, a user card, the login
   // dialog, a notice), and not its own toggle, which closes it by itself. The focus stays where the press went.
@@ -153,13 +158,13 @@ export default function App() {
     const outside = (event: PointerEvent): void => {
       const target = event.target
       if (!(target instanceof Element) || target.closest('.focus-navigation, .focus-navigation-toolbar, [popover], dialog, .toast-stack')) return
-      setNavigationOpen(false)
+      setNavigationRequest({ open: false })
     }
     document.addEventListener('pointerdown', outside, true)
     return () => document.removeEventListener('pointerdown', outside, true)
   }, [navigationOpen])
   // The panel slides back out before it unmounts (`.focus-navigation[data-leaving]`).
-  const navigation = usePresence(navigationOpen, POPOVER_EXIT_MS)
+  const navigation = usePresence(navigationOpen, navigationRequest.instant ? 0 : POPOVER_EXIT_MS)
   /** The room in focus and the order of the open rooms as last rendered, for handlers that outlive a render. */
   const focusedNow = useRef<number | undefined>(undefined), roomOrder = useRef<number[]>([])
   /**
@@ -176,7 +181,8 @@ export default function App() {
     else crossFade(() => setFocusRoom(next), next !== undefined && from !== undefined ? (roomOrder.current.indexOf(next) > roomOrder.current.indexOf(from) ? 1 : -1) : 0)
   }, [])
   // Handed to the focused column, which is memoized: a new element only when the navigation opens or closes.
-  const focusNavigation = useMemo(() => <><button type="button" ref={navigationTrigger} className="icon-btn focus-navigation-toolbar" aria-label="切换直播导航" title={`直播导航（${keyLabel('join')}）`} aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => navigationOpen ? closeNavigation() : setNavigationOpen(true)}><PanelLeftOpen size={16}/></button><PlaybackMenu compact/></>, [navigationOpen, closeNavigation])
+  const focusNavigation = useMemo(() => <><button type="button" ref={navigationTrigger} className="icon-btn focus-navigation-toolbar" aria-label="切换直播导航" title={`直播导航（${keyLabel('join')}）`} aria-controls="focus-navigation" aria-expanded={navigationOpen}
+    onClick={e => navigationOpen ? closeNavigation(e.detail === 0) : setNavigationRequest({ open: true, instant: e.detail === 0 })}><PanelLeftOpen size={16}/></button><PlaybackMenu compact/></>, [navigationOpen, closeNavigation])
   const changeFocus = useCallback((roomId: number, on: boolean) => switchFocus(on ? roomId : undefined), [switchFocus])
   useEffect(() => window.api.history.onError((message) => toast(message)), [])
   useEffect(() => window.api.ledger.onError((message) => toast(message)), [])
@@ -233,7 +239,7 @@ export default function App() {
       // Clear pop-ups before replacing the room controls with the wall.
       dismissAll()
       setCommunityTab(undefined)
-      setNavigationOpen(false)
+      setNavigationRequest({ open: false })
       // From focus mode nothing lines up with the tiles, so the window cross-fades; from the columns each room travels.
       if (focusedNow.current !== undefined) crossFade(() => { setFocusRoom(undefined); showView('wall') })
       else morphWall('wall', showView)
@@ -520,7 +526,7 @@ export default function App() {
     const timer = setTimeout(parkWallRooms, WALL_ONLY_LINGER_MS)
     return () => clearTimeout(timer)
   }, [view, wallOnlyConnected, parkWallRooms, wakeWallRooms])
-  useEffect(() => { if (focused === undefined) setNavigationOpen(false) }, [focused])
+  useEffect(() => { if (focused === undefined && navigationOpen) setNavigationRequest({ open: false }) }, [focused, navigationOpen])
   // The navigation counts what arrived in a room since it was last on screen: every room until focus began, and the
   // focused one until another took its place.
   const inFocus = focused !== undefined
@@ -589,9 +595,9 @@ export default function App() {
     toggleDynamics,
     focusJoin: () => {
       if (focused !== undefined) {
-        // Already up: go straight to its input. Otherwise the panel takes the request when it appears.
-        if (navigationOpen && navigationInput.current) { navigationInput.current.focus(); navigationInput.current.select() }
-        else { navigationWantsInput.current = true; setNavigationOpen(true) }
+        // Repeated Ctrl+L reselects the text. The first press also finishes a pending pointer entrance.
+        if (navigationRequest.input && navigationInput.current) { navigationInput.current.focus(); navigationInput.current.select() }
+        else setNavigationRequest({ open: true, instant: true, input: true })
       } else { joinInput.current?.focus(); joinInput.current?.select() }
     },
     toggleFocus: (roomId) => {
@@ -627,7 +633,7 @@ export default function App() {
       // Small pop-ups (emoticons, layouts, reservations, 独轮车) go before the panels they were opened over.
       if (dismissTop()) return true
       if (closeTopPanel()) return true
-      if (navigationOpen) { closeNavigation(); return true }
+      if (navigationOpen) { closeNavigation(true); return true }
       if (focused !== undefined) { switchFocus(undefined); return true }
       if ((wallHeading() ?? viewNow.current) === 'wall') { leaveWall(); return true }
       return false
@@ -788,7 +794,7 @@ export default function App() {
               <div className="account-chip" title={auth.user.uname}>
                 {auth.user.face
                   ? <img className="avatar" src={auth.user.face} alt="" draggable={false} />
-                  : <span className="avatar avatar-fallback">{auth.user.uname.slice(0, 1)}</span>}
+                  : <span className="avatar avatar-fallback">{avatarInitial(auth.user.uname)}</span>}
                 {/* Design preview, development builds only: double-click the name to see the follow card again. */}
                 {logoutNote ? <>
                   <span className="account-confirm" title={logoutNote}>{logoutNote}</span>
@@ -881,19 +887,20 @@ export default function App() {
 
         {focused !== undefined && <>
           <div className="focus-navigation-edge" hidden={navigationOpen} onPointerEnter={warmNavigation} onFocus={warmNavigation}>
-            <button type="button" className="focus-navigation-trigger" aria-label="打开直播导航" title={`直播导航（${keyLabel('join')}）`} aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={() => setNavigationOpen(true)}><PanelLeftOpen size={16}/></button>
+            <button type="button" className="focus-navigation-trigger" aria-label="打开直播导航" title={`直播导航（${keyLabel('join')}）`} aria-controls="focus-navigation" aria-expanded={navigationOpen} onClick={e => setNavigationRequest({ open: true, instant: e.detail === 0 })}><PanelLeftOpen size={16}/></button>
           </div>
           {navigation.mounted && <ErrorBoundary where="focus-navigation" fallback={retry =>
             <aside id="focus-navigation" className="focus-navigation focus-stage-error" aria-label="聚焦模式直播导航"
-              data-leaving={navigation.closing || undefined} inert={navigation.closing}>
+              data-instant={navigationRequest.instant || undefined} data-leaving={navigation.closing || undefined} inert={navigation.closing}>
               <p role="alert">直播导航出错</p>
               <div className="confirm-actions">
                 <button type="button" onClick={retry}>重试</button>
-                <button type="button" onClick={closeNavigation}>收起直播导航</button>
+                <button type="button" onClick={e => closeNavigation(e.detail === 0)}>收起直播导航</button>
               </div>
             </aside>
-          }><FocusNavigation pending={<div role="status" className="focus-navigation">正在打开直播导航…</div>}
-            rooms={rooms} focused={focused} uid={auth?.loggedIn ? auth.user.uid : 0} preferences={preferences} liveRooms={liveRooms} inputRef={navigationInput} wantsInput={navigationWantsInput} leaving={navigation.closing}
+          }><FocusNavigation pending={<div role="status" className="focus-navigation" data-instant={navigationRequest.instant || undefined} data-leaving={navigation.closing || undefined} inert={navigation.closing}>正在打开直播导航…</div>}
+            rooms={rooms} focused={focused} uid={auth?.loggedIn ? auth.user.uid : 0} preferences={preferences} liveRooms={liveRooms} inputRef={navigationInput}
+            wantsInput={navigationRequest.input} instant={navigationRequest.instant} leaving={navigation.closing}
             onJoin={join} onFocus={id => { switchFocus(id); closeNavigation() }} onClose={closeNavigation} onLogin={showLogin} onUserCard={showCard}
           /></ErrorBoundary>}
         </>}

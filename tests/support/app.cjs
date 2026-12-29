@@ -201,8 +201,8 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'clipboard:copy': text => { if (data.copyError) throw Error('剪贴板不可用'); data.copied = text },
     'window:fullscreen': () => false,
     'community:rank': (_id, kind) => { data.rankReads.push(kind); return Promise.resolve(data.readRank?.(kind)).then(() => ({ kind, count: kind === 'today' ? 0 : 7000, fetchedAt: Date.now(),
-      ...(kind === 'today' ? { scoresUnavailable: true } : {}), entries: [{ uid: 5, name: '榜一', rank: 1, score: kind === 'today' ? 0 : 300 }, { uid: 123, name: '测试账号', rank: 2, score: kind === 'today' ? 0 : 20 }] })) },
-    'session-rank:get': id => ({ roomId: id, startedAt: Date.now(), interrupted: true, totalGold: 30000, entries: [{ key: 'u5', uid: 5, name: '榜一', paidGold: 30000, giftGold: 30000, superChatGold: 0, guardGold: 0 }] }),
+      ...(kind === 'today' ? { scoresUnavailable: true } : {}), entries: [{ uid: 5, name: '榜一', rank: 1, score: kind === 'today' ? 0 : 300, ...data.rankLeader }, { uid: 123, name: '测试账号', rank: 2, score: kind === 'today' ? 0 : 20 }] })) },
+    'session-rank:get': id => ({ roomId: id, startedAt: Date.now(), interrupted: true, totalGold: 30000, entries: [{ key: 'u5', uid: 5, name: '榜一', paidGold: 30000, giftGold: 30000, superChatGold: 0, guardGold: 0, ...data.rankLeader }] }),
   })) {
     channels.push(channel); ipcMain.handle(channel, async (_event, ...args) => {
       try { return { ok: true, data: await fn(...args) } } catch (error) { return { ok: false, error: error.message } }

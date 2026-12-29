@@ -138,8 +138,10 @@
 .pop-menu { position: fixed; inset: auto; display: none; width: max-content; min-width: min(180px, calc(100vw - 16px)); max-width: min(280px, calc(100vw - 16px)); margin: 0; white-space: normal; padding: 4px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-3); color: var(--text); box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(-3px) scale(0.985); transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out), display 140ms allow-discrete, overlay 140ms allow-discrete; }
 .pop-menu:popover-open { display: flex; flex-direction: column; gap: 1px; opacity: 1; transform: none; }
 @starting-style { .pop-menu:popover-open { opacity: 0; transform: translateY(-3px) scale(0.985); } }
-.anchored-pop-menu:popover-open:not([data-positioned]) { visibility: hidden; }
-.pop-menu button { flex: none; justify-content: flex-start; gap: 8px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: 13px; text-align: left; animation: fade-up 160ms var(--ease-out) backwards; animation-delay: calc(var(--n) * 18ms); }
+.pop-menu:popover-open:not([data-positioned]) { visibility: hidden; }
+.pop-menu button { flex: none; justify-content: flex-start; gap: 8px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: 13px; text-align: left; }
+/* Context menu rows appear with the panel. ArrowUp can reach the last one as soon as the menu opens. */
+.anchored-pop-menu button { animation: fade-up 160ms var(--ease-out) backwards; animation-delay: calc(var(--n) * 18ms); }
 .pop-menu button:hover:not(:disabled), .pop-menu button:focus-visible { background: var(--surface-hover); border-color: transparent; outline: none; }
 .pop-menu button:active:not(:disabled) { transform: scale(0.985); }
 .pop-menu button svg { flex: none; color: var(--text-2); }
@@ -152,6 +154,10 @@
 .pop-menu-switch.is-on { background: var(--brand-strong); }
 .pop-menu-switch.is-on::after { transform: translateX(11px); }
 .message-menu { width: 180px; max-height: calc(100vh - 16px); }
+.pop-menu.message-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (forced-colors: active) {
+  .pop-menu.message-menu button:focus-visible { outline-color: Highlight; }
+}
 .tools-trigger { position: relative; }
 .tools-trigger.is-recording::after { content: ''; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border: 1.5px solid var(--surface-1); border-radius: 50%; background: var(--brand); animation: fade-in 200ms; }
 .focus-overlay-toggle { gap: 6px; }

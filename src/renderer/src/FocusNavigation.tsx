@@ -4,11 +4,11 @@ import { isGiftTimelineEvent } from '@shared/giftDisplay'
 import { parseRoomInput } from '@shared/roomInput'
 import type { RoomInfo } from '@shared/types'
 import { ArrowDown, ArrowUpRight, Search, Star, X } from '@icons'
-import { type CSSProperties, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LiveDirectory } from './LiveDirectory'
 import { MessageRows } from './MessageRows'
 import { MessageActions } from './MessageActions'
-import { ThumbnailImage } from './ThumbnailImage'
+import { avatarInitial, ThumbnailImage } from './ThumbnailImage'
 import { compactCount } from './compactCount'
 import { bubbleTextColor, displayFilter, giftsHidden } from './displayPreferences'
 import { type RoomView, markRoomSeen, unseenMessages, useRoomAudience, useRoomSnapshot } from './useRooms'
@@ -16,6 +16,7 @@ import { errorMessage } from './toasts'
 import { deletedSuperChatIds } from './superChats'
 import { openRoomMenu } from './roomMenu'
 import { useFollowEnd } from './useFollowEnd'
+import { useSwapIn } from './useSwapIn'
 import { Segmented } from './Segmented'
 
 const EMPTY: never[] = []
@@ -49,7 +50,7 @@ function RoomPreview({ room, face, selfUid, preferences, onUserCard, onFocus }: 
   return <section className="focus-chat-preview" aria-label={`${roomName(snapshot)} 弹幕预览`} data-empty={events.length ? undefined : ''} data-custom-self-bubble={preferences.selfBubbleColor ? '' : undefined} style={style}>
     {/* The card's head says whose chat this is, and carries the one thing the panel is for: taking that room into focus. */}
     <header className="focus-preview-caption">
-      <span className="focus-preview-face" aria-hidden>{face ? <ThumbnailImage src={face} pixels={64} alt="" loading="lazy"/> : roomName(snapshot).slice(0, 1)}</span>
+      <span className="focus-preview-face" aria-hidden>{face ? <ThumbnailImage src={face} pixels={64} alt="" loading="lazy"/> : avatarInitial(roomName(snapshot))}</span>
       <span className="focus-preview-title"><strong>{roomName(snapshot)}</strong>
         <small data-live={snapshot.status.state === 'connected' || undefined} title="这里显示最近 100 条">{snapshot.status.state === 'connected' ? '实时弹幕' : snapshot.status.message || '等待连接'}</small></span>
       <span className="focus-navigation-action"><button type="button" className="primary" aria-label={`切换聚焦到 ${roomName(snapshot)}`} onClick={() => onFocus(snapshot.info.roomId)}>
@@ -81,7 +82,7 @@ function RoomRow({ room, face, current, selected, unseen, onSelect, onFocus }: {
   const roomId = room.info.roomId, name = roomName(room), liveStatus = liveStatusOf(room)
   const audience = useRoomAudience(roomId)
   const body = <>
-    <span className="following-avatar">{face ? <ThumbnailImage src={face} pixels={96} alt="" loading="lazy"/> : name.slice(0, 1)}<i aria-hidden/></span>
+    <span className="following-avatar">{face ? <ThumbnailImage src={face} pixels={96} alt="" loading="lazy"/> : avatarInitial(name)}<i aria-hidden/></span>
     <span className="focus-room-copy"><strong>{name}</strong>
       <small>{liveStatus === 1
         ? <><span>{room.info.title}</span>{audience !== undefined && <span title={`房间观众 ${audience.toLocaleString('zh-CN')}`}> · 观众 {compactCount(audience)}</span>}</>
@@ -101,17 +102,20 @@ function RoomRow({ room, face, current, selected, unseen, onSelect, onFocus }: {
   </li>
 }
 
-export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, inputRef, wantsInput, leaving, onJoin, onFocus, onClose, onLogin, onUserCard }: {
+export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, inputRef, wantsInput, instant, leaving, onJoin, onFocus, onClose, onLogin, onUserCard }: {
   rooms: RoomView[]; focused: number; uid: number; preferences: DisplayPreferences; liveRooms: Record<number, LiveRoomSnapshot>
   /** Closed, and sliding out before it unmounts. */
   leaving?: boolean
   inputRef: RefObject<HTMLInputElement | null>
-  /** Set by whoever opened the panel in order to type (Ctrl+L); taken once the panel is up. Otherwise the input is left alone. */
-  wantsInput: RefObject<boolean>
+  /** Keyboard activation skips the slide. Only Ctrl+L asks to type in the input. */
+  instant?: boolean; wantsInput?: boolean
   onJoin: (input: string) => Promise<RoomInfo>
-  onFocus: (roomId: number) => void; onClose: () => void; onLogin: () => void; onUserCard: (roomId: number, uid: number) => void
+  onFocus: (roomId: number) => void; onClose: (instant: boolean) => void; onLogin: () => void; onUserCard: (roomId: number, uid: number) => void
 }) {
   const [tab, setTab] = useState<'opened' | 'directory'>('opened')
+  // The panel carries its contents on entry. Only a subsequent tab change fades in a page of its own.
+  const opened = useRef<HTMLUListElement>(null), directory = useRef<HTMLDivElement>(null)
+  useSwapIn(tab === 'opened' ? opened : directory, tab, 0)
   const current = rooms.find(r => r.info.roomId === focused)
   const others = rooms.filter(r => r.info.roomId !== focused)
   const [selected, setSelected] = useState(others[0]?.info.roomId)
@@ -185,13 +189,13 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
   // Opening the panel puts the keyboard on the panel, not in the input: the arrow keys, Enter and Esc work at once and
   // nothing is drawn as if the user had gone to type. Ctrl+L, which is pressed in order to type, does go to the input.
   const panel = useRef<HTMLElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (leaving) return
-    if (wantsInput.current) { wantsInput.current = false; inputRef.current?.focus(); inputRef.current?.select() }
+    if (wantsInput) { inputRef.current?.focus(); inputRef.current?.select() }
     else if (!panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true })
   }, [leaving, wantsInput, inputRef])
 
-  return <aside id="focus-navigation" ref={panel} tabIndex={-1} className="focus-navigation" aria-label="聚焦模式直播导航" data-leaving={leaving || undefined} inert={leaving}
+  return <aside id="focus-navigation" ref={panel} tabIndex={-1} className="focus-navigation" aria-label="聚焦模式直播导航" data-instant={instant || undefined} data-leaving={leaving || undefined} inert={leaving}
     onKeyDown={e => {
       // Only with the keyboard on the panel itself: a row, a button or an input inside it keeps its own keys.
       if (e.target !== e.currentTarget || e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
@@ -203,7 +207,7 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
     <header className="focus-navigation-header">
       <Segmented className="focus-navigation-tabs" label="直播导航页面" value={tab} onChange={setTab}
         options={[{ value: 'opened', label: <>已打开 <small>{rooms.length}</small></> }, { value: 'directory', label: '直播列表' }]}/>
-      <button type="button" className="icon-btn" aria-label="收起直播导航" title="收起（Esc）" onClick={onClose}><X size={16}/></button>
+      <button type="button" className="icon-btn" aria-label="收起直播导航" title="收起（Esc）" onClick={e => onClose(e.detail === 0)}><X size={16}/></button>
     </header>
     <form className="focus-navigation-join" onSubmit={e => { e.preventDefault(); submit() }}>
         <Search size={16}/><input ref={inputRef} aria-label="筛选已打开的直播间，或输入房间号、链接打开" placeholder="房间号、链接，或筛选主播名" value={input} maxLength={2048}
@@ -220,9 +224,9 @@ export function FocusNavigation({ rooms, focused, uid, preferences, liveRooms, i
     {error && <p className="community-error" role="alert">{error}</p>}
     {tab === 'directory'
       // Opening a room from here stays here, so several can be opened in a row; a room already open goes to its preview.
-      ? <div className="focus-navigation-directory"><LiveDirectory uid={uid} rooms={contexts} liveRooms={liveRooms} preview onAddRoom={openFromDirectory} onLogin={onLogin}/></div>
+      ? <div ref={directory} className="focus-navigation-directory"><LiveDirectory uid={uid} rooms={contexts} liveRooms={liveRooms} preview onAddRoom={openFromDirectory} onLogin={onLogin}/></div>
       : <>
-        <ul className="focus-navigation-rooms" aria-label="已打开的直播间">
+        <ul ref={opened} className="focus-navigation-rooms" aria-label="已打开的直播间">
           {shown.map(r => <RoomRow key={r.info.roomId} room={r} face={r.info.anchorFace || liveRooms[r.info.roomId]?.anchorFace} current={r.info.roomId === focused}
             selected={r.info.roomId === previewId} unseen={unseenOf(r.info.roomId)} onSelect={setSelected} onFocus={onFocus}/>)}
           {!shown.length && <li className="focus-room-none">{typedRoom !== undefined ? `直播间 ${typedRoom} 未打开，按 Enter 打开` : '没有匹配的已打开直播间'}</li>}

@@ -1,5 +1,10 @@
 import type { ComponentPropsWithoutRef } from 'react'
 
+const graphemes = new Intl.Segmenter('zh', { granularity: 'grapheme' })
+
+/** A name can start with a flag, a joined emoji or a letter with a combining accent. */
+export const avatarInitial = (name: string): string => graphemes.segment(name.trimStart()).containing(0)?.segment ?? ''
+
 const GIFT_STILL_SOURCE = /^https:\/\/[a-z0-9.-]+\.hdslb\.com\/bfs\/live\/[a-f0-9]{40}\.(?:jpe?g|png)$/i
 
 /**

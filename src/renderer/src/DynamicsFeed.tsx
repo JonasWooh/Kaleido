@@ -5,7 +5,7 @@ import { type CSSProperties, Fragment, type ReactNode, useCallback, useEffect, u
 import { createPortal } from 'react-dom'
 import { DynamicCard } from './DynamicCard'
 import DynamicDetail from './DynamicDetail'
-import { ThumbnailImage } from './ThumbnailImage'
+import { avatarInitial, ThumbnailImage } from './ThumbnailImage'
 import { errorMessage, toast } from './toasts'
 import { showListTop, useDynamicsState } from './useDynamics'
 import { usePresence } from './usePresence'
@@ -56,7 +56,7 @@ function AuthorButton({ author, face, selected, onSelect }: { author: DynamicAut
   const title = author.followed === false ? `${author.name} · 未关注` : author.muted ? `${author.name} · 已关闭提醒` : author.name
   return <button type="button" className={`dynamic-author${author.followed === false ? ' is-unfollowed' : ''}${author.muted ? ' is-muted' : ''}`} aria-pressed={selected}
     aria-label={[author.name, ...notes].join('，')} title={title} onClick={() => onSelect(author.uid)}>
-    {face ? <ThumbnailImage src={face} pixels={80} alt="" loading="lazy" draggable={false}/> : <span aria-hidden>{author.name.slice(0, 1)}</span>}
+    {face ? <ThumbnailImage src={face} pixels={80} alt="" loading="lazy" draggable={false}/> : <span aria-hidden>{avatarInitial(author.name)}</span>}
     {author.unread > 0 && !author.muted && <i aria-hidden/>}
   </button>
 }

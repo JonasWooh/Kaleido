@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict')
 const { ipcMain } = require('electron')
+const { withDebugger } = require('../support/hover.cjs')
 const { page, until } = require('../support/ui.cjs')
 exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join, settingsStore }) => {
   const column = '.room-slot[data-room-id="456"]'
@@ -335,9 +336,21 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal(await ui.evaluate(`!!document.querySelector('${column} [data-event-id=between]')`), true)
 
   assert.equal(data.rankReads.length, 0)
+  const longName = '🌙 初夏的風與你從另一個時區趕來看今天的演出和安可'
+  data.rankLeader = { name: longName }
   await ui.evaluate(`document.querySelector('${column} .room-fold-toggle').click();void 0`)
   await ui.wait(`document.querySelector('${column} .rank-row.is-self .rank-name')?.textContent==="测试账号"`)
   assert.equal(data.rankReads[0], 'online')
+  const rankWidth = width => ui.evaluate(`document.querySelector('${column} .session-rank').style.width='${width}'`)
+  const leader = `${column} .rank-row:first-child .rank-name`, rankTip = 'document.querySelector(".app-tooltip:popover-open")?.textContent'
+  await rankWidth('320px')
+  await ui.settled(`${column} .room-folds`)
+  await ui.wait(`document.querySelector('${leader}').matches('[title],[data-tip-title]')`)
+  assert.equal(await ui.evaluate(`document.querySelector('${column} .rank-row.is-self .rank-name').hasAttribute('title')`), false, 'a short name needs no tooltip')
+  await ui.hover(leader)
+  await ui.wait(`${rankTip}===${JSON.stringify(longName)}`)
+  await rankWidth('')
+  await ui.wait(`!document.querySelector('${leader}').hasAttribute('title') && !${rankTip}`)
   // The refresh button is as tall as the tabs beside it, so the row is one height with it and without it (本机累计,
   // below). It was 22 × 30, and the tabs and the list jumped on every switch to and from 本机累计.
   const rankTabsHeight = () => ui.evaluate(`Math.round(document.querySelector('${column} .rank-tabs').getBoundingClientRect().height)`)
@@ -358,9 +371,32 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.wait(`document.querySelectorAll('${column} .rank-row').length===2 && !document.querySelector('${column} .rank-value')`)
   assert.equal(await ui.evaluate(`document.querySelectorAll('${column} .session-rank .hint').length`), 1, 'unavailable scores leave only the contribution explanation')
   assert.equal(await ui.evaluate(`document.querySelector('${column} .room-fold-toggle[aria-expanded=true]')?.textContent.includes('本场排行')`), true, 'inside interactions keep the panel open')
+  data.rankLeader = { uid: 0, key: 'n' + longName, name: longName }
+  await rankWidth('320px')
   await ui.button(`${column} .rank-tabs`, '本机累计'); await ui.wait(`document.querySelector('${column} .rank-value')?.textContent==="¥30"`)
   assert.equal(await rankTabsHeight(), rankTabsWithRefresh, 'the tabs row keeps its height without the refresh button')
   assert.equal(await ui.evaluate(`document.querySelector('${column} .session-rank .hint').textContent.includes('数据可能不全')`), true)
+  const breakdown = '礼物 ¥30 · SC ¥0 · 大航海 ¥0'
+  await ui.wait(`document.querySelector('${leader}').matches('span[tabindex="0"]')`)
+  // The hidden window updates activeElement without delivering focusin to the document.
+  assert.ok(await ui.evaluate(`(()=>{
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',code:'Tab'}))
+    const name=document.querySelector('${leader}')
+    name.focus()
+    if(!document.hasFocus()) name.dispatchEvent(new FocusEvent('focusin',{bubbles:true}))
+    return document.activeElement===name
+  })()`))
+  await ui.wait(`${rankTip}===${JSON.stringify(longName + '\n' + breakdown)}`)
+  await ui.settled(`${column} .session-rank`)
+  const rankAmount = await ui.evaluate(`(()=>{
+    const r=document.querySelector('${column} .rank-value').getBoundingClientRect()
+    return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}
+  })()`)
+  win.webContents.sendInputEvent({ type: 'mouseMove', ...rankAmount })
+  await ui.wait(`${rankTip}===${JSON.stringify(breakdown)}`)
+  await rankWidth('')
+  await ui.wait(`document.querySelector('${leader}').tabIndex===-1`)
+  delete data.rankLeader
   await ui.pointerClick(`${column} .danmaku-input textarea`)
   await ui.wait(`!document.querySelector('${column} .room-fold-panel')`)
   assert.equal(await ui.evaluate(`document.activeElement===document.querySelector('${column} .danmaku-input textarea')`), true, 'outside click still reaches its target')
@@ -855,13 +891,40 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await themeTo('dark', 'purple')
   const menuAt = async (id, clientX, clientY) => { await ui.frames(); await ui.evaluate(`document.querySelector('[data-event-id=${id}]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:${clientX},clientY:${clientY}}));void 0`); await ui.wait('document.querySelector(".message-menu:popover-open")') }
   const menu = id => menuAt(id, 300, 300)
-  // Opened near the window's lower right corner, the menu opens up and to the left and stays whole. (It was measured
-  // before it was open, at no size, so it always opened down and right and its last items were outside the window.)
-  const corner = await ui.evaluate('({x:innerWidth-20,y:innerHeight-20})')
-  await menuAt('hl', corner.x, corner.y); await ui.settled('.message-menu')
-  assert.deepEqual(await ui.evaluate('(()=>{const m=document.querySelector(".message-menu").getBoundingClientRect(),last=[...document.querySelectorAll(".message-menu button")].at(-1).getBoundingClientRect();return [m.height>100,m.right<=innerWidth,last.bottom<=innerHeight,m.left>=0,m.top>=0]})()'),
-    [true, true, true, true, true], 'a menu opened near the window\'s corner is inside the window')
-  await ui.evaluate('document.querySelector(".message-menu").hidePopover();void 0'); await ui.wait('!document.querySelector(".message-menu")')
+  // The first focus used to run while the menu was hidden. From that first item, Up can reach the last
+  // (a destructive action) immediately, so its own animation must not still be waiting to start.
+  const corners = await ui.evaluate('[[20,20],[innerWidth-20,20],[20,innerHeight-20],[innerWidth-20,innerHeight-20]]')
+  for (const [x, y] of corners) {
+    await menuAt('hl', x, y)
+    assert.deepEqual(await ui.evaluate(`(() => {
+      const items = [...document.querySelectorAll('.message-menu button:not(:disabled)')]
+      const first = document.activeElement === items[0]
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))
+      const last = items.at(-1)
+      return [first, document.activeElement === last, last.textContent, getComputedStyle(last).animationName, getComputedStyle(last).opacity]
+    })()`), [true, true, '屏蔽此人', 'none', '1'], 'ArrowUp reaches a visible final action as soon as the menu opens')
+    await ui.settled('.message-menu')
+    assert.ok(await ui.evaluate(`(() => {
+      const menu = document.querySelector('.message-menu'), r = menu.getBoundingClientRect()
+      return r.height > 100 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && menu.lastElementChild.getBoundingClientRect().bottom <= innerHeight
+    })()`), `menu fits at (${x}, ${y})`)
+    // Offscreen focus changes activeElement without painting :focus-visible. Force it together with :hover,
+    // which used to remove the ring even when the button also had keyboard focus.
+    if (x === 20 && y === 20) await withDebugger(win.webContents, ui, async () => {
+      const debug = win.webContents.debugger
+      const { root } = await debug.sendCommand('DOM.getDocument', { depth: 0 })
+      const { nodeId } = await debug.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: '.message-menu button:last-child' })
+      await debug.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover', 'focus-visible'] })
+      const outline = () => ui.evaluate('(() => { const s = getComputedStyle(document.activeElement); return [s.outlineStyle,s.outlineWidth,s.outlineOffset] })()')
+      assert.deepEqual(await outline(), ['solid', '2px', '-2px'], 'keyboard focus survives hover')
+      try {
+        await debug.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+        assert.deepEqual(await outline(), ['solid', '2px', '-2px'], 'the keyboard ring survives a contrast theme')
+      } finally { await debug.sendCommand('Emulation.setEmulatedMedia', { features: [] }) }
+    })
+    for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
+    await ui.wait('!document.querySelector(".message-menu")')
+  }
   await menu('hl'); await ui.button('.message-menu', '屏蔽此人'); await ui.wait('!document.querySelector("[data-event-id=hl]")')
   await ui.evaluate('window.firstUndo=document.querySelector(".toast-action");void 0')
   const giftsHiddenNow = () => ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftHiddenRooms.includes(456)')

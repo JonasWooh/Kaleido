@@ -44,6 +44,11 @@ exports.run = async ({ ui, win, send, join, reservations, room, data }) => {
       await check('main window')
       // A message row with the pointer on it shows its copy and +1 buttons.
       await ui.hover(`${column} [data-event-id="t1"]`); await ui.frames(); await check('message row', `${column} [data-event-id="t1"]`)
+      // The time on the neighbouring, unhovered row must be as legible as the separator (--text-3).
+      assert.equal(await ui.evaluate(`(() => {
+        const row = document.querySelector('${column} [data-event-id="t2"]')
+        return getComputedStyle(row.querySelector('.ev-time')).color === getComputedStyle(row.querySelector('.sep')).color
+      })()`), true, 'ordinary timestamps use the full secondary text colour')
       // The viewer's own row has the copy button alone. Its plate is the row's colour and the button the row's text
       // colour, so each colour a row can have is a case of its own: a pale bubble of the user's choosing once put a dark
       // button on a dark plate (2026-12-18), which no walk over other people's rows could see.

@@ -9,7 +9,7 @@ import type { CachedCatalog, Catalogs, RevenueCatalogCache } from './revenueCata
 import { beginPayment } from './paymentGuard'
 import { usePaymentLock } from './paymentLock'
 import { ScReservationSetup } from './ScReservationSetup'
-import { GiftImage } from './ThumbnailImage'
+import { avatarInitial, GiftImage } from './ThumbnailImage'
 import { useSwapIn } from './useSwapIn'
 import { superChatTierStyle as tierStyle } from './superChats'
 
@@ -611,7 +611,7 @@ function SuperChatComposer({ tier, price = tier?.price, profile, uid, text, leng
     <div className="sc-composer-head">
       {profile?.face
         ? <img className="sc-composer-avatar" src={profile.face} alt="" draggable={false}/>
-        : <span className="sc-composer-avatar">{name.slice(0, 1)}</span>}
+        : <span className="sc-composer-avatar">{avatarInitial(name)}</span>}
       <span className="sc-composer-name">{name}</span>
       {tier && <span className="sc-composer-price"><Yen/>{price ?? tier.price}</span>}
     </div>

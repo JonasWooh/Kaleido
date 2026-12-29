@@ -12,9 +12,20 @@ const LOCAL_REFRESH_MS = 5000
 const time = (ts: number): string => new Date(ts).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
 
 function Row({ rank, index, name, uid, value, detail, self, onUserCard }: { rank: number; index: number; name: string; uid: number; value?: ReactNode; detail?: string; self: boolean; onUserCard: (uid: number) => void }) {
+  const [clipped, setClipped] = useState(false)
+  // A wider score can shorten the name even when the column itself hasn't moved.
+  const measure = useCallback((label: HTMLElement | null) => {
+    if (!label) return
+    const observer = new ResizeObserver(() => setClipped(label.scrollWidth > label.clientWidth))
+    observer.observe(label)
+    return () => observer.disconnect()
+  }, [name])
+  const title = clipped ? (detail ? `${name}\n${detail}` : name) : undefined
   return <li className={`rank-row${self ? ' is-self' : ''}`} title={detail} style={{ '--n': index } as CSSProperties}>
     <span className={`rank-place place-${rank}`}>{rank || '—'}</span>
-    {uid > 0 ? <button type="button" className="rank-name" onClick={() => onUserCard(uid)}>{name}</button> : <span className="rank-name">{name}</span>}
+    {uid > 0
+      ? <button ref={measure} type="button" className="rank-name" title={title} onClick={() => onUserCard(uid)}>{name}</button>
+      : <span ref={measure} className="rank-name" title={title} tabIndex={clipped ? 0 : undefined}>{name}</span>}
     {value !== undefined && <span className="rank-value">{value}</span>}
   </li>
 }

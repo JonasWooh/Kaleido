@@ -8,7 +8,7 @@ import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { useFavorites, saveFavorites } from './favorites'
 import { ConfirmActions } from './ConfirmActions'
 import { toast } from './toasts'
-import { ThumbnailImage } from './ThumbnailImage'
+import { avatarInitial, ThumbnailImage } from './ThumbnailImage'
 import type { RoomContext } from './CommunityPanel'
 import { useSwapIn } from './useSwapIn'
 import { LiveDiscovery } from './LiveDiscovery'
@@ -312,7 +312,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
           onChange={event=>{if(event.target.checked)void loadOffline();else{offlineRun.current++;setOffline(undefined);setOfflineBusy(false)}}}/></label>}</div>}
       {loading && !items.length?<div className="community-loading"><LoaderCircle size={20} className="spin"/>加载中…</div>:<div className="following-list" ref={cards}>{visible.map(room=>{
         const opened=roomsById.has(room.roomId),saved=favoriteIds.has(room.roomId)
-        const avatar=<span className="following-avatar">{room.face?<ThumbnailImage src={room.face} pixels={96} alt="" loading="lazy"/>:room.name.slice(0,1)}<i aria-hidden/></span>
+        const avatar=<span className="following-avatar">{room.face?<ThumbnailImage src={room.face} pixels={96} alt="" loading="lazy"/>:avatarInitial(room.name)}<i aria-hidden/></span>
         // Replace the open/close target too: neither its check mark nor its click belongs to the question.
         if(saved && removeId===room.roomId)return <article key={room.roomId} className="directory-row favorite-removal" data-live-status={room.liveStatus}>
           {avatar}

@@ -9,7 +9,7 @@ import { showImages } from './ImageViewer'
 import { knownEmotes, ReplyEmotePicker } from './ReplyEmotePicker'
 import { afterSent, endSending, isSending, keepDraft, onSendEnd, readDraft, type ReplyDraft, startSending } from './replyDrafts'
 import { type Thread, threadReplies, threadWithPage, threadWithReply } from './replyThreads'
-import { ThumbnailImage } from './ThumbnailImage'
+import { avatarInitial, ThumbnailImage } from './ThumbnailImage'
 import { errorMessage, toast } from './toasts'
 
 const SORTS: { id: ReplySort; label: string }[] = [{ id: 'hot', label: '最热' }, { id: 'new', label: '最新' }]
@@ -36,7 +36,7 @@ const ReplyRow = memo(function ReplyRow({ reply, now, child = false, arriving, o
   children?: ReactNode
 }) {
   return <li className={`reply${child ? ' is-child' : ''}${arriving ? ' is-arriving' : ''}`} data-reply-id={reply.id}>
-    <span className="reply-face" aria-hidden>{reply.face ? <ThumbnailImage src={reply.face} pixels={child ? 48 : 64} alt="" loading="lazy" draggable={false}/> : reply.name.slice(0, 1)}</span>
+    <span className="reply-face" aria-hidden>{reply.face ? <ThumbnailImage src={reply.face} pixels={child ? 48 : 64} alt="" loading="lazy" draggable={false}/> : avatarInitial(reply.name)}</span>
     <div className="reply-main">
       <div className="reply-name">
         <strong>{reply.name}</strong>

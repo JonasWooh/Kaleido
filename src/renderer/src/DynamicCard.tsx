@@ -4,7 +4,7 @@ import { type CSSProperties, memo, type SyntheticEvent, useEffect, useRef, useSt
 import { DynamicCommentButton, DynamicLikeButton } from './DynamicActions'
 import { EmoteText } from './EmoteText'
 import { showImages } from './ImageViewer'
-import { ThumbnailImage } from './ThumbnailImage'
+import { avatarInitial, ThumbnailImage } from './ThumbnailImage'
 
 /** Pictures fade in once decoded. A DOM attribute, so loading never re-renders the card. */
 const shown = (event: SyntheticEvent<HTMLImageElement>): void => { event.currentTarget.setAttribute('data-loaded', '') }
@@ -99,7 +99,7 @@ export const DynamicCard = memo(function DynamicCard({ item, now, unread, arrivi
   const time = relativeTime(item.publishedAt, now)
   return <article className={`dynamic-card${arriving ? ' is-arriving' : ''}`} data-kind={item.kind} data-unread={unread || undefined} data-dynamic-id={item.id}>
     <header className="dynamic-head">
-      <span className="dynamic-face" aria-hidden>{item.face ? <ThumbnailImage src={item.face} pixels={72} alt="" loading="lazy" draggable={false} onLoad={shown}/> : item.name.slice(0, 1)}</span>
+      <span className="dynamic-face" aria-hidden>{item.face ? <ThumbnailImage src={item.face} pixels={72} alt="" loading="lazy" draggable={false} onLoad={shown}/> : avatarInitial(item.name)}</span>
       <span className="dynamic-meta">
         <strong>{item.name}</strong>
         <small>{[time, item.kind === 'forward' ? '转发' : DYNAMIC_KIND_LABELS[item.kind], item.pinned ? '置顶' : ''].filter(Boolean).join(' · ')}</small>

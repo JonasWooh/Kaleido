@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useId, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { canEnhancePlayer, streamLabel, type PlayerUiState, type PlayerVariant, type PlayerCommand } from '@shared/player'
 import { backPlace, livePlace, ShiftClock, SHIFT_MIN_MS, qualityAt, shiftPosition } from '@shared/shift-scale'
 import { useShiftTimeline } from './recorder'
@@ -113,6 +113,23 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
   }
 
   const { bar, fold } = usePlayerBar(variant === 'focus' || inFullscreen)
+  useLayoutEffect(() => {
+    const button = moreButton.current, view = button?.ownerDocument.defaultView
+    if (!moreOpen || !button || !view) return
+    const place = (): void => {
+      const r = button.getBoundingClientRect(), width = Math.min(248, view.innerWidth - 16)
+      const above = r.top >= 115 || view.innerHeight - r.bottom < r.top
+      const left = Math.max(8, Math.min(view.innerWidth - width - 8, r.right - width))
+      setMorePosition({ width, left,
+        bottom: above ? Math.max(8, view.innerHeight - r.top + 6) : undefined,
+        top: above ? undefined : Math.max(8, r.bottom + 6),
+        maxHeight: Math.max(58, (above ? r.top : view.innerHeight - r.bottom) - 14),
+        transformOrigin: `${Math.max(0, Math.min(width, r.left + r.width / 2 - left))}px ${above ? 'bottom' : 'top'}` })
+    }
+    place()
+    view.addEventListener('resize', place)
+    return () => view.removeEventListener('resize', place)
+  }, [moreOpen, fold])
   const barChoice = (level: number) => ({
     className: variant === 'wall' ? 'player-secondary' : undefined, 'data-fold': level, inert: fold >= level,
   })
@@ -209,18 +226,10 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       {variant !== 'overlay' && <button type="button" className="icon-btn" aria-label={inFullscreen ? '退出画面全屏' : '全屏'} title={inFullscreen ? '退出画面全屏（Esc）' : '全屏（可双击画面）'} disabled={!showVideo}
         onClick={fullscreen}>{inFullscreen ? <Minimize size={16}/> : <Maximize size={16}/>}</button>}
       {variant === 'wall' && <button type="button" className="icon-btn wall-focus-control" aria-label="进入聚焦" title="进入聚焦" onClick={onFocus}><Maximize2 size={16}/></button>}
-      <button type="button" ref={moreButton} className={`icon-btn player-more-trigger${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="更多播放选项" title="更多" popoverTarget={moreId}><Ellipsis size={16}/></button>
-      <div id={moreId} ref={morePanel} popover="auto" className="player-more-panel" style={morePosition} onBeforeToggle={e => {
-        setMoreOpen(e.newState === 'open')
-        const button = moreButton.current, display = button?.ownerDocument.defaultView
-        if (e.newState !== 'open' || !button || !display) return
-        const r = button.getBoundingClientRect(), width = Math.min(248, display.innerWidth - 16)
-        const above = r.top >= 115 || display.innerHeight - r.bottom < r.top
-        setMorePosition({ width, left: Math.max(8, Math.min(display.innerWidth - width - 8, r.right - width)),
-          bottom: above ? Math.max(8, display.innerHeight - r.top + 6) : undefined,
-          top: above ? undefined : Math.max(8, r.bottom + 6),
-          maxHeight: Math.max(58, (above ? r.top : display.innerHeight - r.bottom) - 14) })
-      }}>
+      <button type="button" ref={moreButton} className={`icon-btn player-more-trigger${variant === 'wall' ? ' player-secondary' : ''}`} aria-label="更多播放选项" title="更多" popoverTarget={moreId}
+        onClick={e => morePanel.current?.toggleAttribute('data-instant', e.detail === 0)}><Ellipsis size={16}/></button>
+      <div id={moreId} ref={morePanel} popover="auto" className="player-more-panel" style={morePosition} inert={!moreOpen}
+        onBeforeToggle={e => setMoreOpen(e.newState === 'open')}>
         {moreOpen && (fold >= FOLD_QUALITY || fold >= FOLD_LATENCY && hasLatency) && <div className="player-more-choices">
           {fold >= FOLD_QUALITY && <label className="player-more-choice">清晰度{qualityChoice('menu')}</label>}
           {hasLatency && <label className="player-more-choice">延迟模式{latencyChoice('menu')}</label>}
