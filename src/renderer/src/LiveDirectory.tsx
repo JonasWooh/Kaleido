@@ -3,10 +3,12 @@ import { openRoomMenu } from './roomMenu'
 import { onPageVisibility, pageHidden } from './playerMode'
 import { byLiveStatus, type FavoriteRoom, type FollowedRoom, type FollowingList } from '@shared/community'
 import type { LiveRoomSnapshot } from '@shared/live'
-import { ArrowUpRight, ArrowUpToLine, Bell, BellOff, Check, Eye, Heart, LoaderCircle, Pencil, Plus, QrCode, RefreshCw, Search, Star, Trash2, X } from '@icons'
+import { ArrowUpRight, ArrowUpToLine, Bell, BellOff, Check, Eye, Heart, LoaderCircle, Pencil, Pin, Plus, QrCode, RefreshCw, Search, Star, Trash2, X } from '@icons'
 import { type RefObject, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PopMenu } from './PopMenu'
-import { ReminderSettings, useFavorites, saveFavorites } from './favorites'
+import { ReminderSettings, useFavorites, readFavorites, saveFavorites } from './favorites'
+import { showFavorites } from '@shared/favorites'
+import { FavoriteOrder } from './FavoriteOrder'
 import { ConfirmActions } from './ConfirmActions'
 import { toast } from './toasts'
 import { avatarInitial, ThumbnailImage } from './ThumbnailImage'
@@ -122,7 +124,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     return()=>{clearInterval(timer);offVisibility()}
   },[mode])
   // The rooms, not the list: renaming a favorite or switching its reminders reads nothing again.
-  const favoriteKey=mode==='favorites'?favorites.map(f=>f.roomId).join(','):''
+  const favoriteKey=mode==='favorites'?favorites.map(f=>f.roomId).sort((a,b)=>a-b).join(','):''
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++}},[])
   // The form says its own failure; one from an earlier opening is not shown again.
   useEffect(()=>setEditorError(''),[editing])
@@ -272,13 +274,14 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
       // A room that went live since its page was read is already in the live list, which is the newer answer.
       :[...following?.rooms??[],...(following&&offline?offline.rooms.filter(room=>!liveIds.has(room.roomId)):[])]
     // Sorted after the open rooms' own status is laid over the looked-up one, so the order matches the labels shown.
-    return byLiveStatus(baseItems.map(item=>{
+    const rows = baseItems.map(item=>{
       const opened=roomsById.get(item.roomId),snapshot=liveRooms[item.roomId]
       const useSnapshot=snapshot && snapshot.updatedAt>=(mode==='following'?following?.fetchedAt??0:fetchedAt.current[item.roomId]??0)
       return {...item,title:(opened?.titleUnavailable ? undefined : opened?.title) ?? (useSnapshot && !snapshot.titleUnavailable ? snapshot.title : item.title),liveStatus:opened?.liveStatus??(useSnapshot?snapshot.liveStatus:item.liveStatus),
         // An avatar does not go out of date with the state: the 开播提醒's one saves this list a lookup.
         face:item.face||snapshot?.anchorFace}
-    }))
+    })
+    return mode === 'favorites' ? showFavorites(rows, favorites) : byLiveStatus(rows)
   }, [mode, favorites, statuses, failures, following, offline, liveIds, roomsById, liveRooms])
   // Bilibili's own count, corrected by the rooms of the live list that are known here to have ended since.
   const notLive=following?Math.max(0,following.notLiveCount+items.filter(r=>liveIds.has(r.roomId)&&r.liveStatus!==1).length-following.rooms.filter(r=>r.liveStatus!==1).length):0
@@ -287,6 +290,23 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
   const listed=items.length>0
   // A list that is already there needs no blank space to hold the scroll position.
   useEffect(()=>{if(listed)setHold(undefined)},[listed,mode])
+  const [order,setOrder] = useState<{ base: FavoriteRoom[]; rows: (FavoriteRoom & {liveStatus?:number})[]; scroller: HTMLElement }>()
+  const sortButton = useRef<HTMLButtonElement>(null), returning = useRef(false)
+  useLayoutEffect(() => {
+    if (order || !returning.current) return
+    returning.current = false
+    scrollParent(modes.current)?.scrollTo({ top: 0, behavior: 'instant' })
+    sortButton.current?.focus({ preventScroll: true })
+  }, [order])
+  const finish = () => { returning.current = true; setOrder(undefined) }
+  if (order) return <FavoriteOrder initial={order.rows} scroller={order.scroller} onCancel={finish} onSave={next => {
+    if (JSON.stringify(order.base) !== JSON.stringify(readFavorites())) {
+      toast('收藏已变化，请重新排序')
+      finish()
+      return
+    }
+    try { commit(next); finish() } catch (e) { toast(errorText(e)) }
+  }}/>
   return <>
     <div ref={modes} className={`directory-modes${pinned?' is-pinned':''}`}>
       <Segmented label="直播列表页面" value={mode} disabled={busy} onChange={choose} options={[
@@ -297,7 +317,15 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
       {pinned&&onClose&&<button type="button" className="icon-btn directory-close" aria-label="关闭" title="关闭（Esc）" onClick={onClose}><X size={16}/></button>}</div>
     {mode === 'discover' ? <LiveDiscovery key={uid} rooms={rooms} liveRooms={liveRooms} favorites={favorites} onOpen={onDiscoverOpen ?? onAddRoom} preview={preview} /> : <>
     <label className="community-search"><Search size={16}/><input value={query} onChange={e=>{setRemoveId(undefined);setQuery(e.target.value)}} placeholder="搜索主播、标题或房间号" aria-label="搜索关注直播"/></label>
-    {mode==='favorites' && <div className="directory-caption"><small>收藏只保存在本机</small><button type="button" disabled={busy||editing!==undefined} onClick={()=>{setEditing(null);setInput('');setName('')}}><Plus size={14}/>添加收藏</button></div>}
+    {mode==='favorites' && <div className="directory-caption"><small>收藏只保存在本机</small>
+      {favorites.length > 0 && <button ref={sortButton} type="button" className="favorite-sort" aria-label="收藏排序" disabled={busy||editing!==undefined} onClick={() => {
+        const scroller = scrollParent(modes.current)
+        if (!scroller) return
+        setRemoveId(undefined)
+        const statuses = new Map(items.map(r => [r.roomId, r.liveStatus]))
+        setOrder({ base: favorites, rows: favorites.map(r => ({ ...r, liveStatus: statuses.get(r.roomId) })), scroller })
+      }}>排序</button>}
+      <button type="button" disabled={busy||editing!==undefined} onClick={()=>{setEditing(null);setInput('');setName('')}}><Plus size={14}/>添加收藏</button></div>}
     {editing!==undefined && mode==='favorites' && <form className="favorite-editor" onSubmit={e=>{e.preventDefault();void save()}}><div><strong>{editing===null?'添加直播间':'编辑收藏'}</strong><button type="button" className="icon-btn" aria-label="取消编辑收藏" disabled={busy} onClick={()=>setEditing(undefined)}><X size={14}/></button></div>
       <label>直播间号或链接<input aria-label="收藏直播间号或链接" autoFocus value={input} disabled={busy} onChange={e=>setInput(e.target.value)} maxLength={2048}/></label>
       <label>收藏名称<input aria-label="收藏名称" placeholder="留空使用主播昵称" value={name} disabled={busy} onChange={e=>setName(e.target.value)} maxLength={80}/></label>
@@ -338,7 +366,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
             openCard(room.roomId,room.name,!opened)
           }}>
           {avatar}
-          <span className="following-copy"><strong><span className="following-name" title={room.name}>{room.name}</span><small>{room.liveStatus===1?'直播中':room.liveStatus===2?'轮播中':room.liveStatus===0?'未开播':'—'}</small></strong><span>{room.title}</span><small>{room.area||`房间 ${room.roomId}`}</small></span>{closable
+          <span className="following-copy"><strong>{mode==='favorites' && saved?.pinned && <Pin className="favorite-pin-mark" size={12} aria-label="已置顶"/>}<span className="following-name" title={room.name}>{room.name}</span><small>{room.liveStatus===1?'直播中':room.liveStatus===2?'轮播中':room.liveStatus===0?'未开播':'—'}</small></strong><span>{room.title}</span><small>{room.area||`房间 ${room.roomId}`}</small></span>{closable
             ?<span className="following-enter is-toggle"><span className="when-idle"><Check size={16}/><small>已打开</small></span><span className="when-hover"><X size={16}/><small>关闭</small></span></span>
             :previewable?<span className="following-enter is-toggle is-preview"><span className="when-idle"><Check size={16}/><small>已打开</small></span><span className="when-hover"><Eye size={16}/><small>预览</small></span></span>
             :isOpening?<span className="following-enter is-opening"><span className="enter-icons"><ArrowUpRight size={16}/><LoaderCircle size={16} className="spin"/></span><small>打开中</small></span>

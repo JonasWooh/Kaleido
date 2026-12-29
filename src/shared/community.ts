@@ -105,6 +105,10 @@ export interface FavoriteRoom {
   live?: boolean
   /** Keep both kinds of reminders inside the app, even when background notifications are enabled. */
   appOnly?: boolean
+  /** The pinned group stays above the live list, even while offline. */
+  pinned?: boolean
+  /** Explicit manual order, independent of live state. Older files use live-first order. */
+  position?: number
 }
 export interface InteractionNotice {
   id: string; roomId: number; ts: number; uid: number; name: string

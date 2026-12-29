@@ -7,7 +7,7 @@ import { validLiveMessageLimit } from './messageMemory'
 import { DEFAULT_PLAYBACK_MODE, DEFAULT_PLAYING_LIMIT, DEFAULT_QN, validPlaybackLimit, validPlaybackMode } from './player'
 import { MAX_SAVE_INTERVAL_SECONDS, MIN_SAVE_INTERVAL_SECONDS } from './settings'
 import { normalizeLayouts, type SavedLayout } from './layouts'
-import { normalizeFavorites, validFavorites } from './favorites'
+import { normalizeFavorites, saveOrder, validFavorites } from './favorites'
 import { validPalette, type Palette } from './palette'
 export { normalizeFavorites } from './favorites'
 
@@ -205,7 +205,12 @@ export function mergePreferences(current: PreferenceFile, incoming: PreferenceFi
       blockedUsers: [...new Map([...(current.groups.filters?.blockedUsers ?? []), ...source.filters.blockedUsers].map(v => [v.uid, v])).values()],
       highlightUsers: [...new Map([...(current.groups.filters?.highlightUsers ?? []), ...source.filters.highlightUsers].map(v => [v.uid, v])).values()],
     }
-    if (source.favorites) next.favorites = [...new Map([...(current.groups.favorites ?? []), ...source.favorites].map(v => [v.roomId, v])).values()]
+    if (source.favorites) {
+      const kept = current.groups.favorites ?? []
+      const merged = [...new Map([...kept, ...source.favorites].map(v => [v.roomId, v])).values()]
+      // Existing positions win on merge, new rooms join in file order. Replace takes the incoming order as is.
+      next.favorites = saveOrder(merged, (kept.length ? kept : source.favorites).some(f => f.position !== undefined))
+    }
     if (source.layouts) {
       const combined = new Map((current.groups.layouts ?? []).map(v => [v.id, v])), names = new Set([...combined.values()].map(v => v.name))
       for (const value of source.layouts) {

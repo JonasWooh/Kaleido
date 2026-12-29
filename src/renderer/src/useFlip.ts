@@ -3,10 +3,10 @@ import { type RefObject, useCallback, useLayoutEffect, useRef } from 'react'
 const shifts = new WeakMap<HTMLElement, Animation>()
 const CAPTURE_HOLD_MS = 1000
 export function stopShift(element: HTMLElement): void { shifts.get(element)?.cancel(); shifts.delete(element) }
-export function animateShift(element: HTMLElement, distance: number, duration = 170): void {
+export function animateShift(element: HTMLElement, distance: number, duration = 170, axis: 'X' | 'Y' = 'X'): void {
   stopShift(element)
   if (Math.abs(distance) < 0.5 || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  const animation = element.animate([{ transform: `translateX(${distance}px)` }, { transform: 'none' }], { duration, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' })
+  const animation = element.animate([{ transform: `translate${axis}(${distance}px)` }, { transform: 'none' }], { duration, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' })
   shifts.set(element, animation)
   animation.onfinish = () => { if (shifts.get(element) === animation) shifts.delete(element) }
 }
