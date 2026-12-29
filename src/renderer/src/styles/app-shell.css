@@ -150,7 +150,7 @@
 .toast-error > svg { color: var(--danger-text); }
 .toast-ok > svg { color: var(--ok-text); }
 .toast-info > svg { color: var(--text-2); }
-.toast .toast-action { display: block; min-height: 24px; padding: 2px 0; margin-top: 4px; border: 0; background: transparent; color: var(--accent); font-size: 11px; }
+.toast .toast-action { display: block; min-height: 24px; padding: 2px 6px; margin: 4px -6px 0; border: 0; background: transparent; color: var(--accent); font-size: 11px; }
 .toast.is-leaving { animation: toast-out 160ms var(--ease-out) forwards; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(var(--toast-enter-y, 8px)) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes toast-out { to { opacity: 0; transform: translateX(var(--toast-exit-x, 12px)); } }

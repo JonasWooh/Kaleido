@@ -88,14 +88,17 @@ test('a temporary profile still held by a stopped child is handed off instead of
 })
 
 /** Runs page expressions on small pages in a hidden offscreen Electron window (tests/support/page-probe.cjs), one per case. */
-function inPages(cases: { html: string; code: string; width?: number; height?: number }[]): any[] {
+function inPages(cases: { html: string; code: string; width?: number; height?: number; hover?: string }[]): any[] {
   const { removeNow } = require('./support/temp-dir.cjs')
   const dir = mkdtempSync(join(tmpdir(), 'kaleido-page-probe-'))
   try {
     writeFileSync(join(dir, 'cases.json'), JSON.stringify(cases))
-    const run = spawnSync(require('electron') as unknown as string, [join(import.meta.dir, 'support/page-probe.cjs'), join(dir, 'cases.json'), join(dir, 'results.json')],
-      { windowsHide: true, timeout: 90000, encoding: 'utf8' })
-    if (!existsSync(join(dir, 'results.json'))) throw Error(`the page probe did not finish (${run.status ?? run.signal}): ${run.stderr}`)
+    const run = spawnSync('node', [join(import.meta.dir, 'support/page-probe.cjs'), join(dir, 'cases.json'), join(dir, 'results.json')],
+      { windowsHide: true, timeout: 100000, encoding: 'utf8' })
+    if (!existsSync(join(dir, 'results.json'))) {
+      const log = join(dir, 'results.json.log')
+      throw Error(`the page probe did not finish (${run.status ?? run.signal}): ${run.error ?? run.stderr} ${existsSync(log) ? readFileSync(log, 'utf8') : ''}`)
+    }
     return JSON.parse(readFileSync(join(dir, 'results.json'), 'utf8')).map((result: { ok: boolean; value?: unknown; error?: string }) => {
       if (!result.ok) throw Error(result.error)
       return result.value
@@ -209,7 +212,10 @@ describe('the check for controls that cannot be pressed where they are drawn (te
 describe('the hover walk measures labels as they are seen (tests/support/hover.cjs)', () => {
   const hover = require('./support/hover.cjs')
   const tokens = (bg: string) => `:root{--bg:${bg};--surface-1:#ffffff;--surface-2:#f2f7e6;--surface-3:#ffffff;--control:rgb(56 84 20 / 6%);--control-hover:rgb(56 84 20 / 10%)} button{border:0}`
-  const cases: Record<string, { html: string; code: string }> = {
+  const cases: Record<string, { html: string; code: string; hover?: string }> = {
+    pills: { html: sheet('<button>进入直播间</button><button style="padding:0 6px">进入直播间</button><button style="background:transparent">链接</button>',
+      tokens('#ffffff') + 'button{width:auto;border-radius:999px;background:transparent}button:hover{background:#eee}'), hover: 'button',
+      code: `(()=>{${hover.measure('body', 'mark')};return ${hover.measure('body', 'read')}})()` },
     // Black words on a white button inside a box at half opacity are grey to the eye (until 2026-12-19: 21:1).
     faded: { html: sheet('<div style="opacity:.5"><button style="background:#fff;color:#000">AAA</button></div><button style="background:#fff;color:#000">BBB</button>', tokens('#ffffff')), code: hover.measure('body', 'mark') },
     // White words over a gradient that runs to white: the worst stop counts.
@@ -226,6 +232,11 @@ describe('the hover walk measures labels as they are seen (tests/support/hover.c
     results = Object.fromEntries(names.map((name, index) => [name, values[index]]))
   }, 120000)
 
+  test('a rounded hover fill needs room at both ends, a text-only hover does not', () => {
+    const findings = results.pills.map((button: object) => hover.judge(button, button).problems)
+    expect(findings[0]).toEqual([expect.stringContaining('rounded hover edge')])
+    expect(findings.slice(1)).toEqual([[], []])
+  })
   test('opacity on the way fades the label with its ground', () => {
     const [faded, solid] = results.faded
     expect(faded.ink).toBeWithin(3.8, 4.1)

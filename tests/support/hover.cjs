@@ -160,9 +160,20 @@ const MEASURE = function (scope, phase, faintAtRest, dataColoured) {
     for (let node; (node = walker.nextNode());) if (node.textContent.trim()) consider(node.parentElement, node.textContent.trim().slice(0, 10))
     for (const icon of el.querySelectorAll('svg')) consider(icon, 'icon')
     const edge = parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== 'none' ? over(parse(style.borderTopColor), fill) : null
+    // Only measure tight text pills that actually paint a fill. A fixed-width button can have room even at
+    // zero padding; a link that merely changes colour has no curved edge to run into.
+    let inset
+    if (phase === 'read' && el.tagName === 'BUTTON' && style.borderTopLeftRadius === '999px' && el.textContent.trim()
+      && Math.min(parseFloat(style.paddingLeft), parseFloat(style.paddingRight)) < 4
+      && (style.backgroundImage !== 'none' || parse(style.backgroundColor)[3] > 0)) {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const label = range.getBoundingClientRect(), box = el.getBoundingClientRect()
+      if (label.width) inset = Math.min(label.left - box.left, box.right - label.right)
+    }
     // Everything a hover rule usually changes, on the control and one level of what is inside it.
     const look = node => { const s = getComputedStyle(node); return [s.backgroundColor, s.backgroundImage, s.color, s.borderTopColor, s.boxShadow, s.opacity, s.transform, s.filter, s.textDecorationLine, s.outlineColor, s.translate, s.scale].join('|') }
-    return { name: name(el), fill, behind, ink, inkName, inkWhy: ink !== null && ink < 3 ? why() : '', faint: el.matches(faintAtRest), opacity: Number(style.opacity), own: parse(style.backgroundColor)[3],
+    return { name: name(el), fill, behind, inset, ink, inkName, inkWhy: ink !== null && ink < 3 ? why() : '', faint: el.matches(faintAtRest), opacity: Number(style.opacity), own: parse(style.backgroundColor)[3],
       shows: contrast(fill, behind), edge: edge ? contrast(edge, behind) : 1, chroma: chromaOf(fill),
       restDistance: distance(fill, over(plainRest, behind)), hoverDistance: distance(fill, over(plainHover, behind)),
       disabled: el.matches(':disabled, [aria-disabled=true]'), look: [el, ...el.children].map(look).join('#') }
@@ -263,6 +274,7 @@ exports.judge = (before, after) => {
     if (before.ink !== null && before.ink < DIMMED) problems.push(`${before.name}: 「${before.inkName}」 is ${ratio(before.ink)} while it cannot be pressed${why}`)
     return { problems, quiet: false }
   }
+  if (after.inset < 3.5) problems.push(`${before.name}: label within ${after.inset.toFixed(1)} px of the rounded hover edge (need 4 px)`)
   // The label at rest. Until 2026-12-19 only "worse under the pointer" was asked, so what could not be read to begin
   // with always passed: a dark copy icon on its dark plate, a captain's name at 2.6:1 on white.
   if (before.ink !== null && before.ink < READABLE && !before.faint)

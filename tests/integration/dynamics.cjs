@@ -336,7 +336,6 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   await ui.evaluate('document.querySelector(".image-viewer-stage").dispatchEvent(new MouseEvent("click",{bubbles:true,clientX:8,clientY:400}));void 0')
   await ui.wait('!document.querySelector(".image-viewer") && document.querySelector(".dynamic-detail")')
   await pointer.run(() => pointer.check('dynamic comments', '.dynamic-detail'))
-  pointer.finish('surfaces of a dynamic')
   await ui.button('.reply[data-reply-id="2"] .reply-thread', '展开 3 条回复')
   await ui.wait('document.querySelectorAll(".reply[data-reply-id=\\"2\\"] .reply-children > .reply").length===3')
   assert.deepEqual(data.interactions.at(-1), ['children', { oid: '5000', type: 1 }, '2', 1])
@@ -529,6 +528,10 @@ exports.run = async ({ ui, win, data, send, settingsStore }) => {
   // The author is live: 进入直播间 opens the column and closes the drawer.
   send('live:rooms', [{ roomId: 456, anchorName: '测试主播', title: '直播中', liveStatus: 1, updatedAt: Date.now() }])
   await ui.wait('document.querySelector(".dynamic-card[data-dynamic-id=\\"105\\"] .dynamic-live")')
+  const liveActions = '.dynamic-card[data-dynamic-id="105"] .dynamic-actions-end'
+  await ui.evaluate(`document.querySelector('${liveActions}').scrollIntoView({block:'nearest',behavior:'instant'})`)
+  await pointer.run(() => pointer.check('live dynamic actions', liveActions))
+  pointer.finish('surfaces of a dynamic')
   await ui.click('.dynamic-card[data-dynamic-id="105"] .dynamic-live')
   await until(() => data.joins.includes(456), 'the room opens')
   await ui.wait('document.querySelector(".community-backdrop").hidden && document.querySelector(\'.room-slot[data-room-id="456"]\')')
