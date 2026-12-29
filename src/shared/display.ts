@@ -56,22 +56,27 @@ const normalizedKeywords = (value: unknown): string[] => [...new Set((Array.isAr
 const normalizedUsers = (value: unknown): { uid: number; name: string }[] => [...new Map((Array.isArray(value) ? value : [])
   .filter(u => u && Number.isSafeInteger(u.uid) && u.uid > 0).map(u => [u.uid, { uid: u.uid as number, name: String(u.name ?? '').slice(0, 80) }])).values()].slice(0, 200)
 
+/** Several rules can match a single line. Keep the tests shared by the row, its notice and the inbox. */
+export const Highlight = { mention: 1, user: 2, keyword: 4 } as const
+
 /** Message tints; a row hidden by a block rule never reaches this. */
 export function highlightMatcher(preferences: DisplayPreferences, selfName = '') {
   // "提到我": the account's own name counts as one more word, at the cost of one more substring test per new row.
   // A one-character name would match half the chat, so it needs at least two.
   const mention = preferences.highlightMentions && selfName.trim().length >= 2 ? selfName.trim() : undefined
   const marked = mention && !preferences.highlightKeywords.some(word => word.toLowerCase() === mention.toLowerCase()) ? [...preferences.highlightKeywords, mention] : preferences.highlightKeywords
-  const words = marked.map(word => word.toLowerCase()), users = new Set(preferences.highlightUsers.map(user => user.uid))
-  return {
-    words: marked,
-    event(event: ChatEvent): boolean {
-      if (event.kind !== 'danmaku' && event.kind !== 'superchat') return false
-      if (event.uid && users.has(event.uid)) return true
-      const text = event.text.toLowerCase()
-      return words.some(word => text.includes(word))
-    },
+  const words = preferences.highlightKeywords.map(word => word.toLowerCase()), users = new Set(preferences.highlightUsers.map(user => user.uid))
+  const name = mention?.toLowerCase()
+  function reasons(event: ChatEvent, firstOnly = false): number {
+    if (event.kind !== 'danmaku' && event.kind !== 'superchat') return 0
+    const sender = event.uid && users.has(event.uid) ? Highlight.user : 0
+    if ((firstOnly && sender) || (!name && !words.length)) return sender
+    const text = event.text.toLowerCase()
+    const me = name && text.includes(name) ? Highlight.mention : 0
+    if (firstOnly && me) return me
+    return sender | me | (words.some(word => text.includes(word)) ? Highlight.keyword : 0)
   }
+  return { words: marked, reasons, event: (event: ChatEvent): boolean => reasons(event, true) !== 0 }
 }
 
 /** Splits text into plain and matching parts, so the words can be marked without any HTML. */

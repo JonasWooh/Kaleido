@@ -26,7 +26,7 @@ function MedalBadge({ medal }: { medal: FanMedal }) {
   return <span className="community-medal" style={{ '--medal-accent': medal.color ?? '#8b7cf8' } as CSSProperties}><span>{medal.name}</span><b>{medal.level}</b></span>
 }
 
-export const CommunityPanel = memo(function CommunityPanel({ tab, uid, dynamicPollSeconds = DEFAULT_DYNAMIC_REMINDERS.pollSeconds, rooms, liveRooms, side, onTab, onClose, onLogin, onAddRoom, onCloseRoom, onOpenRoom, onOpenSettings, onEnableDynamics }: {
+export const CommunityPanel = memo(function CommunityPanel({ tab, uid, dynamicPollSeconds = DEFAULT_DYNAMIC_REMINDERS.pollSeconds, rooms, liveRooms, side, onTab, onClose, onLogin, onAddRoom, onCloseRoom, onOpenRoom, onOpenSettings, onImportant, onEnableDynamics }: {
   tab?: CommunityTab; uid: number
   /** Settings → 提醒's check interval, for the 动态 tab's introduction (settings may not have arrived yet). */
   dynamicPollSeconds?: number
@@ -36,6 +36,7 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, dynamicPo
   onOpenRoom: (roomId: number) => Promise<void>
   /** Settings → 提醒. */
   onOpenSettings: () => void
+  onImportant: () => void
   onEnableDynamics: () => Promise<void>
 }) {
   const dynamicsUnread = useDynamicsUnread()
@@ -114,7 +115,7 @@ export const CommunityPanel = memo(function CommunityPanel({ tab, uid, dynamicPo
         <DynamicsFeed uid={uid} pollSeconds={dynamicPollSeconds} liveRooms={liveRooms} onOpenRoom={onOpenRoom} onLogin={onLogin} onOpenSettings={onOpenSettings} onEnable={onEnableDynamics} onClose={onClose}/>
       </Suspense>}
       {tab === 'recent' && <Suspense fallback={<div className="community-loading" role="status"><LoaderCircle className="spin" size={20}/>加载中…</div>}>
-        <RecentReminders uid={uid} liveRooms={liveRooms} onOpenRoom={onOpenRoom} onLogin={onLogin} onOpenSettings={onOpenSettings} onClose={onClose}/>
+        <RecentReminders onImportant={onImportant} uid={uid} liveRooms={liveRooms} onOpenRoom={onOpenRoom} onLogin={onLogin} onOpenSettings={onOpenSettings} onClose={onClose}/>
       </Suspense>}
       {tab === 'medals' && !uid ? <><Empty icon={Medal} title="登录后才能管理粉丝牌" /><button type="button" className="primary community-login" onClick={onLogin}><QrCode size={16}/>扫码登录</button></> : <>
         {tab === 'medals' && <>

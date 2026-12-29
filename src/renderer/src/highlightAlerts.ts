@@ -7,40 +7,42 @@ export const ALERT_COOLDOWN_MS = 30_000
 /** Older messages than this are not news: a room replays its recent 醒目留言 when it is opened or reconnects. */
 export const ALERT_FRESH_MS = 60_000
 
-type Alerting = Extract<ChatEvent, { kind: 'danmaku' | 'superchat' }>
+export type Alerting = Extract<ChatEvent, { kind: 'danmaku' | 'superchat' }>
 
 /**
  * 高亮提醒: picks, from the batches as they arrive, the messages worth a notice when their room is not being looked
  * at. A message counts when the highlight rules match it (a keyword, a marked user, the account's own name), no block
  * rule hides it, it is new, and it is not the user's own. Each room is then quiet for half a minute.
  *
- * Only made while the switch is on, so with it off a batch costs nothing here. With it on, each danmaku or SC costs the
- * same substring tests its row already does when it is drawn.
+ * With a collector, each matching line is indexed even when the column is visible, notices are off or the room
+ * is quiet. The toast still consults the layout at most once per eligible batch.
  */
 export function createHighlightAlerter(preferences: DisplayPreferences, self: { uid: number; name: string }, now: () => number = Date.now,
-  /**
-   * When each room may speak again. Kept by the caller across alerters, so a change of any display setting (which makes
-   * a new alerter) does not let every room speak at once.
-   */
-  quietUntil = new Map<number, number>()) {
+  quietUntil = new Map<number, number>(), collect?: (event: Alerting, reasons: number) => void) {
   const matcher = highlightMatcher(preferences, self.name), filter = displayFilter(preferences)
   const idle = !matcher.words.length && !preferences.highlightUsers.length
   return (batch: RoomEventBatch, watched: (roomId: number) => boolean): Alerting | undefined => {
     if (idle) return undefined
     const at = now()
-    if ((quietUntil.get(batch.roomId) ?? 0) > at) return undefined
+    let mayAlert = preferences.highlightAlerts && (quietUntil.get(batch.roomId) ?? 0) <= at
+    if (!mayAlert && !collect) return undefined
+    let notice: Alerting | undefined
     for (const event of batch.events) {
       if (event.kind !== 'danmaku' && event.kind !== 'superchat') continue
-      // Read from the server's recent list on joining: sent before anyone here was listening.
       if (event.kind === 'danmaku' && event.recent) continue
       if (self.uid && event.uid === self.uid) continue
-      if (!(at - event.ts < ALERT_FRESH_MS) || !matcher.event(event) || !filter.event(event)) continue
-      // Looked up last, and once: it reads the layout.
-      if (watched(batch.roomId)) return undefined
-      quietUntil.set(batch.roomId, at + ALERT_COOLDOWN_MS)
-      return event
+      const reasons = matcher.reasons(event)
+      if (!reasons || !filter.event(event)) continue
+      collect?.(event, reasons)
+      if (!mayAlert || !(at - event.ts < ALERT_FRESH_MS)) continue
+      mayAlert = false
+      if (!watched(batch.roomId)) {
+        quietUntil.set(batch.roomId, at + ALERT_COOLDOWN_MS)
+        notice = event
+      }
+      if (!collect) break
     }
-    return undefined
+    return notice
   }
 }
 

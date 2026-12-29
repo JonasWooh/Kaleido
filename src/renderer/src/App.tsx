@@ -2,7 +2,7 @@ import { keyLabel } from './keyLabel'
 import { isPaying } from './paymentGuard'
 import './styles.css'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
-import { ArrowUpRight, Cctv, CircleAlert, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, RefreshCw, Search, Settings, Sun, Wrench } from '@icons'
+import { ArrowUpRight, Cctv, CircleAlert, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, RefreshCw, Search, Settings, Sparkles, Sun, Wrench } from '@icons'
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
@@ -12,9 +12,10 @@ import { AssetsProvider } from './styleAssets'
 import { readPalette, useTheme } from './theme'
 import { useColumnReorder } from './useColumnReorder'
 import { DEFAULT_COLUMN_WIDTH, useColumnWidths } from './useColumnWidths'
-import { type RoomView, markRoomSeen, useRooms } from './useRooms'
+import { type RoomView, liveMessageRoom, markRoomSeen, useRooms } from './useRooms'
 import { setSelfName } from './selfName'
 import { avatarInitial } from './ThumbnailImage'
+import { ImportantMessages } from './importantMessages'
 import { columnWatched, createHighlightAlerter } from './highlightAlerts'
 import { onRoomEvents } from './roomEvents'
 import { hostHistoryJump } from './historyJump'
@@ -64,6 +65,7 @@ const UserCardDialog = lazy(() => import('./UserCardDialog').then(m => ({ defaul
 const LoginDialog = lazy(() => import('./LoginDialog').then(m => ({ default: m.LoginDialog })))
 const SettingsDialog = lazy(() => import('./SettingsDialog').then(m => ({ default: m.SettingsDialog })))
 const LedgerPanel = lazy(() => import('./LedgerPanel').then(m => ({ default: m.LedgerPanel })))
+const ImportantPanel = lazy(() => import('./ImportantPanel'))
 const HistoryToolsPanel = lazy(() => import('./HistoryToolsPanel').then(m => ({ default: m.HistoryToolsPanel })))
 const FocusNavigation = lazySection(async () => ({ default: (await import('./FocusNavigation')).FocusNavigation }))
 const OnboardingTour = lazy(() => import('./OnboardingTour'))
@@ -77,7 +79,7 @@ let panelsWarmed = false
 const warmPanels = (): void => {
   if (panelsWarmed) return
   panelsWarmed = true
-  for (const load of [() => import('./CommunityPanel'), () => import('./SettingsDialog'), () => import('./LedgerPanel'), () => import('./HistoryToolsPanel'), () => import('./LoginDialog'), () => import('./UserCardDialog')]) void load().catch(() => {})
+  for (const load of [() => import('./CommunityPanel'), () => import('./SettingsDialog'), () => import('./LedgerPanel'), () => import('./HistoryToolsPanel'), () => import('./ImportantPanel'), () => import('./LoginDialog'), () => import('./UserCardDialog')]) void load().catch(() => {})
 }
 const warmNavigation = (): void => { void import('./FocusNavigation').catch(() => {}) }
 const warmWall = (): void => { void loadMonitorWall().catch(() => {}) }
@@ -136,6 +138,12 @@ export default function App() {
     blockedUsers: current.blockedUsers.some(u=>u.uid===uid) ? current.blockedUsers.filter(u=>u.uid!==uid) : [...current.blockedUsers,{uid,name}],
   })), [updateDisplay])
   const [ledgerId, setLedgerId] = useState<number>()
+  const [important, setImportant] = useState<{ id: number; roomId?: number }>()
+  const openImportant = useCallback((roomId?: number) => {
+    setCommunityTab(undefined)
+    setNavigationRequest({ open: false })
+    setImportant({ id: ++dialogOpens.current, roomId })
+  }, [])
   const [historyToolsId, setHistoryToolsId] = useState<number>()
   /** Focus mode: one room fills the window; the others stay connected but hidden. */
   const [focusRoom, setFocusRoom] = useState<number>()
@@ -329,24 +337,23 @@ export default function App() {
   // A search hit shown in its column: the column comes into view first, as for a reminder.
   useEffect(() => hostHistoryJump(openForRecord), [openForRecord])
   const liveRooms = useLiveMonitor(openNotifiedRoom, [...rooms, ...wallRooms].map(r=>r.info.roomId))
-  // 高亮提醒: listens only while the switch is on. Names and the way to open a room are read when a notice is shown.
+  // Important messages belong to this account. High volume rooms never render the shell on arrival.
   const selfUid = auth?.loggedIn ? auth.user.uid : 0
-  const alertContext = useRef({ rooms, wallRooms, open: openNotifiedRoom })
-  alertContext.current = { rooms, wallRooms, open: openNotifiedRoom }
-  // Outlives the alerter, which is made again with every change of the display settings.
-  const alertQuiet = useRef(new Map<number, number>())
+  const inbox = useMemo(() => new ImportantMessages(), [selfUid])
+  const alertQuiet = useMemo(() => new Map<number, number>(), [selfUid])
   useEffect(() => {
-    if (!preferences.highlightAlerts) return
-    const alerter = createHighlightAlerter(preferences, { uid: selfUid, name: selfName }, Date.now, alertQuiet.current)
+    if (!(preferences.highlightMentions && selfName.trim().length >= 2) && !preferences.highlightKeywords.length && !preferences.highlightUsers.length) return
+    const roomName = (id: number) => liveMessageRoom(id)?.info.anchorName || '直播间 ' + id
+    const alerter = createHighlightAlerter(preferences, { uid: selfUid, name: selfName }, Date.now, alertQuiet,
+      (event, reasons) => inbox.remember(event, reasons, roomName(event.roomId)))
     return onRoomEvents(batch => {
       const event = alerter(batch, columnWatched)
       if (!event) return
-      const { rooms: columns, wallRooms: onWall, open } = alertContext.current
-      const room = [...columns, ...onWall].find(item => item.info.roomId === batch.roomId)?.info.anchorName ?? `直播间 ${batch.roomId}`
+      const room = roomName(batch.roomId)
       const text = event.text.length > 60 ? `${event.text.slice(0, 60)}…` : event.text
-      toast(`${room} · ${event.uname}：${text}`, 'info', { kind: 'highlight', duration: 8000, action: { label: '查看', run: () => void open(batch.roomId) } })
+      toast(`${room} · ${event.uname}：${text}`, 'info', { kind: 'highlight', duration: 8000, action: { label: '查看', run: () => void openNotifiedRoom(batch.roomId) } })
     })
-  }, [preferences, selfUid, selfName])
+  }, [preferences, selfUid, selfName, alertQuiet, inbox, openNotifiedRoom])
   const openDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab('dynamics') }, [])
   const toggleDynamics = useCallback(() => { setCommunitySide('left'); setCommunityTab(current => current === 'dynamics' ? undefined : 'dynamics') }, [])
   useDynamics(openDynamics)
@@ -788,6 +795,7 @@ export default function App() {
             }}/>
             <PopMenu className={`icon-btn tools-trigger${recordingCount > 0 ? ' is-recording' : ''}`} label="工具" title={recordingCount > 0 ? '工具（正在保存本地记录）' : '工具'} items={[
               { label: '消费账本', ariaLabel: '打开消费账本', icon: <ReceiptText size={16}/>, onSelect: () => setLedgerId((current) => current ?? ++dialogOpens.current) },
+              { label: '重要消息', ariaLabel: '打开重要消息', note: '提到我、高亮用户和关键词', icon: <Sparkles size={16}/>, onSelect: () => openImportant() },
               { label: '搜索与统计', ariaLabel: '打开本地记录工具', note: '搜索、单场统计和导出', icon: <History size={16}/>, onSelect: () => setHistoryToolsId((current) => current ?? ++dialogOpens.current) },
               { label: '粉丝牌', ariaLabel: '管理粉丝牌', icon: <Medal size={16}/>, onSelect: () => { setCommunitySide('right'); setCommunityTab('medals') } },
               { label: '全部保存本地记录', ariaLabel: '切换本地弹幕记录', note: recordingNote, icon: <Database size={16}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
@@ -916,12 +924,14 @@ export default function App() {
         {communityOpened.current && <CommunityPanel key={auth?.loggedIn?auth.user.uid:0} tab={communityTab} uid={auth?.loggedIn?auth.user.uid:0} dynamicPollSeconds={settings?.dynamicReminders?.pollSeconds}
           rooms={wallActive ? wallContexts : contexts} liveRooms={liveRooms} side={communitySide} onTab={setCommunityTab} onClose={closeCommunity} onLogin={loginFromCommunity}
           onAddRoom={wallActive ? addToWall : addFollowedRoom} onCloseRoom={wallActive ? removeFromWall : requestRoomClose}
-          onOpenRoom={openNotifiedRoom} onOpenSettings={openReminderSettings} onEnableDynamics={enableDynamics}/>}
+          onOpenRoom={openNotifiedRoom} onOpenSettings={openReminderSettings} onImportant={openImportant} onEnableDynamics={enableDynamics}/>}
         {card && <UserCardDialog key={`${auth?.loggedIn?auth.user.uid:0}:${card.roomId}:${card.uid}`} open={cardOpen} roomId={card.roomId} uid={card.uid} preferences={preferences} onClose={closeCard} onBlock={toggleBlock}/>}
 
         {loginId !== undefined && <LoginDialog key={loginId} onClose={() => setLoginId(undefined)} onSuccess={onLoginSuccess} />}
 
         {ledgerId !== undefined && <LedgerPanel key={`${selfUid}:${ledgerId}`} uid={selfUid} onClose={() => setLedgerId(undefined)} />}
+        {important && <ImportantPanel key={selfUid + '-' + important.id} inbox={inbox} preferences={preferences} name={selfName}
+          initialRoom={important.roomId} onClose={() => setImportant(undefined)} onVisit={openForRecord} onSettings={openFilters}/>}
         {historyToolsId !== undefined && <HistoryToolsPanel key={historyToolsId} onClose={() => setHistoryToolsId(undefined)} />}
         {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} muteUnavailable={muteUnavailable} preferences={preferences} theme={preference} appliedTheme={appliedTheme} palette={palette} onPalette={choosePalette} section={settingsSection} onSettingsChange={setSettings} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system'); choosePalette(readPalette()) }} onSave={async (patch,display) => {
           setSettings(await window.api.settings.update(patch))
@@ -933,6 +943,7 @@ export default function App() {
         {roomMenu && rooms.some(room => room.info.roomId === roomMenu.roomId) && <ContextMenu x={roomMenu.x} y={roomMenu.y} label="直播间操作" onClose={closeRoomMenu} items={[
           ...(focused === undefined ? [{ label: '转到该直播间', icon: <ArrowUpRight size={14}/>, run: () => { setCommunityTab(undefined); spotlightRoom(roomMenu.roomId) } }]
             : focused !== roomMenu.roomId ? [{ label: '切换聚焦到这里', icon: <ArrowUpRight size={14}/>, run: () => switchFocus(roomMenu.roomId) }] : []),
+          { label: '重要消息', icon: <Sparkles size={14}/>, run: () => openImportant(roomMenu.roomId) },
           ...(!wallActive && (focused === undefined || focused === roomMenu.roomId) ? [{ label: '查找弹幕', icon: <Search size={14}/>, run: () => findMessages(roomMenu.roomId) }] : []),
           { label: '在浏览器打开', icon: <ExternalLink size={14}/>, run: () => { window.open(`https://live.bilibili.com/${roomMenu.roomId}`, '_blank', 'noreferrer') } },
           { label: '复制房间号', icon: <Copy size={14}/>, run: () => { window.api.clipboard.copy(String(roomMenu.roomId)).then(() => toast('已复制房间号', 'ok', { duration: 1400 })).catch(err => toast(`复制失败：${errorMessage(err)}`)) } },

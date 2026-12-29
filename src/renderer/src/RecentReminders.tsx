@@ -34,7 +34,7 @@ function useRecent(uid: number) {
   return { items, error, reload: () => setRetry(n => n + 1) }
 }
 
-export default function RecentReminders(props: DetailHost & { onOpenSettings: () => void }) {
+export default function RecentReminders(props: DetailHost & { onOpenSettings: () => void; onImportant: () => void }) {
   const { items, error, reload } = useRecent(props.uid)
   // Observe the existing cache for exact card targets and changes to likes. This never refreshes the feed or marks it read.
   const state = useDynamicsState()
@@ -45,6 +45,7 @@ export default function RecentReminders(props: DetailHost & { onOpenSettings: ()
   return <div ref={root} className="recent-reminders">
     {layer}
     <div className="recent-heading"><span>本次运行的最近 {RECENT_NOTICE_LIMIT} 条提醒</span>
+      <button type="button" className="recent-important" onClick={() => props.onImportant()}>重要消息</button>
       <button type="button" className="icon-btn" aria-label="提醒设置" title="提醒设置" onClick={props.onOpenSettings}><Settings size={16}/></button>
     </div>
     {error && <div role="alert" className="recent-error">读取提醒失败，{error}<button type="button" onClick={reload}>重试</button></div>}
