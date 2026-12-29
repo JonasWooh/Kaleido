@@ -190,6 +190,25 @@ module.exports = async context => {
     ['anime:low', '弱柔和修复，模型最小', 'false'], ['anime:medium', '中修复', 'false'], ['anime:high', '强高质量修复，显卡占用最高', 'false']])
   assert.equal(await inside(inner), true, 'the second level is inside the window')
   assert.equal(await ui.evaluate(`(() => { const a = document.querySelector('${outer}').getBoundingClientRect(), b = document.querySelector('${inner}').getBoundingClientRect(); return b.left >= a.right - 1 || b.right <= a.left + 1 })()`), true, 'beside the first level, not over it')
+  // Move only the trigger, then let both open levels respond to a resize. Their origins stay opposite the
+  // button and the selected row, including when the viewport forces both levels to flip.
+  assert.deepEqual(await ui.evaluate(`(() => {
+    const button = document.querySelector('${menu}'), panel = document.querySelector('${outer}'), sub = document.querySelector('${inner}')
+    const old = button.style.translate, base = button.getBoundingClientRect()
+    const origin = el => getComputedStyle(el).transformOrigin.split(' ').map(parseFloat)
+    const near = (a, b) => Math.abs(a - b) < 2
+    const check = (left, top) => {
+      button.style.translate = (left - base.left) + 'px ' + (top - base.top) + 'px'
+      window.dispatchEvent(new Event('resize'))
+      const anchor = button.getBoundingClientRect(), row = panel.querySelector('[data-enhance-way=anime]').getBoundingClientRect()
+      const a = panel.getBoundingClientRect(), b = sub.getBoundingClientRect(), [x, y] = origin(panel), [sx, sy] = origin(sub)
+      const above = a.bottom <= anchor.top, right = b.left >= row.right
+      return [above, right, near(a.left + x, anchor.left + anchor.width / 2) && near(y, above ? a.height : 0),
+        near(b.top + sy, row.top + row.height / 2) && near(sx, right ? 0 : b.width)]
+    }
+    try { return [check(10, 10), check(innerWidth - base.width - 10, innerHeight - base.height - 10)] }
+    finally { button.style.translate = old; window.dispatchEvent(new Event('resize')) }
+  })()`), [[false, true, true, true], [true, false, true, true]], 'both levels face the trigger after flipping')
   assert.equal(enhancement()?.mode ?? 'off', 'off', 'nothing is chosen by opening the levels')
   // The control's own description stays away while its menu is open: over the control it would cover the items.
   // The pointer on an item is inside the described element in the page, and somewhere else on screen.
@@ -234,6 +253,11 @@ module.exports = async context => {
   await press('Escape'); await ui.wait(`!document.querySelector('${inner}') && document.querySelector('${outer}')`)
   await ui.evaluate(`document.querySelector('${outer} > [data-enhance-way=anime]').focus()`)
   await press('Right'); await ui.wait(`document.querySelector('${inner}')?.contains(document.activeElement)`)
+  // A quick keyboard reopen also cancels the previous exit's discrete display and overlay transitions.
+  assert.deepEqual(await ui.evaluate(`(() => {
+    const el = document.querySelector('${inner}'), style = getComputedStyle(el)
+    return [style.opacity, style.transform, el.getAnimations().map(a => a.transitionProperty)]
+  })()`), ['1', 'none', []], 'the keyboard opens the strengths immediately')
   await press('Left'); await ui.wait(`!document.querySelector('${inner}') && document.activeElement?.dataset.enhanceWay === 'anime'`)
   await press('Escape'); await ui.wait(`!document.querySelector('${outer}')`)
   assert.equal(enhancement()?.mode ?? 'off', 'off', 'closing it chooses nothing')
@@ -747,6 +771,12 @@ module.exports = async context => {
     await childPage.wait('document.querySelector(".live-player-bar > select[aria-label=延迟模式]")?.inert')
     await childPage.click('.player-more-trigger')
     await childPage.wait(`document.querySelector('${folded}')?.checkVisibility({visibilityProperty:true})`)
+    assert.equal(await childPage.evaluate(`(() => {
+      const button = document.querySelector('.player-more-trigger').getBoundingClientRect()
+      const panel = document.querySelector('.player-more-panel:popover-open'), r = panel.getBoundingClientRect()
+      const [x, y] = getComputedStyle(panel).transformOrigin.split(' ').map(parseFloat)
+      return Math.abs(r.left + x - button.left - button.width / 2) < 1 && Math.abs(y - (r.bottom <= button.top ? r.height : 0)) < 1
+    })()`), true, 'the clamped More panel grows from the button in the small picture window')
     const prior = await childPage.evaluate(`document.querySelector('${folded}').value`)
     const next = prior === 'low' ? 'stable' : 'low'
     await childPage.fill(folded, next, 'HTMLSelectElement')

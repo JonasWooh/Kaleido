@@ -5,7 +5,7 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, ExternalLink, LayoutGrid, Load
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { RoomContext } from './CommunityPanel'
 import { readFavorites, saveFavorites } from './favorites'
-import { ThumbnailImage } from './ThumbnailImage'
+import { avatarInitial, ThumbnailImage } from './ThumbnailImage'
 import { errorMessage, toast } from './toasts'
 import { useOpeningRooms } from './useOpeningRooms'
 
@@ -30,7 +30,7 @@ interface DiscoveryRowProps {
 const DiscoveryRow = memo(function DiscoveryRow({ card, id, title, status, entry, saved, acting, opening, openRoom, addFavorite }: DiscoveryRowProps) {
   return <article className="directory-row">
     <button type="button" className="following-card" data-live-status={status} aria-busy={opening || undefined} onClick={() => openRoom(id, card.name)}>
-      <span className="following-avatar">{card.picture ? <ThumbnailImage src={card.picture} pixels={96} alt="" loading="lazy"/> : card.name.slice(0, 1)}<i aria-hidden/></span>
+      <span className="following-avatar">{card.picture ? <ThumbnailImage src={card.picture} pixels={96} alt="" loading="lazy"/> : avatarInitial(card.name)}<i aria-hidden/></span>
       <span className="following-copy"><strong><span className="following-name">{card.name}</span><small>{status === undefined ? '状态未知' : statusNames[status]}</small></strong>
         <span>{title}</span><small>{card.area || '房间 ' + card.roomId}</small></span>
       {opening

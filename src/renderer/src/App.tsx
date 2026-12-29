@@ -13,6 +13,7 @@ import { useColumnReorder } from './useColumnReorder'
 import { DEFAULT_COLUMN_WIDTH, useColumnWidths } from './useColumnWidths'
 import { type RoomView, markRoomSeen, useRooms } from './useRooms'
 import { setSelfName } from './selfName'
+import { avatarInitial } from './ThumbnailImage'
 import { columnWatched, createHighlightAlerter } from './highlightAlerts'
 import { onRoomEvents } from './roomEvents'
 import { hostHistoryJump } from './historyJump'
@@ -785,7 +786,7 @@ export default function App() {
               <div className="account-chip" title={auth.user.uname}>
                 {auth.user.face
                   ? <img className="avatar" src={auth.user.face} alt="" draggable={false} />
-                  : <span className="avatar avatar-fallback">{auth.user.uname.slice(0, 1)}</span>}
+                  : <span className="avatar avatar-fallback">{avatarInitial(auth.user.uname)}</span>}
                 {/* Design preview, development builds only: double-click the name to see the follow card again. */}
                 {logoutNote ? <>
                   <span className="account-confirm" title={logoutNote}>{logoutNote}</span>

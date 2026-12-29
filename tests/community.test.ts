@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { biliThumbnail } from '../src/renderer/src/ThumbnailImage'
+import { avatarInitial, biliThumbnail } from '../src/renderer/src/ThumbnailImage'
 import { CommunityService, communityGateway, parseCommunityUser, parseFollowing, parseFollowingPage, parseMedals, type CommunityGateway } from '../src/main/bili/community'
 import { parseInteraction } from '../src/main/bili/interactions'
 import { displayFilter, normalizeDisplay } from '../src/renderer/src/displayPreferences'
@@ -224,6 +224,15 @@ test('entry/follow interactions decode legacy, entry effects and current protobu
   expect(parseInteraction(456,'INTERACT_WORD_V2',{pb:Buffer.from(masked).toString('base64')},now)).toMatchObject({uid:0,name:'神秘观众'})
   for(const pb of ['!bad','',Buffer.from([10,200]).toString('base64'),'A'.repeat(65537)])expect(parseInteraction(456,'INTERACT_WORD_V2',{pb},now)).toBeUndefined()
   expect(parseInteraction(456,'INTERACT_WORD',{msg_type:3,uname:'分享'})).toBeUndefined()
+})
+test('avatar initials preserve the first complete character of a display name', () => {
+  expect(avatarInitial('青禾')).toBe('青')
+  expect(avatarInitial(' 🌙 月夜')).toBe('🌙')
+  expect(avatarInitial('👩🏽‍💻 小吴')).toBe('👩🏽‍💻')
+  expect(avatarInitial('🇳🇴 北海')).toBe('🇳🇴')
+  expect(avatarInitial('E\u0301lodie')).toBe('E\u0301')
+  expect(avatarInitial('')).toBe('')
+  expect(avatarInitial('　 ')).toBe('')
 })
 test('only plain static Bilibili avatar URLs get a thumbnail suffix', () => {
   const avatar = 'https://i0.hdslb.com/bfs/face/member/noface.jpg'

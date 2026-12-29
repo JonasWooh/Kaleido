@@ -54,11 +54,20 @@
 
 保留[原有渐进展示](../src/renderer/src/styles/messages.css#L39-L44)。间隔 30 ms，常规模式每条淡入 240 ms。八条样例的末行在两版中都延迟 210 ms，开启「减少动态效果」也沿用原有的逐条间隔。保留[已有的入场标记](../src/renderer/src/MessageRows.tsx)和[实时弹幕平滑上移](../src/renderer/src/arrivalMotion.ts)，切回房间时无需重播。
 
-## 后续建议
+## 第二轮对照
 
-以下四处尚未改动。优先处理已复现的文字问题，再试播放器的交互细节。
+左侧使用 [`52c5f05`](https://github.com/JonasWooh/Kaleido/tree/52c5f05662029d41c31ce60477d2abf887df4457) 的组件，右侧使用相同数据和窗口尺寸。图里的圆点与虚线框只标注测量结果。
 
-1. **榜单长昵称**。在 320 px 宽的[榜单](../src/renderer/src/SessionRankPanel.tsx#L13-L19)样例里，昵称需 252 px，实际只分到 231 px。保留分数列，仅在省略时通过悬停或键盘聚焦显示完整昵称，并保留本机累计的金额说明。
-2. **头像缺失时的首字**。[直播导航](../src/renderer/src/FocusNavigation.tsx#L85)用 `slice(0, 1)` 截取「🌙 月夜」会得到半个字符，头像里出现乱码。建议房间卡片和导航共用 `Intl.Segmenter` 按字素取出完整的「🌙」。
-3. **播放器菜单的展开方向**。按[更多菜单](../src/renderer/src/PlayerChrome.tsx#L212-L223)和[增强子菜单](../src/renderer/src/EnhancementMenu.tsx#L64-L76)翻转后的实际位置调整展开原点，让面板从按钮或选中项旁边展开。先对比窄栏、贴边小窗和全屏。
-4. **画面弹幕滑块**。[滑块](../src/renderer/src/styles/player.css#L494-L500)所在行高 26 px，可拖动区域高 18 px。建议把拖动区扩到整行高度，保持 4 px 轨道和 14 px 滑块。用相邻两行连续拖动检查误触。
+| 场景 | 修改前 | 修改后 | 如何对照 |
+| --- | --- | --- | --- |
+| [榜单昵称](../src/renderer/src/SessionRankPanel.tsx) | 昵称被截断后，提示里只剩金额明细或没有提示 | 只在昵称放不下时补全名。本机累计同时保留礼物、SC 和大航海明细 | [对比本机累计](images/ui-review-rank.png) · 收窄房间栏，用鼠标停在昵称上或用 Tab 聚焦，再拉宽房间栏 |
+| [默认头像](../src/renderer/src/ThumbnailImage.tsx) | 只取一个 UTF-16 编码单元，表情开头会乱码 | 取首个完整字素。跳过开头空白，空昵称保留空占位 | [对比直播导航](images/ui-review-avatar.png) · 看「🌙 月夜」「👩🏽‍💻 小吴」和「青禾」的头像。实际字形取决于系统字体 |
+| [播放器更多菜单](../src/renderer/src/PlayerChrome.tsx)与[画面增强](../src/renderer/src/EnhancementMenu.tsx) | 菜单从中心缩放，同时向上移动 4 px | 更多和增强菜单从按钮旁展开，强度子菜单从选中行旁展开。翻转后起点随之切换 | [对比向右展开](images/ui-review-origin.png) · 圆点标出缩放原点。贴近窗口另一边再打开，看子菜单向左展开 |
+| [画面弹幕滑块](../src/renderer/src/styles/player.css) | 每行高 26 px，中央 18 px 可以拖动 | 每条滑块上下各多 4 px 可拖动，保留 4 px 轨道和 14 px 圆点 | [对比拖动范围](images/ui-review-slider.png) · 在聚焦模式的「更多」中开启画面弹幕，从行边缘依次拖动字号、不透明度和显示区域 |
+
+### 复查要点
+
+- [榜单](../tests/integration/rooms.cjs)按昵称的实际可用宽度决定是否显示全名。没有资料页的昵称仅在被截断时进入 Tab 顺序，短昵称不额外占用键盘操作。
+- [头像](../tests/community.test.ts)共用同一个 `Intl.Segmenter`，覆盖直播间、直播导航、直播列表、账号、动态和 SC 预览。测试包含组合重音、肤色、职业表情和旗帜。
+- [播放器](../tests/integration/player.cjs)的鼠标展开用 160 ms，收起用 140 ms。键盘打开和系统减少动态效果时直接显示。面板宽 248 px、高 118 px 的样例里，「更多」向上展开时原点在 (234, 118)，向下时在 (234, 0)。坐标相对于面板左上角。
+- [滑块](../tests/integration/hover-player.cjs)在距行边缘 2 px 处检查拖动。离屏样例的三个滑块中心位置保持不变，相邻行间隔 4 px，独立设置面板前后都高 186 px。

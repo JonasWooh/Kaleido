@@ -29,7 +29,7 @@ import { useRoomColumnResize } from './useRoomColumnResize'
 import { FocusDivider } from './FocusDivider'
 import { DanmakuInput, type Feedback } from './DanmakuInput'
 import { RoomComposer, type ComposerControls } from './RoomComposer'
-import { ThumbnailImage } from './ThumbnailImage'
+import { avatarInitial, ThumbnailImage } from './ThumbnailImage'
 import { RevenuePanel, preloadRevenuePanel, type RevenuePanelHandle } from './RevenuePanel'
 import { RevenueButtons } from './RevenueButtons'
 import { paymentsLocked as isPaymentsLocked, paymentsOpen, usePaymentLock } from './paymentLock'
@@ -312,7 +312,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           <div className="room-avatar">
             {info.anchorFace && !faceFailed
               ? <ThumbnailImage src={info.anchorFace} pixels={96} alt="" draggable={false} onError={() => setFaceFailed(true)} />
-              : <span className="room-avatar-fallback">{title.slice(0, 1)}</span>}
+              : <span className="room-avatar-fallback">{avatarInitial(title)}</span>}
             {live && <span className="live-badge">直播中</span>}
           </div>
           <div className="room-heading">

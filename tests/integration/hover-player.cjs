@@ -78,6 +78,34 @@ module.exports = async ({ ui, win, shift }) => {
     await ui.click(`${column} .focus-toggle`)
     await ui.wait(`document.querySelector('${column}.is-focused .variant-focus .live-player-bar') && !document.documentElement.classList.contains('focus-morphing')`)
     await audit.check('picture in focus mode', `${column} .focus-stage`)
+    // Grab the narrow track near the outer edges of its row. Consecutive drags must only change that row.
+    await ui.click(`${column} .player-more-trigger`)
+    const toggle = more + ' [aria-label="显示实时弹幕"]', ranges = more + ' .picture-danmaku-options input[type=range]'
+    await ui.wait(`document.querySelector('${toggle}')`)
+    await ui.click(toggle)
+    await ui.wait(`document.querySelectorAll('${ranges}').length === 3`)
+    await audit.check('picture danmaku controls', more)
+    const tracks = await ui.evaluate(`[...document.querySelectorAll('${ranges}')].map((input,i)=>{
+      const r=input.getBoundingClientRect(), row=input.parentElement.getBoundingClientRect()
+      return {height:r.height, row:row.height, x:Math.round(r.left+r.width/2),
+        y:Math.round(i===1?row.top+2:row.bottom-2), end:Math.round(i===1?r.left+1:r.right-1),
+        initial:input.value, target:i===1?input.min:input.max}
+    })`)
+    const expected = tracks.map(t => t.initial)
+    for (const [i, {height, row, x, y, end, target}] of tracks.entries()) {
+      assert.equal(height, row)
+      assert.equal(row, 26)
+      win.webContents.sendInputEvent({ type: 'mouseMove', x, y })
+      win.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
+      win.webContents.sendInputEvent({ type: 'mouseMove', x: end, y, button: 'left' })
+      win.webContents.sendInputEvent({ type: 'mouseUp', x: end, y, button: 'left', clickCount: 1 })
+      await ui.frames()
+      expected[i] = target
+      assert.deepEqual(await ui.evaluate(`[...document.querySelectorAll('${ranges}')].map(el=>el.value)`), expected)
+    }
+    await ui.click(toggle)
+    await ui.evaluate(`document.querySelector('${more}').hidePopover();void 0`)
+    await ui.wait(`!document.querySelector('${more}')`)
     // The strip down the left edge, touched low down: a straight move from there to the button it brings out at the top
     // stays on it all the way, and the button stays out (the strip was widened at the top only, and a move up and inwards
     // left it halfway). Meanwhile the picture's pause button is still the picture's.

@@ -8,6 +8,7 @@ import { OverlayControl } from './OverlayControl'
 import { PlayerSurface } from './PlayerSurface'
 import { ListenButton } from './ListenButton'
 import { AudienceChip } from './AudienceChip'
+import { avatarInitial } from './ThumbnailImage'
 import { toggleWindowFullscreen, useWindowFullscreen } from './windowFullscreen'
 
 /**
@@ -37,7 +38,7 @@ export function FocusStage({ info, status, title, uid, onRevenue, onRevenueInten
 
   return <div className="focus-stage" aria-label={`聚焦：${title}`}>
     <header className="focus-bar">
-      {info.anchorFace ? <img className="focus-avatar" src={info.anchorFace} alt="" draggable={false}/> : <span className="focus-avatar">{title.slice(0, 1)}</span>}
+      {info.anchorFace ? <img className="focus-avatar" src={info.anchorFace} alt="" draggable={false}/> : <span className="focus-avatar">{avatarInitial(title)}</span>}
       <div className="focus-heading">
         <div className="room-name-row">
           <span className="focus-name" title={`${title} · 房间 ${info.shortId || info.roomId}`}>{title}</span>

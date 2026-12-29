@@ -336,9 +336,21 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   assert.equal(await ui.evaluate(`!!document.querySelector('${column} [data-event-id=between]')`), true)
 
   assert.equal(data.rankReads.length, 0)
+  const longName = '🌙 初夏的風與你從另一個時區趕來看今天的演出和安可'
+  data.rankLeader = { name: longName }
   await ui.evaluate(`document.querySelector('${column} .room-fold-toggle').click();void 0`)
   await ui.wait(`document.querySelector('${column} .rank-row.is-self .rank-name')?.textContent==="测试账号"`)
   assert.equal(data.rankReads[0], 'online')
+  const rankWidth = width => ui.evaluate(`document.querySelector('${column} .session-rank').style.width='${width}'`)
+  const leader = `${column} .rank-row:first-child .rank-name`, rankTip = 'document.querySelector(".app-tooltip:popover-open")?.textContent'
+  await rankWidth('320px')
+  await ui.settled(`${column} .room-folds`)
+  await ui.wait(`document.querySelector('${leader}').matches('[title],[data-tip-title]')`)
+  assert.equal(await ui.evaluate(`document.querySelector('${column} .rank-row.is-self .rank-name').hasAttribute('title')`), false, 'a short name needs no tooltip')
+  await ui.hover(leader)
+  await ui.wait(`${rankTip}===${JSON.stringify(longName)}`)
+  await rankWidth('')
+  await ui.wait(`!document.querySelector('${leader}').hasAttribute('title') && !${rankTip}`)
   // The refresh button is as tall as the tabs beside it, so the row is one height with it and without it (本机累计,
   // below). It was 22 × 30, and the tabs and the list jumped on every switch to and from 本机累计.
   const rankTabsHeight = () => ui.evaluate(`Math.round(document.querySelector('${column} .rank-tabs').getBoundingClientRect().height)`)
@@ -359,9 +371,32 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.wait(`document.querySelectorAll('${column} .rank-row').length===2 && !document.querySelector('${column} .rank-value')`)
   assert.equal(await ui.evaluate(`document.querySelectorAll('${column} .session-rank .hint').length`), 1, 'unavailable scores leave only the contribution explanation')
   assert.equal(await ui.evaluate(`document.querySelector('${column} .room-fold-toggle[aria-expanded=true]')?.textContent.includes('本场排行')`), true, 'inside interactions keep the panel open')
+  data.rankLeader = { uid: 0, key: 'n' + longName, name: longName }
+  await rankWidth('320px')
   await ui.button(`${column} .rank-tabs`, '本机累计'); await ui.wait(`document.querySelector('${column} .rank-value')?.textContent==="¥30"`)
   assert.equal(await rankTabsHeight(), rankTabsWithRefresh, 'the tabs row keeps its height without the refresh button')
   assert.equal(await ui.evaluate(`document.querySelector('${column} .session-rank .hint').textContent.includes('数据可能不全')`), true)
+  const breakdown = '礼物 ¥30 · SC ¥0 · 大航海 ¥0'
+  await ui.wait(`document.querySelector('${leader}').matches('span[tabindex="0"]')`)
+  // The hidden window updates activeElement without delivering focusin to the document.
+  assert.ok(await ui.evaluate(`(()=>{
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',code:'Tab'}))
+    const name=document.querySelector('${leader}')
+    name.focus()
+    if(!document.hasFocus()) name.dispatchEvent(new FocusEvent('focusin',{bubbles:true}))
+    return document.activeElement===name
+  })()`))
+  await ui.wait(`${rankTip}===${JSON.stringify(longName + '\n' + breakdown)}`)
+  await ui.settled(`${column} .session-rank`)
+  const rankAmount = await ui.evaluate(`(()=>{
+    const r=document.querySelector('${column} .rank-value').getBoundingClientRect()
+    return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)}
+  })()`)
+  win.webContents.sendInputEvent({ type: 'mouseMove', ...rankAmount })
+  await ui.wait(`${rankTip}===${JSON.stringify(breakdown)}`)
+  await rankWidth('')
+  await ui.wait(`document.querySelector('${leader}').tabIndex===-1`)
+  delete data.rankLeader
   await ui.pointerClick(`${column} .danmaku-input textarea`)
   await ui.wait(`!document.querySelector('${column} .room-fold-panel')`)
   assert.equal(await ui.evaluate(`document.activeElement===document.querySelector('${column} .danmaku-input textarea')`), true, 'outside click still reaches its target')

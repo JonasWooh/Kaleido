@@ -8,7 +8,7 @@ import { type CSSProperties, type RefObject, useCallback, useEffect, useLayoutEf
 import { LiveDirectory } from './LiveDirectory'
 import { MessageRows } from './MessageRows'
 import { MessageActions } from './MessageActions'
-import { ThumbnailImage } from './ThumbnailImage'
+import { avatarInitial, ThumbnailImage } from './ThumbnailImage'
 import { compactCount } from './compactCount'
 import { bubbleTextColor, displayFilter, giftsHidden } from './displayPreferences'
 import { type RoomView, markRoomSeen, unseenMessages, useRoomAudience, useRoomSnapshot } from './useRooms'
@@ -50,7 +50,7 @@ function RoomPreview({ room, face, selfUid, preferences, onUserCard, onFocus }: 
   return <section className="focus-chat-preview" aria-label={`${roomName(snapshot)} 弹幕预览`} data-empty={events.length ? undefined : ''} data-custom-self-bubble={preferences.selfBubbleColor ? '' : undefined} style={style}>
     {/* The card's head says whose chat this is, and carries the one thing the panel is for: taking that room into focus. */}
     <header className="focus-preview-caption">
-      <span className="focus-preview-face" aria-hidden>{face ? <ThumbnailImage src={face} pixels={64} alt="" loading="lazy"/> : roomName(snapshot).slice(0, 1)}</span>
+      <span className="focus-preview-face" aria-hidden>{face ? <ThumbnailImage src={face} pixels={64} alt="" loading="lazy"/> : avatarInitial(roomName(snapshot))}</span>
       <span className="focus-preview-title"><strong>{roomName(snapshot)}</strong>
         <small data-live={snapshot.status.state === 'connected' || undefined} title="这里显示最近 100 条">{snapshot.status.state === 'connected' ? '实时弹幕' : snapshot.status.message || '等待连接'}</small></span>
       <span className="focus-navigation-action"><button type="button" className="primary" aria-label={`切换聚焦到 ${roomName(snapshot)}`} onClick={() => onFocus(snapshot.info.roomId)}>
@@ -82,7 +82,7 @@ function RoomRow({ room, face, current, selected, unseen, onSelect, onFocus }: {
   const roomId = room.info.roomId, name = roomName(room), liveStatus = liveStatusOf(room)
   const audience = useRoomAudience(roomId)
   const body = <>
-    <span className="following-avatar">{face ? <ThumbnailImage src={face} pixels={96} alt="" loading="lazy"/> : name.slice(0, 1)}<i aria-hidden/></span>
+    <span className="following-avatar">{face ? <ThumbnailImage src={face} pixels={96} alt="" loading="lazy"/> : avatarInitial(name)}<i aria-hidden/></span>
     <span className="focus-room-copy"><strong>{name}</strong>
       <small>{liveStatus === 1
         ? <><span>{room.info.title}</span>{audience !== undefined && <span title={`房间观众 ${audience.toLocaleString('zh-CN')}`}> · 观众 {compactCount(audience)}</span>}</>
