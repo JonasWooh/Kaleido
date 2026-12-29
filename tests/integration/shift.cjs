@@ -94,8 +94,10 @@ module.exports = async ({ win, ui, views, port, dir, built, shift, upstreamActiv
     assert.ok(said && /^\u22120:0[678]$/.test(said[0]) && /^\d\d:\d\d:\d\d$/.test(said[1]), `seven seconds back, and when that was: ${JSON.stringify(said)}`)
     // And shows it: the keyframe before that place, read from the recording and decoded by itself. The picture that
     // plays is not asked for anything, and no connection is made.
-    await until(async () => await small(), 'a small picture of the place pointed at')
-    const picture = await small(), frame = shift.frames.at(-1)
+    // Inspect the canvas that satisfied the wait. The moving tape can cross a keyframe boundary and
+    // hide it for decoding between two renderer calls, even with the pointer held still.
+    const picture = await until(small, 'a small picture of the place pointed at')
+    const frame = shift.frames.at(-1)
     assert.ok(picture.width === 160 && picture.height === 90 && picture.lit > 0.5 && picture.inside, `a 16:9 picture, not an empty box, inside the picture's own frame: ${JSON.stringify(picture)}`)
     assert.ok(/^avc1\.[0-9a-f]{6}$/.test(frame.codec) && frame.bytes > 0 && frame.ms <= frame.at && frame.at - frame.ms <= 1000, `one keyframe, the one before the place: ${JSON.stringify(frame)}`)
     assert.equal(shift.asked.length, 0); assert.equal(upstreamActive(), 2)
