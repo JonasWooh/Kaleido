@@ -148,6 +148,8 @@ exports.run = async ({ ui, win, send, join, reservations, room, data }) => {
       await ui.evaluate(`localStorage.setItem('favoriteRooms.v1',${JSON.stringify(JSON.stringify(Array.from({ length: 3 }, (_, i) => ({ roomId: 98000 + i, name: '收藏的主播' + i }))))});void 0`)
       const panel = '.community-backdrop:not([hidden]) .community-panel'
       await ui.click('.follow-trigger'); await ui.wait('document.querySelectorAll(".following-card").length===3'); await check('directory favourites', panel)
+      await ui.click('.favorite-reminders'); await ui.wait('document.querySelector(".favorite-tools .pop-menu:popover-open [role=menuitemcheckbox]")')
+      await check('favorite reminders', '.favorite-tools .pop-menu:popover-open'); await escape()
       await ui.click('[aria-label="移除收藏 收藏的主播0"]'); await ui.wait('document.querySelector(".favorite-removal")'); await check('remove favourite', panel)
       await ui.button('.favorite-removal', '取消')
       await ui.button('.directory-modes', 'B 站关注'); await ui.wait('document.querySelectorAll(".following-card").length>=5'); await check('directory following', panel)

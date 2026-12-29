@@ -195,9 +195,14 @@ test('the production scheduler starts with a quiet poll and does not restart for
   monitor.setFavorites([{ roomId: 456, name: '改名' }])
   await Bun.sleep(10); expect(calls).toBe(1)
   monitor.configure({ ...DEFAULT_LIVE_REMINDERS, position: 'top-left' })
+  monitor.setFavorites([{ roomId: 456, name: '改名', appOnly: true }, { roomId: 457, name: '乙', live: false }])
   await Bun.sleep(10); expect(calls).toBe(1)
+  monitor.setFavorites([{ roomId: 456, name: '改名', appOnly: true }, { roomId: 457, name: '乙' }])
+  await Bun.sleep(20); expect(calls).toBe(2) // only the newly enabled favorite
+  monitor.setFavorites([{ roomId: 456, name: '改名' }, { roomId: 457, name: '乙', live: false }])
+  await Bun.sleep(10); expect(calls).toBe(2)
   monitor.configure({ ...DEFAULT_LIVE_REMINDERS, enabled: false })
-  await monitor.poll(); expect(calls).toBe(1)
+  await monitor.poll(); expect(calls).toBe(2)
   monitor.dispose()
 })
 
@@ -296,4 +301,53 @@ test('the live, recording and UID batch readers share one cooldown for their roo
     expect((await roomsBaseInfo([1])).get(1)?.title).toBe('')
     expect(calls).toBe(2)
   } finally { globalThis.fetch = original; Date.now = clock }
+})
+
+test('an individual opt-out wins in both scopes, keeps live status current and never resets the cooldown', async () => {
+  const calls: number[] = [], alerts: [number, boolean][] = []
+  const monitor = new LiveMonitor({ autoPoll: false, load: async id => { calls.push(id); return room(id) },
+    publish: () => {}, notify: (notice, system) => alerts.push([notice.roomId, system]) })
+  const a = { roomId: 456, name: '甲' }, b = { roomId: 457, name: '乙', live: false }
+  monitor.setFavorites([{ ...a, live: false }, b])
+  monitor.open(room())
+  const push = (liveStatus: 0 | 1) => monitor.status({ roomId: 456, state: 'connected', liveStatus })
+  push(1)
+  expect(monitor.snapshots()[0].liveStatus).toBe(1)
+  await monitor.poll()
+  expect(calls).toEqual([])
+  monitor.setFavorites([{ ...a, appOnly: true, dynamics: false }, b])
+  push(1)
+  expect(alerts).toEqual([])
+  push(0); push(1)
+  expect(alerts).toEqual([[456, false]])
+  monitor.setFavorites([{ ...a, live: false }, b])
+  push(0)
+  monitor.setFavorites([a, b])
+  push(1)
+  expect(alerts).toHaveLength(1)
+  monitor.setFavorites([])
+  monitor.open(room(457)); monitor.status({ roomId: 457, state: 'connected', liveStatus: 1 })
+  expect(alerts.at(-1)).toEqual([457, true])
+  monitor.dispose()
+})
+
+test('a pending poll cannot deliver after opt-out or convert a new subscription into a false alert', async () => {
+  let release!: (value: RoomInfo) => void
+  const { monitor, notices } = fixture(() => new Promise(resolve => { release = resolve }))
+  const favorite = { roomId: 456, name: '甲' }
+  monitor.setFavorites([favorite])
+  const first = monitor.poll()
+  release(room()); await first
+  const stale = monitor.poll()
+  monitor.setFavorites([{ ...favorite, live: false }])
+  monitor.setFavorites([favorite])
+  release(room(456, 1)); await stale
+  const fresh = monitor.poll()
+  release(room(456, 1)); await fresh
+  expect(notices).toEqual([])
+  expect(monitor.snapshots()[0].liveStatus).toBe(1)
+  for (const bad of [{ live: 1 }, { appOnly: 'no' }, { dynamics: null }]) {
+    expect(() => monitor.setFavorites([{ ...favorite, ...bad }])).toThrow('无效的收藏列表')
+  }
+  monitor.dispose()
 })

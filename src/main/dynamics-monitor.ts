@@ -1,3 +1,4 @@
+import { validFavorites } from '../shared/favorites'
 import type { DynamicFeedPage, DynamicsGateway } from './bili/dynamics'
 import { BiliApiError } from './bili/http'
 import { RISK_CODES } from './reconnect'
@@ -41,7 +42,7 @@ const AUTHOR_MS = 5 * 60_000
 const FOLLOW_TTL_MS = 30 * 24 * 60 * 60_000
 class FeedCursorError extends Error {}
 
-interface Favorite { token: symbol; roomId: number; name: string; muted: boolean }
+interface Favorite { token: symbol; roomId: number; name: string; muted: boolean; appOnly: boolean }
 /** An offset belongs to the endpoint that returned it, even if the page revealed a new follow status. */
 interface AuthorPages { followFeed: boolean; first?: string; offset?: string }
 
@@ -64,7 +65,7 @@ export interface DynamicsMonitorDeps {
   detail?: (id: string) => Promise<DynamicItem>
   store: DynamicsPersistence
   publish: (state: DynamicsState) => void
-  notify: (notice: DynamicNotice) => void
+  notify: (notice: DynamicNotice, system: DynamicNotice | undefined) => void
   now?: () => number
   /** For the ±10% jitter; fixed in tests. */
   random?: () => number
@@ -172,14 +173,13 @@ export class DynamicsMonitor {
 
   /** Same list as the live monitor's; `dynamics: false` mutes a favorite here only. */
   setFavorites(value: unknown): void {
-    if (!Array.isArray(value) || value.length > 100 || value.some(v => !v || !Number.isSafeInteger(v.roomId) || v.roomId <= 0 ||
-      typeof v.name !== 'string' || v.name.length > 80 || (v.dynamics !== undefined && typeof v.dynamics !== 'boolean'))) throw new Error('无效的收藏列表')
+    if (!validFavorites(value)) throw new Error('无效的收藏列表')
     const seen = new Set<number>()
     const before = new Map(this.favorites.map(f => [f.roomId, f]))
     this.favorites = value.filter(v => !seen.has(v.roomId) && seen.add(v.roomId)).map(v => {
       const previous = before.get(v.roomId), muted = v.dynamics === false
       const token = previous && previous.muted === muted ? previous.token : Symbol()
-      return { token, roomId: v.roomId, name: v.name, muted }
+      return { token, roomId: v.roomId, name: v.name, muted, appOnly: !!v.appOnly }
     })
     this.queue = this.queue.filter(roomId => seen.has(roomId))
     const active = new Set(this.authorList().map(a => a.uid))
@@ -695,14 +695,21 @@ export class DynamicsMonitor {
       else delete this.data.catchUp
       delete this.data.repairRecent
       const summary = this.summaryPending
-      const eligible = new Set(this.authorList().filter(a => !a.muted && watched.has(a.token)).map(a => a.uid))
+      const eligible = new Map(this.authorList().filter(a => !a.muted && watched.has(a.token)).map(a => [a.uid, a]))
       const remind = added.filter(item => compareDynamicIds(item.id, since) > 0 && eligible.has(item.uid) &&
         item.kind !== 'live' && (item.kind === 'other' || this.settings.kinds[item.kind]))
       this.log(`关注动态更新 ${count} 条，读取 ${pages.length} 页，收藏新动态 ${added.length} 条，提醒 ${remind.length} 条`)
       this.finish()
       if (remind.length) {
-        const detail = !summary || remind.length <= NOTICE_DETAIL_LIMIT
-        this.deps.notify({ items: detail ? remind.slice(0, NOTICE_DETAIL_LIMIT) : [], count: remind.length, authors: new Set(remind.map(item => item.uid)).size, summary })
+        // Filter the full batch *before* reducing a summary. Neither its count nor its text may
+        // disclose a favorite marked as in-app only, even when more than 20 updates arrive together.
+        const notice = (items: DynamicItem[]): DynamicNotice => ({
+          items: summary && items.length > NOTICE_DETAIL_LIMIT ? [] : items.slice(0, NOTICE_DETAIL_LIMIT),
+          count: items.length, authors: new Set(items.map(item => item.uid)).size, summary,
+        })
+        const app = notice(remind)
+        const system = this.settings.system ? remind.filter(item => !eligible.get(item.uid)?.appOnly) : []
+        this.deps.notify(app, !system.length ? undefined : system.length === remind.length ? app : notice(system))
       }
     } catch (error) {
       if (check()) this.roundFailed(id, error)

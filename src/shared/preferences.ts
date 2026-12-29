@@ -7,7 +7,7 @@ import { validLiveMessageLimit } from './messageMemory'
 import { DEFAULT_PLAYBACK_MODE, DEFAULT_PLAYING_LIMIT, DEFAULT_QN, validPlaybackLimit, validPlaybackMode } from './player'
 import { MAX_SAVE_INTERVAL_SECONDS, MIN_SAVE_INTERVAL_SECONDS } from './settings'
 import { normalizeLayouts, type SavedLayout } from './layouts'
-import { normalizeFavorites } from './favorites'
+import { normalizeFavorites, validFavorites } from './favorites'
 import { validPalette, type Palette } from './palette'
 export { normalizeFavorites } from './favorites'
 
@@ -162,7 +162,7 @@ export function sanitizePreferences(value: unknown): PreferenceFile {
   }
   if (own(input, 'favorites')) {
     const v = input.favorites
-    check(Array.isArray(v) && v.length <= 100 && v.every(room => room && roomId(room.roomId) && text(room.name, 80) && (room.dynamics === undefined || typeof room.dynamics === 'boolean')), '收藏')
+    check(validFavorites(v), '收藏')
     groups.favorites = normalizeFavorites(v)
   }
   if (own(input, 'layouts')) groups.layouts = layouts(input.layouts)

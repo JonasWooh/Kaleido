@@ -407,3 +407,16 @@ test('lottery filtering moves with the filters group and legacy filter files pre
     throw Error('the unsupported setting should be caught before making a backup')
   })).rejects.toThrow('重启客户端')
 })
+
+test('favorite delivery exceptions survive transfer, while defaults and unknown fields stay out of storage', async () => {
+  const s = setup()
+  const favorites = [{ roomId: 1, name: '甲', live: false, appOnly: true, dynamics: false },
+    { roomId: 2, name: '乙', live: true, appOnly: false, token: 'secret' }]
+  const file = preferenceFile({ favorites })
+  const parsed = sanitizePreferences(file)
+  await applyPreferenceImport(s.store, s.api, parsed, ['favorites'], 'replace', async () => {})
+  expect(collectPreferences(s.store, s.settings()).groups.favorites).toEqual([favorites[0], { roomId: 2, name: '乙' }])
+  for (const bad of [{ live: 1 }, { appOnly: null }]) {
+    expect(() => sanitizePreferences({ ...file, groups: { favorites: [{ ...favorites[0], ...bad }] } })).toThrow('收藏')
+  }
+})

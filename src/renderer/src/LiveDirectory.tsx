@@ -4,8 +4,9 @@ import { onPageVisibility, pageHidden } from './playerMode'
 import { byLiveStatus, type FavoriteRoom, type FollowedRoom, type FollowingList } from '@shared/community'
 import type { LiveRoomSnapshot } from '@shared/live'
 import { ArrowUpRight, ArrowUpToLine, Bell, BellOff, Check, Eye, Heart, LoaderCircle, Pencil, Plus, QrCode, RefreshCw, Search, Star, Trash2, X } from '@icons'
-import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useFavorites, saveFavorites } from './favorites'
+import { type RefObject, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { PopMenu } from './PopMenu'
+import { ReminderSettings, useFavorites, saveFavorites } from './favorites'
 import { ConfirmActions } from './ConfirmActions'
 import { toast } from './toasts'
 import { avatarInitial, ThumbnailImage } from './ThumbnailImage'
@@ -83,8 +84,11 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
   },[mode])
   const favorites=useFavorites(),[following,setFollowing]=useState<FollowingList>()
   const roomsById = useMemo(() => new Map(rooms.map(room => [room.roomId, room])), [rooms])
-  const favoriteIds = useMemo(() => new Set(favorites.map(room => room.roomId)), [favorites])
-  const mutedIds = useMemo(() => new Set(favorites.filter(room => room.dynamics === false).map(room => room.roomId)), [favorites])
+  const favoritesById = useMemo(() => new Map(favorites.map(f => [f.roomId, f])), [favorites])
+  const settings = useContext(ReminderSettings)
+  const live = settings?.liveReminders
+  const liveNote = !live?.enabled ? '总开关已关闭' : live.favorites ? undefined : live.opened ? '仅已打开的直播间' : '未选择提醒范围'
+  const dynamicNote = !settings?.dynamicReminders.enabled ? '总开关已关闭' : !uid ? '登录后生效' : undefined
   // Avatars found by an earlier opening show at once; the lookups that found them are not made again (favoriteLookups.ts).
   const [statuses,setStatuses]=useState<Record<number,DirectoryStatus|undefined>>(()=>favoriteLookups.faces()),[failures,setFailures]=useState<number[]>([])
   const [query,setQuery]=useState(''),[loading,setLoading]=useState(false),[error,setError]=useState(''),[editorError,setEditorError]=useState(''),[offlineError,setOfflineError]=useState('')
@@ -117,7 +121,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     const offVisibility=onPageVisibility(refresh)
     return()=>{clearInterval(timer);offVisibility()}
   },[mode])
-  // The rooms, not the list: renaming a favorite or switching its 动态提醒 reads nothing again.
+  // The rooms, not the list: renaming a favorite or switching its reminders reads nothing again.
   const favoriteKey=mode==='favorites'?favorites.map(f=>f.roomId).join(','):''
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;generation.current++}},[])
   // The form says its own failure; one from an earlier opening is not shown again.
@@ -237,21 +241,17 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     if(!alive.current)return
     if(favorites.some(f=>f.roomId===info.roomId && f.roomId!==editing))throw Error('该直播间已收藏')
     if(editing===null && favorites.length>=100)throw Error('最多收藏 100 个直播间')
-    // Editing keeps the favorite's own 动态提醒 switch.
-    const muted=favorites.find(f=>f.roomId===editing)?.dynamics===false
-    const favorite:FavoriteRoom={roomId:info.roomId,name:name.trim()||info.anchorName||`直播间 ${info.roomId}`,...(muted?{dynamics:false}:{})}
+    const favorite:FavoriteRoom={...(editing ? favoritesById.get(editing) : undefined),roomId:info.roomId,name:name.trim()||info.anchorName||`直播间 ${info.roomId}`}
     commit(editing===null?[...favorites,favorite]:favorites.map(f=>f.roomId===editing?favorite:f))
     // The room was just read in full: its avatar needs no lookup of its own, now or when the list is opened again.
     favoriteLookups.started(info.roomId,Date.now())
     favoriteLookups.finished(info.roomId,{liveStatus:info.liveStatus,...(info.titleUnavailable?{}:{title:info.title}),...(info.anchorFace?{anchorFace:info.anchorFace}:{})})
     setStatuses(s=>({...s,[info.roomId]:info}));setEditing(undefined)
   })
-  /** Off: this favorite's dynamics are not reminded or counted as new; they still show when picked in the 动态 tab. */
-  const toggleDynamics=(roomId:number)=>commit(favorites.map(f=>{
-    if(f.roomId!==roomId)return f
-    const {dynamics,...rest}=f
-    return dynamics===false?rest:{...rest,dynamics:false}
-  }))
+  const updateFavorite=(favorite:FavoriteRoom, patch:Partial<FavoriteRoom>)=>{
+    try{commit(favorites.map(f=>f.roomId===favorite.roomId?{...f,...patch}:f))}
+    catch(e){toast(errorText(e))}
+  }
   const addFromFollowing=(roomId:number,anchorName:string)=>{
     try{
       if(favorites.length>=100)throw Error('最多收藏 100 个直播间')
@@ -311,7 +311,7 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
         {(notLive>0||offline) && <label className="settings-toggle directory-offline" title="同时显示未开播的关注">显示未开播<input type="checkbox" aria-label="显示未开播的关注" checked={!!offline}
           onChange={event=>{if(event.target.checked)void loadOffline();else{offlineRun.current++;setOffline(undefined);setOfflineBusy(false)}}}/></label>}</div>}
       {loading && !items.length?<div className="community-loading"><LoaderCircle size={20} className="spin"/>加载中…</div>:<div className="following-list" ref={cards}>{visible.map(room=>{
-        const opened=roomsById.has(room.roomId),saved=favoriteIds.has(room.roomId)
+        const opened=roomsById.has(room.roomId),saved=favoritesById.get(room.roomId)
         const avatar=<span className="following-avatar">{room.face?<ThumbnailImage src={room.face} pixels={96} alt="" loading="lazy"/>:avatarInitial(room.name)}<i aria-hidden/></span>
         // Replace the open/close target too: neither its check mark nor its click belongs to the question.
         if(saved && removeId===room.roomId)return <article key={room.roomId} className="directory-row favorite-removal" data-live-status={room.liveStatus}>
@@ -344,12 +344,17 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
             :isOpening?<span className="following-enter is-opening"><span className="enter-icons"><ArrowUpRight size={16}/><LoaderCircle size={16} className="spin"/></span><small>打开中</small></span>
             :<span className="following-enter">{opened?<Check size={16}/>:<ArrowUpRight size={16}/>}<small>{opened?'已打开':'打开'}</small></span>}
         </button>
-        <div className="favorite-tools">{mode==='favorites'?<>
+        <div className="favorite-tools">{mode==='favorites'&&saved?<>
           <button type="button" className="icon-btn" aria-label={`编辑收藏 ${room.name}`} disabled={busy} onClick={()=>{setEditing(room.roomId);setInput(String(room.roomId));setName(room.name)}}><Pencil size={14}/></button>
-          <button type="button" className="icon-btn favorite-dynamics" aria-label={`${room.name} 的动态提醒`} aria-pressed={!mutedIds.has(room.roomId)} disabled={busy}
-            title={mutedIds.has(room.roomId)?'动态提醒已关闭，点击开启':'动态提醒已开启，点击关闭'} onClick={()=>{try{toggleDynamics(room.roomId)}catch(e){toast(errorText(e))}}}>{mutedIds.has(room.roomId)?<BellOff size={14}/>:<Bell size={14}/>}</button>
+          <PopMenu className="icon-btn favorite-reminders" label={`${room.name} 的提醒`} disabled={busy}
+            title={saved.appOnly?'开播与动态提醒（仅应用内）':'设置开播与动态提醒'}
+            items={[
+              {label:'开播提醒',checked:saved.live!==false,note:liveNote,keepOpen:true,onSelect:()=>updateFavorite(saved,{live:saved.live===false})},
+              {label:'动态提醒',checked:saved.dynamics!==false,note:dynamicNote,keepOpen:true,onSelect:()=>updateFavorite(saved,{dynamics:saved.dynamics===false})},
+              {label:'仅在应用内提醒',checked:!!saved.appOnly,keepOpen:true,onSelect:()=>updateFavorite(saved,{appOnly:!saved.appOnly})},
+            ]}>{(saved.live===false || !live?.enabled || (!live.favorites && !live.opened)) && (saved.dynamics===false || !settings?.dynamicReminders.enabled)?<BellOff size={14}/>:<Bell size={14}/>}</PopMenu>
           <button type="button" className="icon-btn danger" aria-label={`移除收藏 ${room.name}`} disabled={busy} title="移除收藏" onClick={()=>setRemoveId(room.roomId)}><Trash2 size={14}/></button>
-        </>:<button type="button" className="icon-btn favorite-star" aria-label={`${saved?'取消收藏':'收藏'} ${room.name}`} aria-pressed={saved} disabled={busy}
+        </>:<button type="button" className="icon-btn favorite-star" aria-label={`${saved?'取消收藏':'收藏'} ${room.name}`} aria-pressed={!!saved} disabled={busy}
           onClick={()=>saved?setRemoveId(room.roomId):addFromFollowing(room.roomId,room.name)}><Star size={16}/></button>}</div></article>
       })}</div>}
       {!visible.length && !loading && !offlineBusy && <div className="directory-empty"><Star size={24}/><h3>{query?'没有匹配的直播间':mode==='favorites'?'暂无收藏':notLive>0&&!offline?'关注的主播都没在直播':'没有关注的直播间'}</h3>{!query && mode==='favorites' && <p>点「添加收藏」输入房间号，或在「B 站关注」里点星标。</p>}

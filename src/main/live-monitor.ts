@@ -1,3 +1,4 @@
+import { validFavorites } from '../shared/favorites'
 import type { FavoriteRoom } from '../shared/community'
 import { DEFAULT_LIVE_REMINDERS, type LiveReminderSettings, type LiveRoomSnapshot, type LiveStartedNotice } from '../shared/live'
 import type { RoomInfo, RoomStatus } from '../shared/types'
@@ -28,6 +29,9 @@ export class LiveMonitor {
   private settings: LiveReminderSettings = { ...DEFAULT_LIVE_REMINDERS }
   private timer?: ReturnType<typeof setTimeout>
   private pending?: Promise<void>
+  /** A newly enabled favorite needs a baseline, not a fresh read of every other room. */
+  private initial = new Set<number>()
+  private nextPoll?: number
   private disposed = false
   private pausedUntil = 0
 
@@ -36,14 +40,14 @@ export class LiveMonitor {
     /** States of up to twenty rooms in one request; rooms it leaves out fall back to `load`. */
     loadMany?: (roomIds: number[]) => Promise<Map<number, RoomBase>>
     publish: (rooms: LiveRoomSnapshot[], source?: 'resume') => void
-    notify: (notice: LiveStartedNotice) => void
+    notify: (notice: LiveStartedNotice, allowSystem: boolean) => void
     now?: () => number
     autoPoll?: boolean
   }) {}
 
   private now(): number { return this.deps.now?.() ?? Date.now() }
   private eligible(entry: WatchedRoom): boolean {
-    return this.settings.enabled && ((this.settings.favorites && !!entry.favorite) || (this.settings.opened && entry.opened))
+    return this.settings.enabled && entry.favorite?.live !== false && ((this.settings.favorites && !!entry.favorite) || (this.settings.opened && entry.opened))
   }
   configure(next: LiveReminderSettings): void {
     const reset = ['enabled', 'favorites', 'opened'].some(key => this.settings[key as keyof LiveReminderSettings] !== next[key as keyof LiveReminderSettings])
@@ -58,31 +62,26 @@ export class LiveMonitor {
   }
 
   setFavorites(value: unknown): LiveRoomSnapshot[] {
-    if (!Array.isArray(value) || value.length > 100 || value.some(v => !v || !Number.isSafeInteger(v.roomId) || v.roomId <= 0 || typeof v.name !== 'string' || v.name.length > 80)) {
-      throw new Error('无效的收藏列表')
-    }
-    const favorites = new Map<number, FavoriteRoom>(value.map(v => [v.roomId, { roomId: v.roomId, name: v.name }]))
-    let changed = false
+    if (!validFavorites(value)) throw new Error('无效的收藏列表')
+    const favorites = new Map(value.map(v => [v.roomId, { ...v }]))
     for (const [roomId, entry] of this.entries) {
       const wasEligible = this.eligible(entry)
-      if (!!entry.favorite !== favorites.has(roomId)) changed = true
       entry.favorite = favorites.get(roomId)
       if (wasEligible !== this.eligible(entry)) {
         entry.armed = this.eligible(entry) && entry.opened && entry.connected && !!entry.info
+        if (this.eligible(entry) && !entry.connected) this.initial.add(roomId)
         entry.revision++
       }
       if (!entry.favorite && !entry.opened) this.entries.delete(roomId)
     }
     for (const [roomId, favorite] of favorites) {
-      let entry = this.entries.get(roomId)
-      if (!entry) {
-        entry = { opened: false, connected: false, revision: 0, armed: false }
-        this.entries.set(roomId, entry); changed = true
-      }
-      if (!entry.favorite) changed = true
-      entry.favorite = favorite
+      if (this.entries.has(roomId)) continue
+      const entry = { favorite, opened: false, connected: false, revision: 0, armed: false }
+      this.entries.set(roomId, entry)
+      if (this.eligible(entry)) this.initial.add(roomId)
     }
-    if (changed) this.schedule(true)
+    // Removing a subscription or changing the delivery channel never refreshes the other favorites.
+    this.schedule()
     return this.snapshots()
   }
 
@@ -146,7 +145,7 @@ export class LiveMonitor {
     }
     if (started && (entry.notifiedAt === undefined || this.now() - entry.notifiedAt >= REMINDER_COOLDOWN_MS)) {
       entry.notifiedAt = this.now()
-      this.deps.notify({ ...next, name: entry.favorite?.name || next.anchorName || `直播间 ${info.roomId}` })
+      this.deps.notify({ ...next, name: entry.favorite?.name || next.anchorName || `直播间 ${info.roomId}` }, !entry.favorite?.appOnly)
     }
   }
 
@@ -160,12 +159,17 @@ export class LiveMonitor {
    * did not return, or once for a room whose avatar is not known yet (the batch has none), and for any one room at most
    * every ten minutes: a hundred favourites cost five requests a round instead of a hundred signed ones.
    */
-  poll(): Promise<void> {
+  poll(): Promise<void> { return this.startRound(false) }
+
+  private startRound(initialOnly: boolean): Promise<void> {
     if (this.disposed) return Promise.resolve()
     if (this.pending) return this.pending
     clearTimeout(this.timer)
     this.timer = undefined
-    this.pending = this.round(this.targets()).catch(() => {}).finally(() => { this.pending = undefined; this.schedule() })
+    const ids = this.targets().filter(id => !initialOnly || this.initial.has(id))
+    this.initial.clear()
+    if (!initialOnly) this.nextPoll = undefined
+    this.pending = this.round(ids).catch(() => {}).finally(() => { this.pending = undefined; this.schedule() })
     return this.pending
   }
 
@@ -216,13 +220,18 @@ export class LiveMonitor {
     return true
   }
   private schedule(immediate = false): void {
-    if (this.disposed || this.deps.autoPoll === false || this.pending || !this.targets().length) {
-      clearTimeout(this.timer); this.timer = undefined; return
+    if (this.disposed || this.deps.autoPoll === false || !this.targets().length) {
+      clearTimeout(this.timer); this.timer = undefined; this.nextPoll = undefined; this.initial.clear()
+      return
     }
-    // Socket reconnects must not continually postpone the favorites' next check.
-    if (this.timer && !immediate) return
+    if (immediate) this.nextPoll = this.now()
+    if (this.pending) return
+    // Keep the regular deadline through changes to individual subscriptions and socket reconnects.
+    if (this.timer && !immediate && !this.initial.size) return
     clearTimeout(this.timer)
-    this.timer = setTimeout(() => { this.timer = undefined; void this.poll() }, immediate ? 0 : this.settings.pollSeconds * 1000)
+    const due = this.nextPoll ??= this.now() + this.settings.pollSeconds * 1000
+    const initialOnly = this.initial.size > 0 && due > this.now()
+    this.timer = setTimeout(() => { void this.startRound(initialOnly) }, initialOnly ? 0 : Math.max(0, due - this.now()))
   }
 
   dispose(): void { this.disposed = true; clearTimeout(this.timer); this.entries.clear() }
