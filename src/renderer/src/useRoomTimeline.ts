@@ -11,8 +11,9 @@ import { isThemeTransitionActive } from './theme'
 import { useStagedRows } from './useStagedRows'
 import { onHistoryJump } from './historyJump'
 import { deletedSuperChatIds } from './superChats'
-import { boxOf, fromEnd, GLIDE_MS, glideStep, type ListBox } from './followScroll'
+import { boxOf, fromEnd, GLIDE_MS, glideStep, MIN_USER_SCROLL_PX, type ListBox } from './followScroll'
 import { atEnd, HOLD_SETTLE_MS, watchListScroll } from './listScroll'
+import { createArrivalMotion } from './arrivalMotion'
 
 /** Only small arrivals animate row by row; larger bursts appear at once. */
 const MAX_ANIMATED_ARRIVALS = 8
@@ -37,16 +38,17 @@ const NEW_DIVIDER_MS = 4000
 const SHOWN_AROUND = 50
 
 type Anchor = { id?: string; top: number; height: number; scroll: number }
-function readAnchor(list: HTMLUListElement): Anchor {
+function readAnchor(list: HTMLElement): Anchor {
   const top = list.getBoundingClientRect().top
   const row = firstRowBelow(list, top)
   return { id: row?.dataset.eventId, top: row?.getBoundingClientRect().top ?? top, height: list.scrollHeight, scroll: list.scrollTop }
 }
 /** The first message row whose bottom is below `top`, inside chunks of rows (MessageRows) as well. */
 export function firstRowBelow(container: Element, top: number): HTMLElement | undefined {
-  const rows = container.children
-  // Rows, chunks and separators flow in vertical order. The loading skeleton is positioned over the list.
-  let low = rows[0]?.classList.contains('history-skeleton') ? 1 : 0, high = rows.length
+  // The history controls and loading skeleton are outside the stream.
+  const stream = container.lastElementChild
+  const rows = stream?.classList.contains('event-stream') ? stream.children : container.children
+  let low = 0, high = rows.length
   while (low < high) {
     const mid = (low + high) >>> 1
     if (rows[mid].getBoundingClientRect().bottom > top) high = mid
@@ -68,9 +70,10 @@ export function firstRowBelow(container: Element, top: number): HTMLElement | un
  * resumes it. Nothing else moving the list counts: our own scrolling, layout (a scroll whose scrollHeight or clientHeight
  * changed), the browser keeping its scroll anchor, or a position snapping by a device pixel at fractional scaling.
  */
-export function useRoomTimeline(room: RoomView, selfUid: number, preferences: DisplayPreferences) {
+export function useRoomTimeline(room: RoomView, selfUid: number, preferences: DisplayPreferences, dormant: boolean) {
   const { info, events } = room
-  const listRef = useRef<HTMLUListElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const [motion] = useState(createArrivalMotion)
   const [stuck, setStuck] = useState(true)
   const [unseen, setUnseen] = useState(0)
   const [reading, setReading] = useState<ReadingWindow | null>(null)
@@ -140,6 +143,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   // Only rows that just arrived while following the latest message animate in. History pages, restores, filter
   // changes, large bursts and theme reveals show them at once. Other renders never cut an animation short.
   const fresh = useRef<{ received: number; ids: ReadonlySet<string> }>({ received, ids: EMPTY_ARRIVALS })
+  const slideNext = useRef(false)
   /** What arrived in the last second, for MAX_ANIMATED_PER_SECOND. */
   const arrivals = useRef<{ at: number; count: number }[]>([])
   const visibleArrivals = (since: number, source = events) => {
@@ -157,6 +161,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     const added = following && (joined || !busy) ? visibleArrivals(fresh.current.received, latestWindow) : []
     fresh.current = { received, ids: joined ? new Set(added.slice(0, MAX_CASCADE_ARRIVALS).map(e => e.id))
       : added.length > 0 && added.length <= MAX_ANIMATED_ARRIVALS ? new Set(added.map(e => e.id)) : EMPTY_ARRIVALS }
+    slideNext.current = !joined && fresh.current.ids.size > 0
   }
   /**
    * Where the list stood when last looked at: each scroll event is compared with it (see the scroll listener). Our own
@@ -215,16 +220,23 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     setStuck(following)
     const el = listRef.current
     if (!el || el.hasAttribute('data-following') === following) return
-    // Keep the newest row anchored through this layout only. A drag or an interrupted glide
-    // may already be away from the bottom, in which case we must leave that position alone.
+    // A wheel normally starts at the bottom. A scrollbar drag or an interrupted return
+    // glide has already moved: keep the row on screen through the same reflow.
     const pinned = !following && atEnd(el)
+    const row = !following && !pinned ? firstRowBelow(el, el.getBoundingClientRect().top) : undefined
+    const top = row?.getBoundingClientRect().top
+    const offset = following ? 0 : motion.reset()
     el.toggleAttribute('data-following', following)
-    if (pinned) place(el.scrollHeight)
+    // The row's old position already includes any unfinished arrival slide.
+    if (row && top !== undefined) place(el.scrollTop + row.getBoundingClientRect().top - top)
+    else if (pinned) place(el.scrollHeight - el.clientHeight - offset)
+    else if (offset) place(el.scrollTop - offset)
     else baseline.current = boxOf(el)
   }
   useLayoutEffect(() => { listRef.current?.toggleAttribute('data-following', stuckRef.current) }, [])
   /** An upward wheel or key has frozen the window, but the list has not moved up yet (see holdForGesture). */
   const holdingRef = useRef(false)
+  const heldTop = useRef(0)
   const [holding, setHolding] = useState(false)
   const holdTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const holdReading = (): void => {
@@ -253,10 +265,13 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   // scroller, an empty history page) gives the hold back and the list follows again.
   const holdForGesture = (): void => {
     if (stuckRef.current) {
-      pauseFollowing()
-      // Away from the end already (a glide under way), the gesture has nothing to prove: it is a pause.
       const el = listRef.current
-      if (el && !atEnd(el)) return
+      // Only a return glide is already away from the end. Cancelling an arrival can itself
+      // change scrollTop, which is not yet evidence that a tiny wheel gesture moved the list.
+      const atBottom = el && atEnd(el)
+      pauseFollowing()
+      if (!atBottom) return
+      heldTop.current = el.scrollTop
       holdingRef.current = true
       setHolding(true)
     }
@@ -269,7 +284,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     // A history page asked for by this gesture is still on its way; it decides.
     if (historyLock.current) { holdTimer.current = setTimeout(() => scrollActions.current.settleHold(), 100); return }
     const el = listRef.current
-    if (el && atEnd(el)) followLatest()
+    if (el && (atEnd(el) || Math.abs(el.scrollTop - heldTop.current) < MIN_USER_SCROLL_PX)) followLatest()
     else endHold()
   }
   const followLatest = (): void => {
@@ -413,6 +428,7 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     return () => clearTimeout(timer)
   }, [newBefore])
   useEffect(() => () => { stopGlide(); clearTimeout(holdTimer.current) }, [])
+  useLayoutEffect(() => () => { motion.reset() }, [motion, dormant])
   const jumpToLatest = (): void => {
     const el = listRef.current
     if (unseen > 0) setNewBefore(visibleArrivals(readingFrom.current, latestWindow)[0]?.id)
@@ -441,6 +457,8 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
   useLayoutEffect(() => {
     const el = listRef.current
     if (!el) return
+    const slide = slideNext.current
+    slideNext.current = false
     if (showAt.current) {
       // The hit goes to the middle of the list and is tinted for a moment. Rows above it may still take their real
       // height (off-screen chunks are sized by estimate), so it is centred once more in the next frame.
@@ -465,8 +483,13 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
       place(item ? el.scrollTop + item.getBoundingClientRect().top - saved.top : saved.scroll + el.scrollHeight - saved.height)
       anchor.current = undefined
       if (glideNext.current) { glideNext.current = false; startGlide() }
-    } else keepAtEnd()
-  }, [displayed, shownVisible, historicalCount, selfUid, stuck, preferences])
+    } else if (stuckRef.current && !reading && !glide.current) {
+      motion.follow(el, slide && !dormant && !isThemeTransitionActive(), baseline.current.client, keepAtEnd)
+      return
+    }
+    // A return glide owns the scroll, but the next live arrival still needs the current tail.
+    if (stuckRef.current) motion.remember(el)
+  }, [displayed, shownVisible, historicalCount, selfUid, stuck, preferences, dormant])
 
   // Count messages that arrive while the user is reading history.
   useEffect(() => {

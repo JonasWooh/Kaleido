@@ -49,7 +49,7 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
   const room = useRoomSnapshot(roomId, fallback, dormant, held)
   const { listRef, visible, visibleHistory, visibleSuperChats, freshIds, newBefore, ordinals,
     stuck, unseen, historyMore, historyLoading, historyError, deletedSuperChats,
-    loadHistory, jumpToLatest } = useRoomTimeline(room, selfUid, preferences)
+    loadHistory, jumpToLatest } = useRoomTimeline(room, selfUid, preferences, dormant || held)
   const [snapshot, setSnapshot] = useState<RoomView['events']>()
   const currentRoom = useRef(room)
   currentRoom.current = room
@@ -103,7 +103,7 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
     {/* Out of the Tab order, but it can hold focus: 「回到最新」 hands the keyboard to the list it scrolled (below). */}
     {/* `data-following` is written by useRoomTimeline (setFollowing), in step with the scrolling and not with the render. */}
     {snapshot && <RoomFind snapshot={snapshot} list={listRef} deleted={deletedSuperChats} close={closeFind}/>}
-    <ul className="event-list" ref={listRef} tabIndex={-1} data-repeating={repeating || undefined} onContextMenu={event => {
+    <div className="event-list" ref={listRef} tabIndex={-1} data-repeating={repeating || undefined} onContextMenu={event => {
       const row = (event.target as HTMLElement).closest<HTMLElement>('[data-event-id]')
       const found = row && findEvent(row.dataset.eventId ?? '')
       if (!found) return
@@ -115,13 +115,15 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
     }}>
       {/* Scrolling up loads earlier messages by itself; this is the same at the top, for a short list or the keyboard. */}
       {/* It keeps its height while a page loads, so the message being read never moves. */}
-      {(historyMore || historyLoading || historyError) && <li className="history-more" role={historyError ? 'alert' : undefined}>
+      {(historyMore || historyLoading || historyError) && <div className="history-more" role={historyError ? 'alert' : undefined}>
         {historyError ? <><span className="error">{historyError}</span><button type="button" onClick={() => void loadHistory()}>重试</button></>
           : <button type="button" disabled={historyLoading} onClick={() => void loadHistory()}>{historyLoading ? '正在加载…' : '加载更早记录'}</button>}
-      </li>}
-      {historyLoading && <li className="history-skeleton" aria-hidden><span /><span /><span /></li>}
-      <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} preferences={preferences} ordinals={ordinals} deleted={deletedSuperChats} />
-    </ul>
+      </div>}
+      {historyLoading && <div className="history-skeleton" aria-hidden><span /><span /><span /></div>}
+      <ul className="event-stream">
+        <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} preferences={preferences} ordinals={ordinals} deleted={deletedSuperChats} />
+      </ul>
+    </div>
     <MessageActions list={listRef} find={findEvent} selfUid={selfUid} onRepeat={repeat} waiting={repeating} feedback={repeatFeedback} />
 
     {/* Placed from the list's own end: whatever stands below the list (the composer, open or folded, one line or

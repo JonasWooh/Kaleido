@@ -13,7 +13,7 @@ function mark(value: string, query: string) {
 /** An independent reading window. Incoming rows never shift the matches or change the underlying list's scroll. */
 export const RoomFind = memo(function RoomFind({ snapshot, list, deleted, close }: {
   snapshot: readonly ChatEvent[]
-  list: RefObject<HTMLUListElement | null>
+  list: RefObject<HTMLElement | null>
   deleted: ReadonlySet<string>
   close: () => void
 }) {

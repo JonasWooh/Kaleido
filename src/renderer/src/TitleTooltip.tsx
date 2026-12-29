@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { holdTitle, releaseTitle, retakeTitle } from './titleHold'
+import { ARRIVAL_SLIDE } from './arrivalMotion'
 
 const SHOW_DELAY_MS = 320
 const FOLLOW_DELAY_MS = 40
@@ -151,19 +152,30 @@ export function TitleTooltip() {
     }
     // A followed chat scrolls with every batch. Only a scroll that moves what is under the pointer matters, and the
     // pointer does not have to move for another row's title to arrive under it.
+    let slide: { list: Element; animation: Animation } | undefined
+    const underPointer = (): void => {
+      settle = 0
+      if (fromFocus || !point) { slide = undefined; return }
+      hovered = doc.elementFromPoint(point.x, point.y) ?? undefined
+      const target = targetOf(hovered)
+      if (target !== current) show(target)
+      // The scroll event runs only once. While the chunks glide, recheck just the pointer's
+      // column until it stops moving or the pointer leaves. Never walk the rows.
+      if (slide && hovered && slide.list.contains(hovered) && slide.animation.playState === 'running') {
+        settle = view.requestAnimationFrame(underPointer)
+        return
+      }
+      slide = undefined
+      if (target && shown && !place(target, target.dataset.tipTitle ?? '')) conceal()
+    }
     const scrolled = (event: Event): void => {
       if (fromFocus || !point) return
       if (hovered?.isConnected && !(event.target instanceof view.Node && event.target.contains(hovered))) return
+      if (event.type === ARRIVAL_SLIDE && event.target instanceof view.Element) {
+        slide = { list: event.target, animation: (event as CustomEvent<Animation>).detail }
+      }
       scrolledAt = performance.now()
-      if (settle) return
-      settle = view.requestAnimationFrame(() => {
-        settle = 0
-        if (fromFocus || !point) return
-        hovered = doc.elementFromPoint(point.x, point.y) ?? undefined
-        const target = targetOf(hovered)
-        if (target !== current) show(target)
-        else if (target && shown && !place(target, target.dataset.tipTitle ?? '')) conceal()
-      })
+      settle ||= view.requestAnimationFrame(underPointer)
     }
     doc.addEventListener('pointerover', over, { passive: true })
     doc.addEventListener('pointerout', leave, { passive: true })
@@ -174,6 +186,7 @@ export function TitleTooltip() {
     view.addEventListener('keydown', keyDown, true)
     view.addEventListener('blur', conceal)
     view.addEventListener('scroll', scrolled, { capture: true, passive: true })
+    doc.addEventListener(ARRIVAL_SLIDE, scrolled)
     return () => {
       doc.removeEventListener('pointerover', over)
       doc.removeEventListener('pointerout', leave)
@@ -184,6 +197,7 @@ export function TitleTooltip() {
       view.removeEventListener('keydown', keyDown, true)
       view.removeEventListener('blur', conceal)
       view.removeEventListener('scroll', scrolled, true)
+      doc.removeEventListener(ARRIVAL_SLIDE, scrolled)
       view.cancelAnimationFrame(settle)
       release()
     }

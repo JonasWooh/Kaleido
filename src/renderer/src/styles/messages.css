@@ -49,14 +49,24 @@
    is taken off before the list first moves up, not when the pause shows (useRoomTimeline, setFollowing): a
    neighbour that grew to its real height with the list already inside it would push the rows on screen down. */
 .event-chunk { display: flow-root; content-visibility: auto; contain-intrinsic-block-size: auto 820px; }
-.event-chunk-rows { display: flow-root; margin: 0; padding: 0; list-style: none; }
-.event-list[data-following] > .event-chunk:not(:last-child) > .event-chunk-rows {
+.event-stream, .event-chunk-rows { display: flow-root; margin: 0; padding: 0; list-style: none; }
+/* A translated chunk must never extend the scroll range, even for one frame. */
+.event-stream { overflow: clip; }
+/* The previous tail's offsetTop is relative to its rows, independent of both entrance transforms. */
+.event-chunk-rows { position: relative; }
+.event-list[data-following] .event-chunk:not(:last-child) > .event-chunk-rows {
   content-visibility: auto; contain-intrinsic-block-size: auto 820px;
 }
 /* New rows join the last chunk, and a new chunk starts every 25 rows. A chunk just inserted counts as off screen until
    the browser next checks, so with content-visibility it would stand at the placeholder height when the list scrolls to
    its end: the newest row would sit above the bottom with blank space below it. The last chunk is always drawn. */
 .event-chunk:last-child { content-visibility: visible; }
+/* During small live arrivals the former last chunk can still be on screen when a new chunk starts.
+   Keep its real height through that handoff. Backlogs still skip their offscreen chunks. */
+.event-list[data-following] .event-stream[data-flow] > .event-chunk:nth-last-child(2),
+.event-list[data-following] .event-stream[data-flow] > .event-chunk:nth-last-child(2) > .event-chunk-rows {
+  content-visibility: visible;
+}
 /* Within a chunk, adjacent vertical margins collapse to the larger one. Across flow roots they add.
    Give the next chunk the same spacing token as the preceding row, and let its first row contribute
    only the excess. Resolve --previous-space here, before .ev sets its own --row-space. */
@@ -383,6 +393,9 @@
 }
 .fans-medal.unlit { filter: saturate(0.2); opacity: 0.75; }
 
-/* A short focus chat can leave the preceding chunk at its estimated height. Resolve nearby chunks
-   synchronously when following pauses, while setFollowing can still pin the newest row. */
-.is-focused .room-column .event-list:not([data-following]) > .event-chunk:nth-last-child(-n+3) { content-visibility: visible; }
+/* Resolve the frozen live window before the wheel moves it. 200 places can straddle nine
+   chunks of 25. If only the nearest chunks are sized, a later one can change from 820px
+   to its actual height above the reader. As older pages arrive at the top this also sizes
+   the new page while its anchor is being restored, without laying out all 2,000 rows. */
+.event-list:not([data-following]) .event-stream > .event-chunk:nth-child(-n+9),
+.is-focused .room-column .event-list:not([data-following]) .event-chunk:nth-last-child(-n+3) { content-visibility: visible; }

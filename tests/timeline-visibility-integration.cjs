@@ -11,6 +11,7 @@ module.exports = async ({ ui, data, send, win }) => {
     await ui.wait('!document.querySelector(".settings-modal")')
   }
   const bottom = '(() => { const list = document.querySelector(".event-list"); return list.scrollHeight - list.clientHeight - list.scrollTop < 2 })()'
+  const sliding = 'Array.from(document.querySelectorAll(".event-stream > .event-chunk")).some(chunk => chunk.getAnimations().length)'
   const pause = () => ui.evaluate(`(() => {
     const list = document.querySelector('.event-list')
     list.scrollTop = list.scrollHeight - list.clientHeight - 180
@@ -55,6 +56,7 @@ module.exports = async ({ ui, data, send, win }) => {
   forward([say('while-busy', '热闹时到的一条')])
   await ui.wait('document.querySelector("[data-event-id=while-busy]")')
   assert.equal(await ui.evaluate('document.querySelectorAll(".event-list .ev-new").length'), 0, 'rows arriving in a busy column do not animate')
+  assert.equal(await ui.evaluate(sliding), false, 'a busy column also skips the slide')
   await new Promise(resolve => setTimeout(resolve, 1100))
   forward([say('mixed-hidden', '屏蔽样本'), say('mixed-visible', '只出现这一条')])
   await ui.wait('document.querySelector("[data-event-id=mixed-visible].ev-new")')
@@ -64,7 +66,7 @@ module.exports = async ({ ui, data, send, win }) => {
   // which rows leave, and the last, which they join, never the ones between. A chunk boundary looks like any other gap
   // between rows (measured at the bottom, where both chunks are on screen and laid out for real, with the newest row's
   // entrance, which slides it a few pixels, run to its end).
-  const chunking = await ui.evaluate(`(()=>{const list=document.querySelector('.event-list'),chunks=[...list.querySelectorAll(':scope > .event-chunk')];
+  const chunking = await ui.evaluate(`(()=>{const list=document.querySelector('.event-list'),chunks=[...list.querySelectorAll('.event-stream > .event-chunk')];
     for(const animation of list.getAnimations({subtree:true}))animation.finish();
     window.chunkChanges=new Set();window.chunkObserver=new MutationObserver(records=>{for(const record of records){const chunk=record.target.closest?.('.event-chunk');if(chunk)window.chunkChanges.add(chunks.indexOf(chunk))}});
     window.chunkObserver.observe(list,{subtree:true,childList:true});
@@ -181,11 +183,54 @@ module.exports = async ({ ui, data, send, win }) => {
       return animation.playState
     })()`)
 
+    // Freeze the real chunk animations in the commit that appended the row. Check their geometry
+    // on the same timeline even on a slow runner, without assuming a particular frame rate.
+    const watchSlide = id => ui.evaluate(`(() => {
+      const list = document.querySelector('.event-list'), probe = document.querySelector('[data-event-id=after-upward-gesture]')
+      const top = () => probe.getBoundingClientRect().top
+      const before = top()
+      window.slide = null
+      const observer = new MutationObserver(() => {
+        if (!list.querySelector('${row(id)}')) return
+        observer.disconnect()
+        const chunks = [...list.querySelectorAll('.event-chunk')]
+        const moving = chunks.flatMap(chunk => chunk.getAnimations())
+        const at = ms => {
+          for (const animation of moving) { animation.pause(); animation.currentTime = ms }
+          return top()
+        }
+        window.slide = { before, start: at(0), mid: at(38), count: moving.length, total: chunks.length }
+      })
+      observer.observe(list, { childList: true, subtree: true })
+    })()`)
+    const readSlide = async () => {
+      await ui.wait('window.slide')
+      const state = await ui.evaluate('window.slide')
+      assert(state.count > 0 && state.count < state.total, `only nearby chunks slide ${JSON.stringify(state)}`)
+      assert(Math.abs(state.before - state.start) < 2 && state.mid < state.start - 2, `no initial jump, then the previous row rises ${JSON.stringify(state)}`)
+      assert.equal(await ui.evaluate(bottom), true, 'a translated chunk does not extend the scroll range')
+      return state
+    }
+    await watchSlide('arrival-first')
     await watchAnimation('entrance', row('arrival-first'), 'ev-in')
     forward([say('arrival-first', '第一条入场')])
     await ui.wait('window.rowAnimations.entrance')
+    const firstMove = await readSlide()
+    await watchSlide('arrival-next')
     forward([say('arrival-next', '下一批到达')])
     await ui.wait('document.querySelector("[data-event-id=arrival-next]")')
+    const secondMove = await readSlide()
+    assert(Math.abs(firstMove.mid - secondMove.start) < 2, 'a new arrival carries over the unfinished displacement')
+    // A wheel event can end the slide but never actually scroll. The row stays put on
+    // interruption, and that displacement alone must not leave the list in reading mode.
+    const stopped = await ui.evaluate(`(() => {
+      const list = document.querySelector('.event-list')
+      list.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true, cancelable: true }))
+      return list.querySelector('[data-event-id=after-upward-gesture]').getBoundingClientRect().top
+    })()`)
+    assert(Math.abs(stopped - secondMove.mid) < 2, 'interrupting the slide preserves the reading position')
+    assert.equal(await ui.evaluate(sliding), false)
+    await ui.wait(`document.querySelector('.event-list[data-following]') && ${bottom}`)
     assert.equal(await stillRunning('entrance', row('arrival-first')), true, 'the next batch keeps the same entrance animation')
     assert.equal(await finish('entrance'), 'finished')
     assert.equal(await stillRunning('entrance', row('arrival-first')), false, 'a completed entrance releases its animation styles')
@@ -266,6 +311,7 @@ module.exports = async ({ ui, data, send, win }) => {
         forward([say(id, '切换期间仍立即显示')])
         await ui.wait(`document.querySelector('${row(id)}') && ${bottom}`)
         assert.equal(await ui.evaluate(`document.querySelector('${row(id)}').classList.contains('ev-new')`), false)
+        assert.equal(await ui.evaluate(sliding), false, 'no movement during a theme reveal')
       }
       // The paused animation made the assertions deterministic; skip that reveal to exercise browser cleanup.
       await ui.evaluate('window.themeTest.transition.skipTransition(); void 0')
@@ -279,6 +325,7 @@ module.exports = async ({ ui, data, send, win }) => {
       await switchTheme()
       forward([say('after-instant-theme', '直接换色后正常标记到达')])
       await ui.wait(`document.querySelector('${row('after-instant-theme')}.ev-new')`)
+      assert.equal(await ui.evaluate(sliding), false, 'reduced motion keeps the list still')
       assert.equal(await ui.evaluate('window.themeTest.transition === undefined'), true)
     } finally {
       await ui.evaluate('window.themeTest.transition?.skipTransition(); delete document.documentElement.animate; document.startViewTransition = undefined; delete window.themeTest')
