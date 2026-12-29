@@ -220,14 +220,17 @@ export function useRoomTimeline(room: RoomView, selfUid: number, preferences: Di
     setStuck(following)
     const el = listRef.current
     if (!el || el.hasAttribute('data-following') === following) return
-    // Keep the newest row anchored through this layout only. A drag or an interrupted glide
-    // may already be away from the bottom, in which case we must leave that position alone.
+    // A wheel normally starts at the bottom. A scrollbar drag or an interrupted return
+    // glide has already moved: keep the row on screen through the same reflow.
     const pinned = !following && atEnd(el)
+    const row = !following && !pinned ? firstRowBelow(el, el.getBoundingClientRect().top) : undefined
+    const top = row?.getBoundingClientRect().top
     const offset = following ? 0 : motion.reset()
     el.toggleAttribute('data-following', following)
-    // Transfer any unfinished visual displacement to the real scroll position for the reader.
-    if (offset) place((pinned ? el.scrollHeight - el.clientHeight : el.scrollTop) - offset)
-    else if (pinned) place(el.scrollHeight)
+    // The row's old position already includes any unfinished arrival slide.
+    if (row && top !== undefined) place(el.scrollTop + row.getBoundingClientRect().top - top)
+    else if (pinned) place(el.scrollHeight - el.clientHeight - offset)
+    else if (offset) place(el.scrollTop - offset)
     else baseline.current = boxOf(el)
   }
   useLayoutEffect(() => { listRef.current?.toggleAttribute('data-following', stuckRef.current) }, [])

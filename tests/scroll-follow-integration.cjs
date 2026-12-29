@@ -338,10 +338,24 @@ module.exports = async ({ ui, send, win, url, join, reads }) => {
     await shown(prefix + '-incoming-3')
   }
 
-  // Rewrap earlier rows with native anchoring off. The first visible message stays put.
-  precise(1200)
+  // Keep going past the chunks that were close to the bottom. When an unseen chunk
+  // above the reader grows from its estimate, that growth must not count as wheel travel.
+  forward(many('deep', 200).map((row, i) => i % 3 ? row : { ...row, text: row.id + '一条会换行的弹幕'.repeat(8) }))
+  await shown('deep-199')
+  await ui.frames()
+  precise(18)
   await ui.wait(`!document.querySelector('${mainChat}').hasAttribute('data-following')`)
-  await ui.frames(4)
+  await ui.frames()
+  for (let step = 1; step <= 12; step++) {
+    const before = await distance()
+    precise(400)
+    await until(async () => (await distance()) !== before, 'the wheel moved the reading window')
+    await ui.frames()
+    const moved = await distance()
+    assert(Math.abs(moved - (18 + step * 400)) < 2, `step ${step} up through wrapped messages moved ${moved} px in total`)
+  }
+
+  // Rewrap earlier rows with native anchoring off. The first visible message stays put.
   const adjust = key => ui.evaluate(`document.querySelector('.focus-divider-width').dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',bubbles:true,cancelable:true}));void 0`)
   const beforeResize = await ui.evaluate(`(()=>{const l=document.querySelector('${mainChat}'),top=l.getBoundingClientRect().top
     const row=[...l.querySelectorAll('[data-event-id]')].find(r=>r.getBoundingClientRect().bottom>top)
