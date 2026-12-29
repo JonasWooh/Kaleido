@@ -53,13 +53,13 @@ export const MessageRows = memo(function MessageRows({ older, live, fresh, newBe
   // change (font size, the gift hint switch) must not rebuild every row in every room.
   const mergeKey = [preferences.mergeRepeated, preferences.mergeWindowSeconds, preferences.mergeMinCount, preferences.mergeMaxGap].join()
   const selfName = useSelfName()
-  const highlightKey = JSON.stringify([preferences.highlightKeywords, preferences.highlightUsers.map(user => user.uid), preferences.highlightMentions && selfName])
+  const highlightKey = JSON.stringify([preferences.highlightKeywords, preferences.highlightUsers.map(user => user.uid), preferences.highlightMentions && selfName, preferences.highlightMentions && selfUid])
   const oldRows=useMemo(()=>foldRepeated(older,preferences,selfUid),[older,mergeKey,selfUid])
   const boundary = newBefore ? live.findIndex(item => item.id === newBefore) : -1
   const liveRows = useMemo(() => foldRepeated(live, preferences, selfUid), [live, mergeKey, selfUid])
   const newIds = boundary < 0 ? undefined : new Set(live.slice(boundary).map(event => event.id))
   const divider = newIds ? liveRows.findIndex(item => newIds.has(item.lastId)) : -1
-  const matcher=useMemo(()=>highlightMatcher(preferences, selfName),[highlightKey])
+  const matcher=useMemo(()=>highlightMatcher(preferences, selfName, selfUid),[highlightKey])
   // Keep unchanged React elements too, not just their memoized components. A two-line arrival used to allocate
   // thousands of JSX nodes and traverse their props again in every room, despite immutable message events.
   // "A +1 is being sent" is a state of the list (see `data-repeating`), not of each of its rows; the copy and +1 buttons

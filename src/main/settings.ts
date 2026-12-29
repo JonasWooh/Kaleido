@@ -124,6 +124,7 @@ export class SettingsStore {
     await this.setAside().catch(error => { console.warn('[settings] backup failed', error); throw new Error('原设置文件无法备份，未保存') })
   }
 
+  get liveMessageLimit(): number { return this.current.liveMessageLimit }
   get blockLotteryDanmaku(): boolean { return this.current.blockLotteryDanmaku }
 
   get(): AppSettings {

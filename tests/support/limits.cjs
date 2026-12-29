@@ -12,7 +12,7 @@ function constant(file, name) {
 /** Rows a column renders while it follows the latest message. */
 const LIVE_RENDER_LIMIT = constant('src/shared/messageMemory.ts', 'LIVE_RENDER_LIMIT')
 /** Messages a room kept only for the monitor wall holds. */
-const WALL_ONLY_MESSAGE_LIMIT = constant('src/renderer/src/useRooms.ts', 'WALL_ONLY_MESSAGE_LIMIT')
+const WALL_ONLY_MESSAGE_LIMIT = constant('src/shared/messageMemory.ts', 'WALL_ONLY_MESSAGE_LIMIT')
 /** Rows per chunk of a column's list. */
 const CHUNK_ROWS = constant('src/renderer/src/MessageRows.tsx', 'CHUNK_ROWS')
 

@@ -3,7 +3,7 @@ import type { DanmakuEvent } from '@shared/types'
 import { MessageSquareText } from '@icons'
 import { type CSSProperties, type RefObject, useEffect, useRef, useSyncExternalStore } from 'react'
 import { DISPLAY_PREFERENCES_CHANGED, readDisplay } from './displayPreferences'
-import { useSelfName } from './selfName'
+import { useSelfName, useSelfUid } from './selfName'
 import { onPageVisibility, pageHidden } from './playerMode'
 import { onRoomEvents } from './roomEvents'
 import { nextScrollingLane, scrollingFlight, type ScrollingFlight } from './scrollingLanes'
@@ -110,7 +110,7 @@ export function PictureDanmaku({ roomId, stage, width, height }: {
   height?: number
 }) {
   const p = usePicturePreferences()
-  const selfName = useSelfName()
+  const selfName = useSelfName(), selfUid = useSelfUid()
   const layer = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const viewport = layer.current, parent = stage.current
@@ -126,7 +126,7 @@ export function PictureDanmaku({ roomId, stage, width, height }: {
     let removeEvents: (() => void) | undefined
     let matches = displayFilter(readDisplay())
     // The same rules as the message list: a keyword, a marked user, the account's own name.
-    let marks = highlightMatcher(readDisplay(), selfName)
+    let marks = highlightMatcher(readDisplay(), selfName, selfUid)
     const reset = (): void => {
       if (frame) win.cancelAnimationFrame(frame)
       frame = 0
@@ -219,7 +219,7 @@ export function PictureDanmaku({ roomId, stage, width, height }: {
         if (pending.length && !frame) frame = win.requestAnimationFrame(flush)
       }, roomId)
     }
-    const changed = (): void => { matches = displayFilter(readDisplay()); marks = highlightMatcher(readDisplay(), selfName); reset() }
+    const changed = (): void => { matches = displayFilter(readDisplay()); marks = highlightMatcher(readDisplay(), selfName, selfUid); reset() }
     const observer = new ResizeObserver(resize)
     observer.observe(parent)
     resize()
@@ -235,7 +235,7 @@ export function PictureDanmaku({ roomId, stage, width, height }: {
       removeEvents?.()
       reset()
     }
-  }, [p.enabled, p.fontSize, p.coverage, p.density, roomId, stage, width, height, selfName])
+  }, [p.enabled, p.fontSize, p.coverage, p.density, roomId, stage, width, height, selfName, selfUid])
   if (!p.enabled) return null
   return <div ref={layer} className="picture-danmaku" aria-hidden="true" style={{ fontSize: p.fontSize, '--picture-danmaku-opacity': p.opacity / 100 } as CSSProperties}/>
 }

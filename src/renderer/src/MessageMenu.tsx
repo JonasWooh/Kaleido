@@ -1,6 +1,7 @@
 import type { DisplayPreferences } from '@shared/community'
 import type { ChatEvent } from '@shared/types'
-import { Copy, Repeat2, ShieldOff, Sparkles, UserRound } from '@icons'
+import { replyAction } from './liveReply'
+import { Copy, Repeat2, Reply, ShieldOff, Sparkles, UserRound } from '@icons'
 import type { Dispatch, SetStateAction } from 'react'
 import type { RepeatMessage } from './ChatItem'
 import { errorMessage, toast } from './toasts'
@@ -29,9 +30,11 @@ export function MessageMenu({ state, selfUid, preferences, repeating, onClose, o
   const text = eventText(event, state.comboNum)
   const blocked = preferences.blockedUsers.some(user => user.uid === uid)
   const highlighted = preferences.highlightUsers.some(user => user.uid === uid)
+  const reply = replyAction(event, selfUid)
   const items: ContextMenuItem[] = [
     ...(selection ? [{ label: '复制选中的文字', icon: <Copy size={14}/>, run: () => copy(selection, '选中的文字') }] : []),
     ...(text ? [{ label: '复制内容', icon: <Copy size={14}/>, run: () => copy(text, '内容') }] : []),
+    ...(reply ? [{ label: '回复弹幕', icon: <Reply size={14}/>, run: reply }] : []),
     ...(event.kind === 'danmaku' && !self ? [{ label: '+1 发送一次', icon: <Repeat2 size={14}/>, disabled: repeating || !selfUid || (event.emoteUrl ? !event.emoteId : !text.trim()),
       run: () => onRepeat({ eventId: event.id, text, emoteId: event.emoteUrl ? event.emoteId : undefined }) }] : []),
     ...(name ? [{ label: '复制昵称', icon: <Copy size={14}/>, run: () => copy(name, '昵称') }] : []),

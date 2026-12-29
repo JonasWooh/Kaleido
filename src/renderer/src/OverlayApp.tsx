@@ -84,15 +84,15 @@ export function OverlayApp() {
   const locked = useRef<boolean>(undefined)
 
   useEffect(() => {
-    let rules = '', marks = '', changed = false, alive = true, selfName = '', display = DEFAULT_DISPLAY
+    let rules = '', marks = '', changed = false, alive = true, selfName = '', selfUid = 0, display = DEFAULT_DISPLAY
     const mark = (): void => {
-      const next = JSON.stringify([display.highlightKeywords, display.highlightUsers.map(user => user.uid), display.highlightMentions, selfName])
+      const next = JSON.stringify([display.highlightKeywords, display.highlightUsers.map(user => user.uid), display.highlightMentions, selfName, selfUid])
       if (next === marks) return
       marks = next
-      highlights.current = highlightMatcher(display, selfName).event
+      highlights.current = highlightMatcher(display, selfName, selfUid).event
     }
     // This window has no account of its own; the main process pushes every change of login (in, out, expired).
-    const applyAuth = (status: AuthStatus): void => { selfName = status.loggedIn ? status.user.uname : ''; mark() }
+    const applyAuth = (status: AuthStatus): void => { selfName = status.loggedIn ? status.user.uname : ''; selfUid = status.loggedIn ? status.user.uid : 0; mark() }
     let authPushed = false
     const offAuth = window.api.auth.onChanged(status => { authPushed = true; applyAuth(status) })
     void window.api.auth.status().then(status => { if (alive && !authPushed) applyAuth(status) }).catch(() => {})

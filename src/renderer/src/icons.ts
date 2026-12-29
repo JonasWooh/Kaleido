@@ -75,6 +75,7 @@ export {
   ReceiptText,
   RefreshCw,
   Repeat2,
+  Reply,
   RotateCcw,
   RotateCw,
   Save,

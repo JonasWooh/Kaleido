@@ -1,4 +1,5 @@
-import { ArrowUpRight, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, Settings } from '@icons'
+import { replyAction } from './liveReply'
+import { ArrowUpRight, Reply, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, Settings } from '@icons'
 import { Highlight, displayFilter, highlightMatcher, highlightParts } from '@shared/display'
 import type { DisplayPreferences } from '@shared/community'
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
@@ -19,8 +20,9 @@ type Choice = typeof choices[number]['value']
 type Filter = ReturnType<typeof displayFilter>
 const PAGE = 30
 
-function Hit({ hit, inbox, filter, words, expanded, onToggle, onVisit }: {
+function Hit({ hit, inbox, filter, words, expanded, onToggle, onVisit, selfUid, onReply }: {
   hit: ImportantHit; inbox: ImportantMessages; filter: Filter; words: readonly string[]
+  selfUid: number; onReply: (roomId: number) => void
   expanded: boolean; onToggle: () => void; onVisit: (roomId: number) => void
 }) {
   const subscribe = useCallback((notify: () => void) => watchMessageRoom(hit.roomId, notify), [hit.roomId])
@@ -41,6 +43,7 @@ function Hit({ hit, inbox, filter, words, expanded, onToggle, onVisit }: {
   }, [expanded])
   const categories = kinds.filter(k => hit.reasons & Highlight[k.value]).map(k => k.label).join('、')
   const show = line && filter.event(line)
+  const reply = expanded && show && replyAction(line, selfUid, onReply)
   const time = momentLabel(hit.at, Date.now())
   const label = `${hit.name} · ${hit.roomId}`
   return <li>
@@ -48,23 +51,25 @@ function Hit({ hit, inbox, filter, words, expanded, onToggle, onVisit }: {
       <span className="important-by"><strong title={label}>{hit.name}</strong><small>{hit.roomId}</small>
         <span title={categories}>{categories}</span>
         <time title={time}>{time.replace(/^今天 /, '')}</time></span>
-      <span className="important-preview">{show ? <><b>{line.uname}</b> {line.text}</> : '原句已不在缓存中'}</span>
+      <span className="important-preview">{show ? <><b>{line.uname}</b> {line.kind === 'danmaku' && line.replyTo && `@${line.replyTo.name} `}{line.text}</> : '原句已不在缓存中'}</span>
       {show && <ChevronDown size={14} aria-hidden/>}
     </button>
     {expanded && show && room && <div className="important-context" ref={context}>
       <ol className="history-context">{nearbyMessages(room, hit, filter.event).map(item =>
         <li key={item.id} className={item === line ? 'is-hit' : undefined}>
-          <small title={item.uname}>{item.kind === 'superchat' && 'SC · '}{item.uname}</small> {item === line
+          <small title={item.uname}>{item.kind === 'superchat' && 'SC · '}{item.uname}</small> {item.kind === 'danmaku' && item.replyTo && `@${item.replyTo.name} `}{item === line
             ? highlightParts(item.text, words).map((part, i) => part.hit ? <mark key={i}>{part.text}</mark> : part.text)
             : item.text}
         </li>)}</ol>
+      {reply && <button type="button" className="history-show" title={`回复 ${line.uname} · ${label}`} onClick={reply}><Reply size={12}/>回复</button>}
       <button className="history-show" type="button" title={label} onClick={() => onVisit(hit.roomId)}>转到直播间 <ArrowUpRight size={12}/></button>
     </div>}
   </li>
 }
 
-export default function ImportantPanel({ inbox, preferences, name, initialRoom, onClose, onVisit, onSettings }: {
+export default function ImportantPanel({ inbox, preferences, name, initialRoom, onClose, onVisit, onSettings, selfUid, onReply }: {
   inbox: ImportantMessages; preferences: DisplayPreferences; name: string; initialRoom?: number
+  selfUid: number; onReply: (roomId: number) => void
   onClose: () => void; onVisit: (roomId: number) => Promise<void>; onSettings: () => void
 }) {
   const titleId = useId(), panel = useRef<ModalHandle>(null), toolbar = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null)
@@ -95,6 +100,7 @@ export default function ImportantPanel({ inbox, preferences, name, initialRoom, 
   }, [])
   useLayoutEffect(() => { if (list.current) list.current.scrollTop = 0 }, [results, at])
   useSwapIn(list, `${kind}-${selected}-${at}-${revision}`, 0)
+  const reply = (id: number) => panel.current?.close(() => { onClose(); onReply(id) })
   const visit = (id: number) => panel.current?.close(() => { onClose(); void onVisit(id).catch(err => toast(errorMessage(err))) })
   return <FloatingPanel ref={panel} className="important-panel" title="重要消息" titleId={titleId}
     subtitle="本次运行收到的弹幕和 SC" storageKey="important.position" onClose={onClose}>
@@ -114,7 +120,7 @@ export default function ImportantPanel({ inbox, preferences, name, initialRoom, 
     <div className="important-list" ref={list}>
       {results.length === 0 ? <p className="hint" role="status">{hits.length ? '没有符合条件的消息' : '收到的高亮消息会出现在这里'}</p> :
         <ul>{results.slice(at * PAGE, (at + 1) * PAGE).map(hit => <Hit key={hit.key} hit={hit} inbox={inbox} filter={filter} words={words}
-          expanded={expanded === hit.key} onToggle={() => setExpanded(old => old === hit.key ? undefined : hit.key)} onVisit={visit}/>)}</ul>}
+          expanded={expanded === hit.key} onToggle={() => setExpanded(old => old === hit.key ? undefined : hit.key)} onVisit={visit} selfUid={selfUid} onReply={reply}/>)}</ul>}
     </div>
     {pages > 1 && <div className="important-pages">
       <button type="button" className="icon-btn" aria-label="上一页" disabled={!at} onClick={() => go(at - 1)}><ChevronLeft size={16}/></button>

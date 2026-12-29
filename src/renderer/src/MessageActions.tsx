@@ -1,4 +1,5 @@
-import { Check, CircleAlert, Copy, LoaderCircle } from '@icons'
+import { replyAction } from './liveReply'
+import { Check, CircleAlert, Copy, LoaderCircle, Reply } from '@icons'
 import type { ChatEvent } from '@shared/types'
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -26,6 +27,7 @@ function Buttons({ event, selfUid, onRepeat, waiting, feedback }: {
   const sticker = Boolean(event.emoteUrl)
   // As in the right-click menu: no +1 on the account's own danmaku.
   const own = selfUid !== 0 && event.uid === selfUid
+  const reply = onRepeat && replyAction(event, selfUid)
   // A sticker's buttons sit beside the image in normal flow. Keep their width constant so the
   // feedback cannot push the controls onto another line or move the image while reading.
   const reportCopy = (result: CopyResult): void => {
@@ -39,6 +41,7 @@ function Buttons({ event, selfUid, onRepeat, waiting, feedback }: {
       {copyState === '已复制' ? <Check size={14} /> : !copyState && <Copy size={14} />}
       {!sticker && <span className="copy-result" role="status">{copyState ?? ''}</span>}
     </button>
+    {reply && <button type="button" aria-label="回复弹幕" title={`回复 ${event.uname}`} onClick={reply}><Reply size={14}/></button>}
     {/* An accepted send may still be waiting for its echo when the next +1 is already allowed. */}
     {onRepeat && !own && <button type="button" aria-label="加一发送相同弹幕"
       data-repeat-state={feedback?.tone} aria-description={feedback?.text}
@@ -52,7 +55,7 @@ function Buttons({ event, selfUid, onRepeat, waiting, feedback }: {
 }
 
 /**
- * The copy and +1 buttons of a danmaku row, for one row at a time: the one under the pointer, or the one the keyboard
+ * Copy, reply and +1 for a danmaku row, for one row at a time: the one under the pointer, or the one the keyboard
  * is in. They used to be part of every row (two buttons, an icon and a status text, invisible until hovered), which
  * made up over a third of a row's elements and was styled and laid out for each of the hundreds of rows a window holds
  * (2026-12-01, docs/low-frames-2026-12-01.md).
@@ -94,18 +97,18 @@ export function MessageActions({ list, find, selfUid, onRepeat, waiting = false,
       const row = focused && active?.matches(':focus-visible') ? focused : hovered ?? focused
       const host = row?.querySelector<HTMLElement>('.message-actions') ?? null
       const event = row && host ? lookup.current(row.dataset.eventId ?? '') : undefined
-      const covered = host !== null && event?.kind === 'danmaku' && underNote(host)
+      const covered = host !== null && event?.kind === 'danmaku' && underNote(host, event)
       setTarget(current => !host || event?.kind !== 'danmaku' || covered ? undefined : current?.host === host && current.event === event ? current : { host, event })
     }
     // The 「正在看本地记录」 note (RoomMessages.tsx) lies over the right end of the top row, where the buttons go. Under it
     // they could not be seen and could still be pressed: a +1 of a saved danmaku into the live room. That row gets none
     // while the note is over their place. Read once per row the pointer or the keyboard comes to, and only with the note up.
-    const underNote = (host: HTMLElement): boolean => {
+    const underNote = (host: HTMLElement, message: Danmaku): boolean => {
       const note = element.parentElement?.querySelector<HTMLElement>(':scope > .history-reading > span')
       if (!note) return false
       const at = host.getBoundingClientRect(), over = note.getBoundingClientRect()
-      // Without the buttons in it the place has no size yet: it is as wide as copy and +1 (22 px each, 4 apart, its ring).
-      const left = at.width ? at.left : at.right - 50, top = at.height ? at.top : at.top - 12, bottom = at.height ? at.bottom : at.top + 12
+      // Allow for the optional reply action even before the portal has mounted.
+      const left = at.width ? at.left : at.right - (message.canReply ? 76 : 50), top = at.height ? at.top : at.top - 12, bottom = at.height ? at.bottom : at.top + 12
       return left < over.right && at.right > over.left && top < over.bottom && bottom > over.top
     }
     const over = (event: Event): void => { const row = rowOf(event.target); if (row !== hovered) { hovered = row; choose() } }

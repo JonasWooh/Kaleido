@@ -115,3 +115,17 @@ test('room_init fallback and malformed details never masquerade as a confirmed e
     }
   } finally { warnings.mockRestore() }
 })
+
+test('only explicit room permission in a non-anonymous room allows replies', async () => {
+  capture()
+  const nav = globalThis.fetch
+  let show: unknown, anonymous = false
+  globalThis.fetch = (async (input, init) => {
+    if (new URL(String(input)).pathname.endsWith('/nav')) return nav(input, init)
+    return Response.json({ code: 0, data: { room_info: { room_id: 456, short_id: 0, uid: 789, live_status: 1, title: '直播' },
+      dm_reply: { show_reply: show }, room_anonymous: { open_anonymous: anonymous } } })
+  }) as typeof fetch
+  for (show of [undefined, false, 'false', true]) expect((await resolveRoom('456')).danmakuReply).toBe(show === true)
+  anonymous = true
+  expect((await resolveRoom('456')).danmakuReply).toBe(false)
+})

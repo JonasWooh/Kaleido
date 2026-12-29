@@ -95,6 +95,9 @@
    scrim and corner, the line brighter under the pointer and brightest while typed in), 12 px text like theirs, and
    buttons like its icon buttons. Send is one of them, white, faint until there is something to send: the accent in
    the bar is kept for what is on (收听中). */
+.wall-send .reply-target { color: rgb(255 255 255 / 85%); background: rgb(18 18 23 / 94%); }
+.wall-send .reply-target bdi { color: #fff; }
+.wall-send .reply-target button:hover { color: #fff; background: rgb(255 255 255 / 16%); }
 .wall-send .send-row { gap: 4px; min-height: 30px; padding: 1px; border-color: rgb(255 255 255 / 25%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%);
   transition: border-color var(--dur-fast), background-color var(--dur-fast); }
 .wall-send .send-row:hover { border-color: rgb(255 255 255 / 55%); background: rgb(0 0 0 / 60%); }

@@ -168,6 +168,7 @@ function DanmakuItem({ event, fresh, stagger, selfUid, mergedCount=1, mergedEndT
   return (
     <li
       className={`ev ev-danmaku ${sticker ? 'is-sticker' : ''} ${event.guardLevel ? `guard-${event.guardLevel}` : ''} ${self ? 'self' : ''} ${bubble.className} ${fresh ? 'ev-new' : ''} ${fresh && stagger !== undefined ? 'ev-cascade' : ''} ${highlighted ? 'ev-highlight' : ''}`}
+      data-replyable-sticker={sticker && event.canReply && Boolean(selfUid) && !self || undefined}
       style={fresh && stagger !== undefined ? { ...bubble.style, '--n': stagger } as CSSProperties : bubble.style}
       data-event-id={event.id}
     >
@@ -178,6 +179,7 @@ function DanmakuItem({ event, fresh, stagger, selfUid, mergedCount=1, mergedEndT
         {event.isAdmin && <span className="tag tag-admin">房管</span>}
         <UserName uid={event.uid} name={event.uname} color={event.nameColor}/>
         <span className="sep">：</span>
+        {event.replyTo && <bdi className="reply-recipient" title={`UID ${event.replyTo.uid}`}>@{event.replyTo.name} </bdi>}
         {event.emoteUrl
           ? <Emote className="emote" src={event.emoteUrl} alt={event.text} title={event.text} fallback={<span className="text">{event.text}</span>} />
           : <RichText text={event.text} emots={event.emots} words={highlighted ? highlightWords : undefined} />}

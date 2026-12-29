@@ -46,6 +46,9 @@ import type { RankKind } from '@shared/community'
 import { revenueGateway } from './bili/revenue-api'
 import { RevenueService } from './bili/revenue'
 import { RoomManager } from './rooms'
+import { RoomReplies } from './room-replies'
+import { WALL_ONLY_MESSAGE_LIMIT } from '../shared/messageMemory'
+import type { DanmakuReply } from '@shared/types'
 import { LiveMonitor } from './live-monitor'
 import { RecentNotices } from './recent-notices'
 import { DynamicsPush } from './dynamics-push'
@@ -273,6 +276,8 @@ app.whenReady().then(() => {
   }
   /** Rooms opened from the monitor wall without a column: connected and playing, never saved to the archive. */
   const wallOnlyRooms = new Set<number>()
+  const replies = new RoomReplies()
+  const replyLimit = (roomId: number) => wallOnlyRooms.has(roomId) ? WALL_ONLY_MESSAGE_LIMIT : settings.liveMessageLimit
   /** Which rooms are saved, as the settings are now (settings.get copies them: once per batch of rooms, not per room). */
   const recordChoice = (): ((roomId: number) => boolean) => {
     const current = settings.get()
@@ -301,6 +306,7 @@ app.whenReady().then(() => {
     (batches) => {
       // Each room's own record choice, otherwise the all-rooms switch (asked once the switch is done for a room being switched).
       archive.enqueue(batches, recordChoice)
+      for (const batch of batches) if (rooms.has(batch.roomId)) replies.observe(batch, replyLimit(batch.roomId))
       send(IPC.roomEvents, batches)
       overlay.forward(batches)
     },
@@ -568,10 +574,14 @@ app.whenReady().then(() => {
   handle(IPC.communityFollowing, (refresh?: boolean) => community.following(refresh))
   handle(IPC.communityFollowingPage, (page?: number) => community.followingPage(page))
   // `background`: a risk refusal fails at once instead of trying room_init (the column's later read of its pinned SCs).
-  handle(IPC.communityRoom, (input: string, refresh?: boolean, background?: boolean | 'resume') => refresh
-    ? liveMonitor.refresh(parseRoomInput(input), () => community.roomInfo(input, true, background === true || background === 'resume'),
+  handle(IPC.communityRoom, async (input: string, refresh?: boolean, background?: boolean | 'resume') => {
+    if (!refresh) return community.roomInfo(input)
+    const id = parseRoomInput(input), open = rooms.info(id)
+    const info = await liveMonitor.refresh(id, () => community.roomInfo(input, true, background === true || background === 'resume'),
       background === 'resume' ? 'resume' : undefined)
-    : community.roomInfo(input))
+    if (open && open === rooms.info(id) && info.roomId === id && info.danmakuReply !== undefined) rooms.patchInfo(id, { danmakuReply: info.danmakuReply })
+    return info
+  })
   handle(IPC.communityRoomStates, (roomIds: unknown, refresh?: unknown) => community.roomStates(roomIds, refresh === true))
   handle(IPC.communityUser, (roomId: number, uid: number) => community.user(roomId, uid))
   handle(IPC.communityMedals, (roomId: number, page?: number, refresh?: boolean) => community.medals(roomId, page, refresh))
@@ -690,6 +700,7 @@ app.whenReady().then(() => {
     }
     const next = patch?.muteShortcut === undefined ? await save() : await muteShortcut.change(patch.muteShortcut, save)
     if (patch.saveIntervalSeconds !== undefined) archive.configure(next.saveIntervalSeconds)
+    if (patch.liveMessageLimit !== undefined) for (const id of rooms.openRooms()) replies.resize(id, replyLimit(id))
     if (patch.historyKeepDays !== undefined || patch.historyKeepRooms !== undefined) await archiveClient.setRetention(next.historyKeepDays ?? 0, true, next.historyKeepRooms)
     if (patch.liveReminders !== undefined) liveMonitor.configure(next.liveReminders)
     if (patch.dynamicReminders !== undefined) dynamics.configure(next.dynamicReminders)
@@ -776,6 +787,7 @@ app.whenReady().then(() => {
     rooms.flushPending(info.roomId)
     if (wallOnly === true) wallOnlyRooms.add(info.roomId)
     else wallOnlyRooms.delete(info.roomId)
+    replies.resize(info.roomId, replyLimit(info.roomId))
     void archive.remember(info.roomId, info.anchorName).catch(error => console.error('[archive] unavailable', error))
     const [, before] = await Promise.all([
       // One of the risk-control inputs, not a condition: the room was read already and connects without it. The
@@ -801,9 +813,11 @@ app.whenReady().then(() => {
     rooms.flushPending(roomId)
     if (on) wallOnlyRooms.add(roomId)
     else wallOnlyRooms.delete(roomId)
+    replies.resize(roomId, replyLimit(roomId))
   })
   const closeRoom = (roomId: number): void => {
     manualSendRooms.delete(roomId)
+    replies.close(roomId)
     autoSend.leave(roomId)
     revenue.leave(roomId)
     playerView.closeRoom(roomId)
@@ -855,7 +869,11 @@ app.whenReady().then(() => {
     manualSendRooms.set(roomId, room)
     return () => { if (!rooms.has(roomId) || manualSendRooms.get(roomId) !== room) throw new Error('直播间已关闭，未发送弹幕') }
   }
-  handle(IPC.roomSendDanmaku, (roomId: number, text: string) => unconfirmedAsResult(sender.send(roomId, text, sendRoomCheck(roomId))))
+  handle(IPC.roomSendDanmaku, (roomId: number, text: string, reply?: DanmakuReply) => {
+    const check = sendRoomCheck(roomId)
+    if (reply === undefined) return unconfirmedAsResult(sender.send(roomId, text, check))
+    return unconfirmedAsResult(sender.reply(roomId, text, reply, () => { check(); replies.check(rooms.info(roomId), reply) }))
+  })
   handle(IPC.roomEmoticons, (roomId: number, refresh?: boolean) => sender.getEmoticons(roomId, refresh === true))
   handle(IPC.roomSendEmoticon, (roomId: number, unique: string) => unconfirmedAsResult(sender.sendEmoticon(roomId, unique, sendRoomCheck(roomId))))
   handle(IPC.assetsGet, (retry?: unknown) => assets.get(retry === true))

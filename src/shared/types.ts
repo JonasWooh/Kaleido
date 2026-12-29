@@ -83,6 +83,8 @@ export interface RoomInfo {
   roomId: number
   shortId: number
   anchorUid: number
+  /** Explicit room permission for live replies (dm_reply.show_reply). */
+  danmakuReply?: boolean
   anchorName: string
   anchorFace?: string
   title: string
@@ -192,7 +194,17 @@ export interface DanmakuBubble {
   color?: string
 }
 
+/** Manual live reply to one public DANMU_MSG. */
+export interface DanmakuReply {
+  roomId: number
+  accountUid: number
+  uid: number
+  id: string
+}
+
 export interface DanmakuEvent extends EventBase {
+  canReply?: true
+  replyTo?: { uid: number; name: string }
   kind: 'danmaku'
   uid: number
   uname: string
@@ -646,7 +658,7 @@ export interface BiliApi {
     /** Reconnects with a fresh token; resolves with re-read room info, or null if that lookup failed. */
     refresh(roomId: number): Promise<RoomInfo | null>
     sendConfig(roomId: number): Promise<RoomSendConfig>
-    sendDanmaku(roomId: number, text: string): Promise<SendDanmakuResult>
+    sendDanmaku(roomId: number, text: string, reply?: DanmakuReply): Promise<SendDanmakuResult>
     emoticons(roomId: number, refresh?: boolean): Promise<EmoticonCatalog>
     sendEmoticon(roomId: number, unique: string): Promise<SendDanmakuResult>
     onEvents(listener: (batches: RoomEventBatch[]) => void): () => void

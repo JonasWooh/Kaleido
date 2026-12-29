@@ -1,5 +1,7 @@
 import type { ChatEvent } from './types'
 
+/** A wall-only room retains just enough to populate a new column. */
+export const WALL_ONLY_MESSAGE_LIMIT = 200
 export const DEFAULT_LIVE_MESSAGE_LIMIT = 5000
 export const MIN_LIVE_MESSAGE_LIMIT = 100
 export const MAX_LIVE_MESSAGE_LIMIT = 50_000

@@ -11,7 +11,7 @@ import { errorMessage } from './errorText'
 import { useDismissable } from './dismissStack'
 import { POPOVER_EXIT_MS, useLingering, usePresence } from './usePresence'
 import { MAX_QUICK_PHRASES, toggleSavedPhrase, useQuickPhrases } from './quickPhrases'
-import { draftRevision, editDraft as editRoomDraft, putDraft, readDraft, touchDraft, useDraft } from './drafts'
+import { cancelReply, editDraft as editRoomDraft, putDraft, readDraft, readReply, submitDraft, touchDraft, useDraft, useReply } from './drafts'
 import { toast } from './toasts'
 
 interface Props {
@@ -50,10 +50,11 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   const [configAttempt, setConfigAttempt] = useState(0)
   // The room's draft, not this input's: the room's column and its wall tile show the same one (drafts.ts).
   const text = useDraft(selfUid, roomId)
+  const reply = useReply(selfUid, roomId)
   const composing = useRef(false)
   /** What this input last put in the draft: a draft that differs was changed by the room's other input. */
   const written = useRef(text)
-  const editDraft = (value: string): void => { written.current = value; editRoomDraft(selfUid, roomId, value) }
+  const editDraft = (value: string, beforeRecall?: string): void => { written.current = value; editRoomDraft(selfUid, roomId, value, beforeRecall) }
   const [sending, setSending] = useState(false)
   // Send feedback fades out; config failures stay in the composer until the next read.
   const [feedback, setFeedback] = useTransient<Feedback>(2400)
@@ -80,7 +81,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   const togglePhrase = (value: string): void => {
     if (!toggleSavedPhrase(value)) setFeedback({ tone: 'warn', text: `常用语最多 ${MAX_QUICK_PHRASES} 条，每条不超过 200 字` }, SEND_PROBLEM_MS)
   }
-  useEffect(() => { recall.current = undefined; upStreak.current = 0; setHistoryOpen(false) }, [roomId, historyLimit])
+  useLayoutEffect(() => { recall.current = undefined; upStreak.current = 0; setHistoryOpen(false); setPickerOpen(false) }, [roomId, historyLimit, reply])
   // The draft is the room's: typed into in the room's other input (column or wall tile) while this one was walking
   // through earlier lines, it is no longer a recalled line, and the draft kept aside for ↓ is out of date.
   useEffect(() => {
@@ -92,8 +93,8 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   // typed: the recalled line was only being looked at.
   useEffect(() => () => {
     const walking = recall.current
-    if (walking && readDraft(selfUid, roomId) === written.current) putDraft(selfUid, roomId, walking.draft)
-  }, [selfUid, roomId])
+    if (walking && readReply(selfUid, roomId) === reply && readDraft(selfUid, roomId) === written.current) putDraft(selfUid, roomId, walking.draft)
+  }, [selfUid, roomId, reply])
   useLayoutEffect(() => {
     if (historyOpen && recall.current) historyList.current?.children[recall.current.index]?.scrollIntoView({ block: 'nearest' })
     // Opened from its button, with nothing recalled: the newest lines are at the end of the list.
@@ -104,7 +105,8 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     recall.current = undefined; upStreak.current = 0; setHistoryOpen(false)
   }
   const blocked = Boolean(config && !config.canSend) || Boolean(configError)
-  useEffect(() => { onStateChange?.({ hasDraft: Boolean(text), sending, feedback, blocked }) }, [Boolean(text), sending, feedback, blocked, onStateChange])
+  const hasDraft = Boolean(text || reply)
+  useEffect(() => { onStateChange?.({ hasDraft, sending, feedback, blocked }) }, [hasDraft, sending, feedback, blocked, onStateChange])
   useEffect(() => { if (collapsed) { setPickerOpen(false); closeHistory(true) } }, [collapsed])
   const selectHistory = (value: string): void => {
     editDraft(value); closeHistory(); setFeedback(undefined)
@@ -238,17 +240,16 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   const submit = async (e?: FormEvent) => {
     e?.preventDefault()
     if (collapsed || !canSend || sendLock.current || composing.current) return
+    const restore = submitDraft(selfUid, roomId, text, reply)
+    if (!restore) return
     sendLock.current = true
     const seq = ++sendSeq.current
-    const revision = draftRevision(selfUid, roomId)
     setSending(true)
     setFeedback(undefined)
-    // The submitted text stays with this request while the field holds the next draft.
-    putDraft(selfUid, roomId, '')
     closeHistory()
-    const echo = watchForEcho(roomId, selfUid, { text })
+    const echo = watchForEcho(roomId, selfUid, { text, replyUid: reply?.target.uid })
     try {
-      const result = await window.api.rooms.sendDanmaku(roomId, text)
+      const result = await window.api.rooms.sendDanmaku(roomId, text, reply?.target)
       markSent(roomId)
       if (result.unconfirmed) {
         // It may have gone out: the echo decides whether the text goes back into the field. One seen at any point since
@@ -264,7 +265,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
             else if (seen === 'same') toast(roomName ? `「${roomName}」${UNCONFIRMED_SAME}` : UNCONFIRMED_SAME)
             return
           }
-          if (draftRevision(selfUid, roomId) === revision) putDraft(selfUid, roomId, text)
+          restore()
           // Superseded by another send (a sticker) or closed: the reason the text came back still has to be said.
           if (current) setFeedback({ tone: 'warn', text: UNCONFIRMED }, SEND_PROBLEM_MS)
           else toast(roomName ? `「${roomName}」${UNCONFIRMED}` : UNCONFIRMED)
@@ -280,7 +281,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     } catch (err) {
       echo.stop()
       // The draft outlives this input (a wall tile's card closes on a press elsewhere), so the text goes back either way.
-      if (draftRevision(selfUid, roomId) === revision) putDraft(selfUid, roomId, text)
+      restore()
       if (alive.current) setFeedback({ tone: 'error', text: errorMessage(err) }, SEND_PROBLEM_MS)
       else toast(roomName ? `「${roomName}」弹幕未发出：${errorMessage(err)}` : `弹幕未发出：${errorMessage(err)}`)
     } finally {
@@ -302,7 +303,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
       requestAnimationFrame(() => { field?.focus(); field?.setSelectionRange(start + token.length, start + token.length) })
       return
     }
-    if (cooling) return
+    if (cooling || reply || readReply(selfUid, roomId)) return
     sendLock.current = true
     const seq = ++sendSeq.current
     setSending(true)
@@ -347,7 +348,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) { upStreak.current = 0; return }
     if (e.key !== 'ArrowUp') upStreak.current = 0
     if (historyOpen && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); closeHistory(); return }
-    if (e.key === 'Enter' && !e.shiftKey) { void submit(e); return }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!e.repeat) void submit(); return }
     // ↑ / ↓ walk through what was sent here, but only from the edge of the text, so normal cursor movement still works.
     if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) { upStreak.current = 0; return }
     const field = e.currentTarget, history = sentHistory(selfUid, roomId), walking = recall.current
@@ -358,13 +359,13 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
       if (!history.length) { if (phrases.length) { setPickerOpen(false); setHistoryOpen(true); e.preventDefault() } return }
       const index = walking ? Math.max(0, walking.index - 1) : history.length - 1
       recall.current = { index, draft: walking?.draft ?? text }
-      editDraft(history[index])
+      editDraft(history[index], recall.current.draft)
       if (++upStreak.current >= 3) { setPickerOpen(false); setHistoryOpen(true) }
     } else {
       if (!walking) return
       const index = walking.index + 1
       if (index >= history.length) { recall.current = undefined; editDraft(walking.draft); setHistoryOpen(false) }
-      else { recall.current = { ...walking, index }; editDraft(history[index]) }
+      else { recall.current = { ...walking, index }; editDraft(history[index], recall.current.draft) }
     }
     e.preventDefault()
     animateRecall()
@@ -389,9 +390,9 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   }, [focusRequest, configKnown, fieldDisabled, collapsed])
   return (
     <form className="danmaku-input" onSubmit={submit} ref={form} onKeyDown={e => {
-      if (historyOpen && e.key === 'Escape' && !composing.current && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
-        e.preventDefault(); closeHistory(true); input.current?.focus()
-      }
+      if (e.key !== 'Escape' || e.defaultPrevented || composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+      if (historyOpen) { e.preventDefault(); closeHistory(true); input.current?.focus() }
+      else if (reply && !pickerOpen) { e.preventDefault(); e.stopPropagation(); cancelReply(selfUid, roomId); input.current?.focus() }
     }}>
       {historyPresence.mounted && <div ref={historyPanel} popover="manual" className="sent-history-picker" aria-label="最近发送" style={historyPosition} inert={historyPresence.closing}>
         <div className="sent-history-head"><strong>{phrases.length ? '常用语与最近发送' : '最近发送'} <small>{history.length} / {historyLimit}</small></strong><button type="button" className="icon-btn" aria-label="关闭发送历史" onClick={() => { closeHistory(); input.current?.focus() }}><X size={14}/></button></div>
@@ -407,7 +408,7 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
             if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
             e.preventDefault()
             const next = Math.max(0, Math.min(history.length - 1, index + (e.key === 'ArrowUp' ? -1 : 1)))
-            recall.current = { index: next, draft: recall.current?.draft ?? text }; editDraft(history[next])
+            recall.current = { index: next, draft: recall.current?.draft ?? text }; editDraft(history[next], recall.current.draft)
             ;(historyList.current?.children[next]?.firstElementChild as HTMLButtonElement | undefined)?.focus()
           }}>{value}</button><button type="button" className="quick-phrase-pin" aria-pressed={phrases.includes(value)} aria-label={phrases.includes(value) ? `取消常用语：${value}` : `设为常用语：${value}`}
             title={phrases.includes(value) ? '取消常用语' : '设为常用语，所有直播间通用'} onClick={() => togglePhrase(value)}><Star size={14} aria-hidden/></button></li>)}
@@ -415,13 +416,19 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
         <p>↑ ↓ 选择 · Enter 填入 · Esc 恢复草稿 · ☆ 设为常用语</p>
       </div>}
       {pickerMounted && loggedIn && (floatPicker
-        ? <div ref={pickerFloat} popover="manual" className="emoticon-float" style={pickerPlace}><EmoticonPicker roomId={roomId} open={pickerOpen} busy={sending} cooling={cooling} onSelect={(item) => void selectEmoticon(item)} onClose={closePicker} /></div>
-        : <EmoticonPicker roomId={roomId} open={pickerOpen} busy={sending} cooling={cooling} onSelect={(item) => void selectEmoticon(item)} onClose={closePicker} />)}
+        ? <div ref={pickerFloat} popover="manual" className="emoticon-float" style={pickerPlace}><EmoticonPicker roomId={roomId} open={pickerOpen} busy={sending} cooling={cooling} replying={Boolean(reply)} onSelect={(item) => void selectEmoticon(item)} onClose={closePicker} /></div>
+        : <EmoticonPicker roomId={roomId} open={pickerOpen} busy={sending} cooling={cooling} replying={Boolean(reply)} onSelect={(item) => void selectEmoticon(item)} onClose={closePicker} />)}
       {configError && <div className="send-feedback error">
         <span role="alert">读取发送配置失败：{configError}</span>{' '}
         <button type="button" onClick={() => { setConfigError(undefined); setConfigAttempt(attempt => attempt + 1) }}>重试读取</button>
       </div>}
       {problemView.value && <div className={`send-feedback ${problemView.value.tone}`} role="status" data-leaving={problemView.leaving || undefined}>{problemView.value.text}</div>}
+      {reply && <div className="reply-target" role="status">
+        <span>回复</span><bdi title={reply.name}>{reply.name}</bdi>
+        <small title={`UID ${reply.target.uid} · 房间 ${roomId}`}>UID {reply.target.uid} · 房间 {roomId}</small>
+        <button type="button" className="icon-btn" aria-label="取消回复" title="取消回复，恢复原草稿（Esc）"
+          onClick={() => { cancelReply(selfUid, roomId); input.current?.focus() }}><X size={14}/></button>
+      </div>}
       <div className="send-row">
         {routineView.value && <span className={`send-feedback send-status ${routineView.value.tone}`} role="status" data-leaving={routineView.leaving || undefined}>{routineView.value.text}</span>}
         {historySlot && createPortal(<button type="button" ref={historyButton} className="sent-history-toggle" aria-label="常用语和最近发送" aria-expanded={historyOpen} title="常用语和最近发送（↑）" disabled={disabled}
@@ -448,8 +455,8 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
           aria-controls={historyOpen ? historyId : undefined}
           aria-activedescendant={historyOpen && recall.current ? `${historyId}-${recall.current.index}` : undefined}
           disabled={fieldDisabled}
-          placeholder={config && !config.canSend ? (config.reason ?? '无法发送弹幕') : configError ? '发送配置读取失败' : !loggedIn ? '登录后才能发送弹幕' : roomy ? PLACEHOLDER : SHORT_PLACEHOLDER}
-          aria-label="弹幕内容"
+          placeholder={config && !config.canSend ? (config.reason ?? '无法发送弹幕') : configError ? '发送配置读取失败' : !loggedIn ? '登录后才能发送弹幕' : reply ? '输入回复' : roomy ? PLACEHOLDER : SHORT_PLACEHOLDER}
+          aria-label={reply ? `回复 ${reply.name}，房间 ${roomId}` : "弹幕内容"}
           title="Shift+Enter 换行，↑ 调出最近发送"
         />
         {/* A count only: how long a danmaku may be differs per account and no API says it reliably, so B 站 decides on sending. */}

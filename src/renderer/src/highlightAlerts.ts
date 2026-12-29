@@ -19,8 +19,8 @@ export type Alerting = Extract<ChatEvent, { kind: 'danmaku' | 'superchat' }>
  */
 export function createHighlightAlerter(preferences: DisplayPreferences, self: { uid: number; name: string }, now: () => number = Date.now,
   quietUntil = new Map<number, number>(), collect?: (event: Alerting, reasons: number) => void) {
-  const matcher = highlightMatcher(preferences, self.name), filter = displayFilter(preferences)
-  const idle = !matcher.words.length && !preferences.highlightUsers.length
+  const matcher = highlightMatcher(preferences, self.name, self.uid), filter = displayFilter(preferences)
+  const idle = !matcher.words.length && !preferences.highlightUsers.length && !(preferences.highlightMentions && self.uid)
   return (batch: RoomEventBatch, watched: (roomId: number) => boolean): Alerting | undefined => {
     if (idle) return undefined
     const at = now()

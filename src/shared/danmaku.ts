@@ -18,3 +18,7 @@ export function customDanmakuLength(value: unknown): number {
   }
   return value
 }
+
+// Keep the server id lossless, even when its decimal representation exceeds Number.MAX_SAFE_INTEGER.
+export const danmakuId = (id: unknown): string | undefined =>
+  typeof id === 'string' && /^[0-9a-zA-Z_-]{8,64}$/.test(id) ? `dm-${id}` : undefined

@@ -155,7 +155,12 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     // What the page keeps once it has restored its rooms (room-reconcile.ts closes the rest of a reloaded page's rooms).
     'room:reconcile': keep => { (data.reconciled ??= []).push(keep); return [] },
     'room:send-config': async id => { await data.configGate; await data.readConfig?.(id); return { canSend: true, maxLength: 20 } },
-    'room:send-danmaku': (_id, text) => { data.sentDanmaku.push(text); if (data.sendOutcome instanceof Error) throw data.sendOutcome; return data.sendOutcome },
+    'room:send-danmaku': (id, text, reply) => {
+      data.sentDanmaku.push(text)
+      data.onSend?.(id, text, reply)
+      if (data.sendOutcome instanceof Error) throw data.sendOutcome
+      return data.sendOutcome
+    },
     'room:send-emoticon': (_id, id) => { data.stickers.push(id); return data.emoteOutcome },
     // `data.autoSendList` / `data.reservationList`: what the lists answer instead, for a step that needs them empty.
     'auto-send:list': () => data.autoSendList ?? scheduler.list(), 'auto-send:state': id => scheduler.state(id),
