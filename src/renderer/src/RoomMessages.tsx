@@ -120,7 +120,7 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
           : <button type="button" disabled={historyLoading} onClick={() => void loadHistory()}>{historyLoading ? '正在加载…' : '加载更早记录'}</button>}
       </div>}
       {historyLoading && <div className="history-skeleton" aria-hidden><span /><span /><span /></div>}
-      <ul className="event-stream">
+      <ul className="event-stream" data-empty={(!visibleHistory.length && !visible.length) || undefined}>
         <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} preferences={preferences} ordinals={ordinals} deleted={deletedSuperChats} />
       </ul>
     </div>

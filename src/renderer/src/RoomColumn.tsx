@@ -188,6 +188,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const [faceFailed, setFaceFailed] = useState(false)
   // Opening the picture is what starts pulling a stream; see playerOpen.ts for what is remembered.
   const showPlayer = usePlayerOpen(info.roomId)
+  const columnPicture = showPlayer && !leaving && !focused
   const [messageMenu, setMessageMenu] = useState<MessageMenuState>()
   const closeMessageMenu = useCallback(() => setMessageMenu(undefined), [])
   const [repeating, setRepeating] = useState(false)
@@ -293,7 +294,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
       <Suspense fallback={<div className="focus-stage" aria-busy="true" />}><RoomPlayer focus={{ info, status, title, uid: selfUid, onRevenue: openRevenue, onRevenueIntent: warmRevenue, revenueSource: activeRevenue,
       onRefresh: () => void refresh(), refreshing, onExit: () => onFocusChange(roomId, false), navigation: focusNavigation }}/></Suspense></ErrorBoundary>}
     {focused && <FocusDivider axis="width"/>}
-    <section ref={columnRef} className={`room-column ${live ? 'is-live' : ''}${preferences.chatCompact ? ' density-compact' : ''}${preferences.showMessageTime ? '' : ' hide-message-time'}`} data-custom-self-bubble={preferences.selfBubbleColor ? '' : undefined}
+    <section ref={columnRef} data-column-picture={columnPicture || undefined} className={`room-column ${live ? 'is-live' : ''}${preferences.chatCompact ? ' density-compact' : ''}${preferences.showMessageTime ? '' : ' hide-message-time'}`} data-custom-self-bubble={preferences.selfBubbleColor ? '' : undefined}
       style={{ '--chat-font': `${preferences.chatFontSize}px`, ...(preferences.selfBubbleColor ? { '--self-bubble-bg': preferences.selfBubbleColor, '--self-bubble-fg': bubbleTextColor(preferences.selfBubbleColor) } : {}) } as CSSProperties} onClick={event=>{
       const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-user-uid]')
       const uid=Number(button?.dataset.userUid)
@@ -361,7 +362,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
         {warning.value && <div className="room-warn" role="status" data-leaving={warning.leaving || undefined}>{warning.value}</div>}
       </header>
 
-      {showPlayer && !leaving && !focused && <Suspense fallback={<PictureLoading roomId={roomId}/>}><RoomPlayer column={{ roomId: info.roomId, liveStatus: status.liveStatus ?? info.liveStatus, title, subtitle: info.title }} /></Suspense>}
+      {columnPicture && <Suspense fallback={<PictureLoading roomId={roomId}/>}><RoomPlayer column={{ roomId: info.roomId, liveStatus: status.liveStatus ?? info.liveStatus, title, subtitle: info.title }} /></Suspense>}
       <RoomMessages roomId={roomId} fallback={initialRoom} dormant={sleeping || !onScreen} held={sleeping} selfUid={selfUid} preferences={preferences}
         onDisplayChange={onDisplayChange} repeat={repeat} repeating={repeating} repeatFeedback={repeatFeedback} onMessageMenu={setMessageMenu}>
       <div className="room-folds" ref={foldsRef} onKeyDown={event => {

@@ -53,6 +53,43 @@ module.exports = async ({ ui, win, shift }) => {
     await ui.wait(`!document.querySelector('${quality}').inert`)
     await ui.evaluate(`document.querySelector('${player}').style.removeProperty('width');void 0`)
     await ui.frames()
+    // The column can be shorter than the header, preferred picture and composer
+    // together. Keep both ends reachable, including by keyboard, without resizing
+    // the saved picture or creating an empty chat scrollbar.
+    const original = win.getSize()
+    const heightOf = () => ui.evaluate(`document.querySelector('${player} .live-player-stage').clientHeight`)
+    const preferred = await heightOf()
+    try {
+      for (const height of [840, 624, 536, 480]) {
+        win.setSize(860, height)
+        await ui.frames()
+        await ui.settled(column)
+        await ui.evaluate(`document.querySelector('${column} .action-sc').focus();void 0`)
+        await ui.frames()
+        const sample = await ui.evaluate(`(()=>{
+          const col=document.querySelector('${column} .room-column'), list=col.querySelector('.event-list')
+          const box=list.getBoundingClientRect(), text=list.querySelector('.ev-empty > span').getBoundingClientRect()
+          const picture=col.querySelector('.live-player-stage').clientHeight
+          const sc=col.querySelector('.action-sc')
+          const r=sc.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2, r.y+r.height/2)
+          return {picture, fits:list.scrollHeight<=list.clientHeight+1 && text.height>0 && text.top>=box.top && text.bottom<=box.bottom,
+            reachable:document.activeElement===sc && sc.contains(target) && r.bottom<=col.getBoundingClientRect().bottom}
+        })()`)
+        assert.ok(sample.picture >= 96 && sample.fits && sample.reachable, 'short room at ' + height + ': ' + JSON.stringify(sample))
+        if (height === 480 && process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'short-column')
+        await ui.evaluate(`document.querySelector('${column} .player-toggle').focus();void 0`)
+        await ui.frames()
+        assert.ok(await ui.evaluate(`(()=>{
+          const toggle=document.querySelector('${column} .player-toggle'), rect=toggle.getBoundingClientRect()
+          return document.activeElement===toggle && toggle.contains(document.elementFromPoint(rect.x+rect.width/2, rect.y+rect.height/2))
+        })()`), 'the header controls are also reachable again')
+      }
+    } finally {
+      win.setSize(...original)
+      await ui.frames()
+      await ui.settled(column)
+    }
+    assert.equal(await heightOf(), preferred, 'the preferred height returns with the space')
     await audit.check('picture in a column', `${column} .live-player`)
     if (process.env.KALEIDO_UI_SHOTS) await require('../support/shots.cjs')(ui, 'hover-player-shift-back')
     // What the bar opens. Both are inside the bar in the page and drawn in the scheme's colours, so the bar's white
