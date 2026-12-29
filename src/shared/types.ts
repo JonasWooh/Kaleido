@@ -5,7 +5,7 @@ import type { LotteryState } from './lottery'
 import type { RecordOptions, RecordPreview, RecorderSnapshot, ShiftTimeline } from './recorder'
 import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
 import type { FavoriteRoom } from './community'
-import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice } from './live'
+import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice, RecentNotice } from './live'
 import type {
   DynamicFilter, DynamicItem, DynamicLikeResult, DynamicNotice, DynamicReminderSettings, DynamicsMoreResult, DynamicsState,
   ReplyChildPage, ReplyEmoteCatalog, ReplyEmotePack, ReplyItem, ReplyPage, ReplySort, ReplyTarget,
@@ -504,6 +504,7 @@ export interface BiliApi {
     onChanged(listener: (state: AutoSendState) => void): () => void
   }
   live: {
+    recent(uid: number): Promise<RecentNotice[]>
     watch(favorites: FavoriteRoom[]): Promise<LiveRoomSnapshot[]>
     onRooms(listener: (rooms: LiveRoomSnapshot[]) => void): () => void
     onStarted(listener: (notice: LiveStartedNotice) => void): () => void

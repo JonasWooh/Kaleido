@@ -10,6 +10,8 @@
 .dynamics-trigger[aria-expanded='true'] { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
 .dynamics-trigger[data-unread] { color: var(--accent); }
 .dynamics-count, .community-tab-count { min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--brand); color: var(--accent-fg); font: 600 10px/16px var(--font-num); font-variant-numeric: tabular-nums; text-align: center; animation: badge-pop 220ms var(--ease-spring); }
+/* The small count needs dark type on the dark palette's bright pink fill, too. */
+:root:not([data-theme='light']) :is(.dynamics-count, .community-tab-count) { color: var(--bg); }
 .dynamics-count { position: absolute; top: -4px; right: -5px; box-shadow: 0 0 0 2px var(--surface-1); pointer-events: none; }
 @keyframes badge-pop { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: none; } }
 /* The bell opens the same settings from the drawer and the focus navigation. */

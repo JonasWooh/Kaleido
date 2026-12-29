@@ -55,18 +55,18 @@ async function setup({ store = new MemoryStore(), gateway = new FakeGateway(), f
   // `nav`: what the login check finds after a "not logged in": the login expired (as in auth.ts, the account change is
   // announced before the check settles), or it stands.
   const clock = { now: 1_000_000 }, account = { uid: 10, rejections: 0, nav: 'expired' as 'expired' | 'stands' }, notices: DynamicNotice[] = [], states: DynamicsState[] = [], resolved: number[] = []
-  const systemNotices: DynamicNotice[] = []
+  const systemNotices: DynamicNotice[] = [], recent: string[] = []
   const uids: Record<number, number> = { 1: 1001, 2: 1002, 3: 1003 }
   const monitor: DynamicsMonitor = new DynamicsMonitor({ gateway, store, uid: () => account.uid, ...(batch ? { resolveUids: batch } : {}), ...(detail ? { detail } : {}),
     ...(ensureChecked ? { ensureChecked } : {}),
     resolveUid: async roomId => { resolved.push(roomId); if (!uids[roomId]) throw Error('没有这个房间'); return uids[roomId] },
-    publish: state => states.push(state), notify: (notice, system) => { notices.push(notice); if (system) systemNotices.push(system) },
+    publish: state => states.push(state), notify: (notice, system, items) => { recent.push(...items.map(i => i.id)); notices.push(notice); if (system) systemNotices.push(system) },
     loginRejected: async () => { account.rejections++; await Promise.resolve(); if (account.nav === 'expired') { account.uid = 0; monitor.accountChanged() } },
     now: () => clock.now, random: () => 0.5, autoPoll: false, pause: async () => {}, publishMs: 0, log: () => {} })
   monitor.configure(settings)
   monitor.setFavorites(favorites)
   await settle()
-  return { monitor, gateway, store, clock, account, notices, systemNotices, states, resolved, uids, advance: (ms: number) => { clock.now += ms } }
+  return { monitor, gateway, store, clock, account, notices, systemNotices, recent, states, resolved, uids, advance: (ms: number) => { clock.now += ms } }
 }
 /** The baseline round: the first page has these items. */
 async function baseline(f: Awaited<ReturnType<typeof setup>>, items: DynamicItem[] = [item(100, 1001), item(99, 9999)], baselineId = '100') {
@@ -312,6 +312,7 @@ test('after a restart the first round sums up what arrived meanwhile, only with 
   many.pages[''] = page(Array.from({ length: 25 }, (_, i) => item(200 - i, 1001)), { baseline: '200' })
   await third.monitor.poll()
   expect(third.notices).toEqual([{ items: [], count: 25, authors: 1, summary: true }])
+  expect(new Set(third.recent).size).toBe(25)
   // 101–103 from the previous run are still unread, plus these 25.
   expect(third.monitor.state().unread).toBe(28)
 })

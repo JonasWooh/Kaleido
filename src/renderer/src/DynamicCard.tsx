@@ -93,7 +93,7 @@ export const DynamicCard = memo(function DynamicCard({ item, now, unread, arrivi
   /** All of the text at once (the comments page), instead of six lines and 展开. */
   full?: boolean
   onOpenRoom: (roomId: number) => void
-  /** Opens the comments; without it the card has no like or comment buttons. */
+  /** Opens the comments. Full cards without a comment target still have their like button. */
   onComments?: (item: DynamicItem) => void
 }) {
   const time = relativeTime(item.publishedAt, now)
@@ -113,7 +113,8 @@ export const DynamicCard = memo(function DynamicCard({ item, now, unread, arrivi
     </div>}
     {item.kind === 'other' && !item.text && !item.title && !item.images.length && <p className="dynamic-missing">暂不支持这类动态，可在 B 站查看</p>}
     <footer className="dynamic-actions">
-      {onComments && <><DynamicLikeButton item={item}/><DynamicCommentButton item={item} onOpen={onComments}/></>}
+      {(full || onComments) && <DynamicLikeButton item={item}/>}
+      {onComments && <DynamicCommentButton item={item} onOpen={onComments}/>}
       <span className="dynamic-actions-end">
         {liveRoomId !== undefined && <button type="button" className="dynamic-live" onClick={() => onOpenRoom(liveRoomId)}><MonitorPlay size={14} aria-hidden/>进入直播间</button>}
         <a href={item.url} target="_blank" rel="noreferrer"><ExternalLink size={14} aria-hidden/>在 B 站打开</a>

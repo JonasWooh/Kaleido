@@ -52,3 +52,10 @@ export interface LiveRoomSnapshot {
   updatedAt: number
 }
 export interface LiveStartedNotice extends LiveRoomSnapshot { name: string }
+
+/** Session-only summaries, in delivery order. The original cards stay in the dynamics cache. */
+export const RECENT_NOTICE_LIMIT = 300
+export type RecentNotice = { key: number; at: number; name: string; title: string } & (
+  | { type: 'live'; roomId: number; status: 'live' | 'ended' | 'unknown' }
+  | { type: 'dynamic'; id: string; kind: import('./dynamics').DynamicKind; summary: boolean }
+)

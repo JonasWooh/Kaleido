@@ -157,7 +157,11 @@ export default memo(function DynamicDetail({ item: initial, cached, uid, now, li
   useEffect(() => { back.current?.focus({ preventScroll: true }) }, [])
 
   // Fresh counts, this account's like and where the comments are, also for a card cached before they were kept.
+  // Each detail page is keyed by id inside an account. Replay of its effects must not issue a second read.
+  const requestedDetail = useRef<string>(undefined)
   useEffect(() => {
+    if (requestedDetail.current === initial.id) return
+    requestedDetail.current = initial.id
     window.api.dynamics.detail(initial.id).then(next => { if (alive.current) setFresh(next) })
       .catch(e => { if (alive.current) setDetailError(errorMessage(e)) })
   }, [initial.id])
@@ -177,8 +181,11 @@ export default memo(function DynamicDetail({ item: initial, cached, uid, now, li
   }, [])
 
   const targetKey = target ? `${target.type}:${target.oid}` : ''
+  const requestedListing = useRef<string>(undefined)
   useEffect(() => {
-    if (!target) return
+    const key = targetKey + ':' + sort
+    if (!target || requestedListing.current === key) return
+    requestedListing.current = key
     setListing(undefined); setThreads({})
     void load(target, sort, 1)
   }, [targetKey, sort])
@@ -272,7 +279,7 @@ export default memo(function DynamicDetail({ item: initial, cached, uid, now, li
     el.style.height = 'auto'
     const line = parseFloat(getComputedStyle(el).lineHeight) || 20
     el.style.height = `${Math.min(el.scrollHeight, line * COMPOSER_LINES + 18)}px`
-  }, [text])
+  }, [text, targetKey])
 
   const markArriving = (id: string): void => {
     setArriving(current => new Set(current).add(id))
@@ -355,20 +362,21 @@ export default memo(function DynamicDetail({ item: initial, cached, uid, now, li
 
   return <section className="dynamic-detail" data-leaving={leaving || undefined} aria-label="动态详情" onKeyDown={onKeyDown}>
     <header className="dynamic-detail-bar">
-      <button type="button" ref={back} className="dynamic-detail-back" onClick={onBack} title="返回动态（Esc）"><ChevronLeft size={16} aria-hidden/>返回</button>
+      <button type="button" ref={back} className="dynamic-detail-back" onClick={onBack} title="返回列表（Esc）"><ChevronLeft size={16} aria-hidden/>返回</button>
       <strong>动态详情</strong>
       <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭" title="关闭面板"><X size={16}/></button>
     </header>
     <div className="dynamic-detail-scroll" ref={scroller}>
-      <DynamicCard item={item} now={now} unread={false} arriving={false} liveRoomId={liveRoomId} full onOpenRoom={onOpenRoom} onComments={focusComposer}/>
+      <DynamicCard item={item} now={now} unread={false} arriving={false} liveRoomId={liveRoomId} full onOpenRoom={onOpenRoom} onComments={target ? focusComposer : undefined}/>
       <div className="reply-head">
         <h4>评论{total > 0 && <span>{compactCount(total)}</span>}</h4>
-        <nav className="reply-sorts" aria-label="评论排序" style={{ '--at': SORTS.findIndex(s => s.id === sort) } as CSSProperties}>
+        {target && <nav className="reply-sorts" aria-label="评论排序" style={{ '--at': SORTS.findIndex(s => s.id === sort) } as CSSProperties}>
           <i className="reply-sorts-marker" aria-hidden/>
           {SORTS.map(option => <button type="button" key={option.id} aria-pressed={sort === option.id} onClick={() => setSort(option.id)}>{option.label}</button>)}
-        </nav>
+        </nav>}
       </div>
-      {!target ? detailError ? <div className="community-error" role="alert"><p>评论读取失败：{detailError}</p></div> : <ReplySkeleton/>
+      {!target ? detailError ? <div className="community-error" role="alert"><p>评论读取失败：{detailError}</p></div>
+        : fresh ? <p className="reply-empty" role="status">这条动态暂时无法查看评论</p> : <ReplySkeleton/>
         : !listing && loading ? <ReplySkeleton/>
         : <>
           {listing && shown > 0 && <ul className="reply-list">
@@ -384,7 +392,7 @@ export default memo(function DynamicDetail({ item: initial, cached, uid, now, li
             : <p className="reply-done">没有更多评论了</p>)}
         </>}
     </div>
-    {uid ? <form className="reply-composer" onSubmit={event => { event.preventDefault(); void post() }}>
+    {target && (uid ? <form className="reply-composer" onSubmit={event => { event.preventDefault(); void post() }}>
       <ReplyEmotePicker key={uid} open={emoteOpen} uid={uid} upUid={item.uid} toggle={emoteToggle} onPick={insertEmote} onClose={closeEmotes}/>
       {answer && <div className="reply-answering"><span>回复 <b>@{answer.name}</b></span>
         <button type="button" className="icon-btn" aria-label="取消回复" title="取消回复（Esc）" onClick={() => setAnswer(undefined)}><X size={14}/></button></div>}
@@ -399,6 +407,6 @@ export default memo(function DynamicDetail({ item: initial, cached, uid, now, li
         </button>
       </div>
       {length > COUNT_FROM && <small className={`reply-count${length > MAX_REPLY_LENGTH ? ' is-over' : ''}`}>{length} / {MAX_REPLY_LENGTH}</small>}
-    </form> : <div className="reply-composer is-locked"><button type="button" className="primary" onClick={onLogin}><QrCode size={16} aria-hidden/>登录后发表评论</button></div>}
+    </form> : <div className="reply-composer is-locked"><button type="button" className="primary" onClick={onLogin}><QrCode size={16} aria-hidden/>登录后发表评论</button></div>)}
   </section>
 })

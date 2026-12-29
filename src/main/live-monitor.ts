@@ -117,6 +117,11 @@ export class LiveMonitor {
       ...(status.liveStatus !== undefined ? { liveStatus: status.liveStatus } : {}) })
   }
 
+  monitored(roomId: number): boolean {
+    const entry = this.entries.get(roomId)
+    return entry?.info?.liveStatus === 1 && (entry.connected || this.eligible(entry))
+  }
+
   snapshots(): LiveRoomSnapshot[] { return [...this.entries.values()].flatMap(e => e.info ? [{ ...e.info }] : []) }
 
   /** Explicit fresh reads share the push baseline; an in-flight read cannot roll metadata backwards. */

@@ -118,7 +118,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     'preferences:backup': async value => { await data.backupGate; return writePreferences(preferenceBackupPath, value, '0.0.0-test') },
     'preferences:read-backup': () => readPreferences(preferenceBackupPath),
     'room:emoticons': (id, refresh) => { data.emoticonReads.push({ id, refresh }); return catalog },
-    'live:watch': () => [], 'history:rooms': () => data.archivedRooms,
+    'live:watch': () => [], 'live:recent': uid => data.recent?.(uid) ?? [], 'history:rooms': () => data.archivedRooms,
     'dynamics:state': open => open === false ? data.dynamics.unread : data.dynamics, 'dynamics:read': uid => { data.dynamicsReads.push(uid ?? null) },
     'dynamics:refresh': uid => { data.dynamicsRefreshes++; data.dynamicsRefreshUid = uid },
     'dynamics:more': (...args) => { data.dynamicsMoreCalls.push(args); return data.dynamicsMore },
