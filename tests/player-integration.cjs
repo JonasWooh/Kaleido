@@ -98,7 +98,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       sourceReads.set(roomId, (sourceReads.get(roomId) ?? 0) + 1)
       if (faults.emptyLive) throw new EmptyLiveStreamError({ playurl: { stream: [] } })
       // A room with nothing to play, as the site says it (a password, a closed room, a stream this computer cannot decode).
-      if (faults.unplayable) throw new StreamUnplayableError(faults.unplayable.reason, faults.unplayable.message)
+      if (faults.unplayable && (faults.unplayable.roomId === undefined || faults.unplayable.roomId === roomId)) throw new StreamUnplayableError(faults.unplayable.reason, faults.unplayable.message)
       if (sourceFactory) {
         // A research run reads real rooms through bili/stream bundled on its own, with its own copy of the error classes:
         // one with nothing to play is handed on as the proxy's type, so the player stops as it would in the app.
@@ -195,7 +195,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'player:command': (event, command) => {
       const next = gates.gateSwitch(command, { fromWindow: !!uiWindow(event.sender), diagnostics: id => proxy.diagnostics(id),
         canPlay: (id, source) => playback.canPlay(id, source) && views.canStream(id), switchHost: (id, source) => proxy.switchHost(id, source), inFlight: switchInFlight })
-      if (next) views.command(event.sender, next)
+      if (next) return views.command(event.sender, next)
     },
     'player:attach': (event, spec) => views.attach(uiWindow(event.sender), spec),
     'player:detach': (event, id) => views.detach(uiWindow(event.sender), id),

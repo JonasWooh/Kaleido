@@ -10,6 +10,7 @@ import {
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { PlayerSurface } from './PlayerSurface'
 import { PlaybackMenu } from './PlaybackMenu'
+import { PopMenu } from './PopMenu'
 import { addLayoutMotion } from './playerLayout'
 import { playerCommand, usePlayback } from './usePlayback'
 import { errorMessage, toast } from './toasts'
@@ -125,6 +126,25 @@ function nearestDirectionalTile(rects: WallRect[], from: number, direction: { x:
 
 function openPlaybackMenu(): void {
   document.querySelector<HTMLElement>('.wall-bar .playback-panel')?.showPopover()
+}
+
+function WallSlotMenu({ roomId, title, onChoose }: { roomId: number; title: string; onChoose: () => void }) {
+  const { rooms } = usePlayback()
+  // Only the open menu needs the names. Room numbers disambiguate identical and very long display names.
+  return <PopMenu className="wall-replace" label={`换一路播放 ${title}`} title="选择要暂停的画面或调整上限"
+    heading={`播放 ${title}`} expandedLabel={`暂停一路，播放 ${title}`} items={() => [
+      ...rooms.filter(room => room.playing).map(room => ({
+        id: String(room.roomId), label: `暂停 ${room.title}`, title: room.title,
+        ariaLabel: `暂停 ${room.title}（${room.roomId}）${room.listening ? '，正在出声' : ''}，播放 ${title}`,
+        note: [`房间 ${room.roomId}`, room.listening && '正在出声', room.replaying && '正在回看'].filter(Boolean).join(' · '),
+        icon: room.listening ? <Volume2 size={14}/> : undefined,
+        onSelect: () => {
+          onChoose()
+          void window.api.player.command({ action: 'replace', roomId: room.roomId, nextRoom: roomId }).catch(error => toast(errorMessage(error)))
+        },
+      })),
+      { label: '调整上限', onSelect: openPlaybackMenu },
+    ]}>换一路</PopMenu>
 }
 
 const WallTile = memo(function WallTile({
@@ -247,9 +267,10 @@ const WallTile = memo(function WallTile({
     {!parked && liveStatus === 0 && !showPlayer && <div className="wall-tile-state" role="status"><strong>未开播</strong></div>}
     {!parked && liveStatus === 2 && !showPlayer && <div className="wall-tile-state" role="status"><strong>轮播中</strong><button type="button" onClick={() => setManualPlay(true)}>播放</button></div>}
     {!parked && liveStatus === 1 && !showPlayer && <div className="wall-tile-state" role="status">
-      <strong>已播放 {playingCount} 路，请先暂停其他画面或调高上限</strong>
-      {limit !== null && <span>当前上限 {limit} 路</span>}
-      <button type="button" onClick={openPlaybackMenu}>调整上限</button>
+      <strong>已播放 {playingCount} 路{playingCount === limit && '，已达上限'}</strong>
+      {playingCount === limit && playingCount > 0
+        ? <WallSlotMenu roomId={room.info.roomId} title={title} onChoose={activate}/>
+        : <>{limit !== null && <span>当前上限 {limit} 路</span>}<button type="button" onClick={openPlaybackMenu}>调整上限</button></>}
     </div>}
     <div className={`wall-tile-tag${wallOnly ? ' is-wall-only' : ''}`}>
       <span className="wall-tile-name">{title}</span>

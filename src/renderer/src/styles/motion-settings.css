@@ -139,6 +139,7 @@
 .pop-menu:popover-open { display: flex; flex-direction: column; gap: 1px; opacity: 1; transform: none; }
 @starting-style { .pop-menu:popover-open { opacity: 0; transform: translateY(-3px) scale(0.985); } }
 .pop-menu:popover-open:not([data-positioned]) { visibility: hidden; }
+.pop-menu-heading { flex: none; overflow: hidden; padding: 6px 8px; color: var(--text-2); font-size: 12px; font-weight: 600; text-align: left; white-space: nowrap; text-overflow: ellipsis; }
 .pop-menu button { flex: none; justify-content: flex-start; gap: 8px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: 13px; text-align: left; }
 /* One entrance from the trigger. Keyboard access to the last option is immediate. */
 .anchored-pop-menu { transform: scale(0.97); }

@@ -29,11 +29,12 @@ export class PlaybackPolicy {
   private playing = new Set<number>()
   private listening = new Set<number>()
   private silenced = new Set<number>()
+  private soundRevision = 0
   private solo?: number
   get soloRoom() { return this.solo }
   get canRestoreSound() { return this.silenced.size > 0 }
   isSelected(roomId: number) { return this.listening.has(roomId) }
-  private clearTemporary() { this.solo = undefined; this.silenced.clear() }
+  private clearTemporary() { this.soundRevision++; this.solo = undefined; this.silenced.clear() }
   private started = false
   snapshot() { return { mode: this.mode, playing: [...this.playing], listening: this.solo === undefined ? [...this.listening] : [this.solo] } }
   open(roomId: number): void {
@@ -49,12 +50,33 @@ export class PlaybackPolicy {
     this.playing.delete(roomId); this.listening.delete(roomId); this.silenced.delete(roomId)
     if (this.solo === roomId) this.solo = undefined
   }
+  /** One admission change. A waiting room earlier in screen order must never see a free place. */
+  replace(from: number, to: number): () => boolean {
+    if (this.mode === 'single' || this.limit !== this.playing.size || !this.playing.has(from) || this.playing.has(to))
+      throw new Error('播放状态已变化，请重新选择')
+    const heard = this.listening.has(from), silenced = this.silenced.has(from), sound = this.soundRevision
+    this.pause(from)
+    this.playing.add(to)
+    return () => {
+      if (this.mode === 'single' || !this.playing.has(to) || this.playing.has(from) ||
+          (this.limit !== null && this.playing.size > this.limit)) return false
+      this.pause(to)
+      this.playing.add(from)
+      // Do not undo a mute, manual sound selection or mode switch made while the new stream was connecting.
+      if (sound === this.soundRevision) {
+        if (heard) this.listening.add(from)
+        if (silenced) this.silenced.add(from)
+      }
+      return true
+    }
+  }
   // Only the effective output changes during a hold. A late release cannot undo another selection.
   soloListen(roomId: number, active: boolean): void {
     if (active && this.playing.has(roomId)) this.solo = roomId
     if (!active && this.solo === roomId) this.solo = undefined
   }
   muteAll(): void {
+    this.soundRevision++
     this.solo = undefined
     if (this.listening.size) this.silenced = new Set(this.listening)
     this.listening.clear()
