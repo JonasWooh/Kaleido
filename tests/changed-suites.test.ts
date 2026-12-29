@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { background, explicitSuites, forChanges, integrationBudget, INTEGRATION_MODULES, limitFor, options } from './support/suites.cjs'
+import { background, onRequest, explicitSuites, forChanges, integrationBudget, INTEGRATION_MODULES, limitFor, options } from './support/suites.cjs'
 import { fingerprint, onlyVersion, planFor, reusable } from './support/changes.cjs'
 import { baseFor, ranges } from './pre-push.cjs'
 
@@ -127,7 +127,7 @@ test('the integration process gets the sum of its scenarios’ own limits', () =
   // src/main/recorder/capture.ts selects three 回看 scenarios: 270 s of their own, not 3 × 45 s.
   expect(integrationBudget({ suites: forChanges(['src/main/recorder/capture.ts']), repeat: 1 })).toBe(3 * 90000 + 30000)
   expect(integrationBudget({ suites: ['chat', 'player'], repeat: 3 })).toBe((45000 + 120000) * 3 + 30000)
-  for (const name of [...background, 'tour']) expect(integrationBudget({ suites: [name], repeat: 1 })).toBeGreaterThan(limitFor(name))
+  for (const name of [...background, ...onRequest]) expect(integrationBudget({ suites: [name], repeat: 1 })).toBeGreaterThan(limitFor(name))
 })
 
 test('ordinary components keep layout, hover and relevant feature coverage', () => {
@@ -157,11 +157,11 @@ test('each background scenario selects itself, including shared and differently 
   entries.push('tests/research/player-round-local.cjs')
   const helpers = readdirSync(import.meta.dir).filter(file => file.endsWith('-integration.cjs')).map(file => 'tests/' + file)
   for (const file of [...entries, ...helpers]) {
-    if (/\/(tour|desktop)\.cjs$/.test(file)) { expect(forChanges([file])).toEqual([]); continue }
+    const own = file.split('/').at(-1)!.slice(0, -4)
+    if (own === 'desktop' || onRequest.includes(own)) { expect(forChanges([file])).toEqual([]); continue }
     const plan = planFor([file])
     expect(plan.suites.length, file).toBeGreaterThan(0)
     expect(plan.logic, file).toEqual([])
-    const own = file.split('/').at(-1)!.slice(0, -4)
     if (background.includes(own)) expect(plan.suites).toEqual([own])
   }
   expect(forChanges([...entries, ...helpers])).toEqual(background)
