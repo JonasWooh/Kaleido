@@ -1295,6 +1295,15 @@ module.exports = async context => {
   assert.deepEqual(await ui.evaluate(`(()=>{const tile=document.querySelector('.wall-tile[data-room-id="201"]'),tag=document.createElement('span')
     tag.className='live-player-tag live-player-buffering';tag.textContent='缓冲中';tile.querySelector('.live-player-stage').append(tag);const before=getComputedStyle(tag).visibility
     tile.querySelector('.wall-tile-action').focus();const during=getComputedStyle(tag).visibility;document.activeElement.blur();tag.remove();return [before,during]})()`), ['visible', 'hidden'])
+  // Check the actual floating toolbar first. It must not cover any part of an upper label or an action.
+  assert.equal(await ui.evaluate(`(()=>{
+    const w=document.querySelector('.monitor-wall'),bar=w.querySelector('.wall-bar').getBoundingClientRect()
+    return !w.hasAttribute('data-intro') || [...w.querySelectorAll('.wall-tile-tag,.wall-tile-actions')].every(node=>node.getBoundingClientRect().top>=bar.bottom)
+  })()`),true,'floating toolbar clears names and remove buttons')
+  // A press in the picture dismisses the introduction. Below we override the tile size directly, independent
+  // of the layout and any room reserved by that introduction.
+  await ui.evaluate('document.querySelector(".wall-grid").dispatchEvent(new PointerEvent("pointerdown",{bubbles:true}));void 0')
+  await ui.wait('!document.querySelector(".monitor-wall[data-intro], .wall-bar[data-near]")')
   // The shortest tiles (about 90 px). With one lottery or two the pills reach the control bar: while it shows, its
   // buttons are pressed and not a pill over them (全屏 opened a lottery's details); once it has gone, the pills are.
   const shortTile = async (roomId, height, width, read) => ui.evaluate(`(()=>{const tile=document.querySelector('.wall-tile[data-room-id="${roomId}"]'),was=tile.style.cssText

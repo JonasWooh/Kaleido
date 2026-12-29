@@ -2,6 +2,9 @@ exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'history', '
 // Run the design review explicitly.
 exports.onRequest = process.platform === 'darwin' ? ['tour', 'mac-audio'] : ['tour']
 
+// Four local streams with actual view transitions. Recording is a separate pass from timing.
+exports.onRequest.push('motion')
+
 // The entry points in integration.cjs sometimes use a different name or share a helper.
 // Only background scenarios are eligible here. A unit test never selects an Electron scenario.
 const helpers = [
@@ -116,7 +119,7 @@ exports.INTEGRATION_MODULES = ['index', 'archive', 'archive-client', 'archive-wo
  * about 40 s on a quiet machine, and on a busy one 45 s cut it off mid-step (2026-12-13: twice in six runs); since it
  * tests the pictures in the page with their windows (2026-12-18) it takes about 70 s, and gets 120 s.
  */
-exports.limitFor = name => name === 'tour' ? 240000 : name === 'player' ? 120000 : (name === 'sleep' || name.startsWith('shift')) ? 90000 : 45000
+exports.limitFor = name => name === 'tour' ? 240000 : name === 'player' ? 120000 : (name === 'motion' || name === 'sleep' || name.startsWith('shift')) ? 90000 : 45000
 /** The integration process as a whole: every scenario's own limit, once per repeat, plus Electron and Vite starting. */
 exports.integrationBudget = ({ suites, repeat }) => suites.reduce((sum, name) => sum + exports.limitFor(name), 0) * repeat + 30000
 exports.suiteReasons = files => {

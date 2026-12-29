@@ -24,6 +24,8 @@
 .wall-tile .player-surface .audio-only .live-player-stage { background: transparent; }
 .wall-tile .player-surface { position: absolute; z-index: 1; inset: 0; min-height: 0; }
 .wall-tile .live-player-overlay { padding: 12px 14px 44px; background: rgb(0 0 0 / 22%); }
+.wall-tile-info { position: absolute; z-index: 3; inset: var(--wall-inset, 0px) 0 0; container: wall-info / size; pointer-events: none; }
+.wall-tile-state button { pointer-events: auto; }
 .wall-tile-state { position: absolute; z-index: 2; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px;
   background: rgb(0 0 0 / 38%); color: #fff; font-size: 13px; text-align: center; }
 .wall-tile-state strong { font-size: 16px; }
@@ -48,13 +50,16 @@
 .monitor-wall:not([data-awake]):not([data-gesture]) .wall-tile:has(.live-player.phase-playing:not(.audio-only)) { cursor: none; }
 /* Keep 回看 visible below the transient room label, even after the controls fade out. */
 .wall-tile .live-player-tag:not(.live-player-buffering, .shift-tag) { display: none; }
-.wall-tile .live-player-tag.shift-tag { top: 40px; pointer-events: none; }
-.wall-tile .live-player-buffering { left: auto; right: 8px; }
+.wall-tile .live-player-tag.shift-tag { top: calc(40px + var(--wall-inset, 0px)); pointer-events: none; }
+.wall-tile .live-player-buffering { top: calc(8px + var(--wall-inset, 0px)); left: auto; right: 8px; }
 /* That corner is the buttons' while they show: the notice, a second or two long, steps aside for them. */
 .monitor-wall[data-awake]:not([data-gesture]) .wall-tile:hover .live-player-buffering, .wall-tile:focus-within .live-player-buffering { visibility: hidden; }
 /* The lottery pill is pressed for its details, and the buttons below come up in this same corner with the pointer:
    the pill stands a row lower, so a press meant for it does not take the room off the wall. */
-.wall-tile .lottery-badges { top: 40px; }
+.wall-tile .lottery-badges { top: calc(40px + var(--wall-inset, 0px)); }
+@container wall-tile (max-height: 104px) {
+  .wall-tile .lottery-badges { top: calc(38px + var(--wall-inset, 0px)); }
+}
 /* In a short tile that row reaches the control bar (under about 98 px with one pill, 130 with two): the bar is above
    the pills while it shows, so a press meant for 全屏 does not open a lottery, and lets them through once it has gone
    (it takes no pointer then). */
@@ -147,6 +152,21 @@
 .wall-bar :popover-open { pointer-events: auto; }
 .monitor-wall[data-pinned] .wall-bar, .wall-bar[data-near], .wall-bar:has(:popover-open),
 .wall-bar:has(:focus-visible), .wall-bar:has(select:focus), .monitor-wall[data-intro] .wall-bar { opacity: 1; pointer-events: auto; }
+/* The floating bar can wrap. Only the covered part of each tile moves its controls, never the picture.
+   A pinned bar occupies its own row. During a drag the floating bar is hidden. */
+.monitor-wall[data-intro]:not([data-pinned], [data-gesture]) .wall-grid,
+.monitor-wall:not([data-pinned], [data-gesture]) .wall-bar:is([data-near], :has(:popover-open, :focus-visible, select:focus)) + .wall-grid {
+  --wall-floating: 1;
+  /* Keep controls in the tab order. On focus the tile takes over before the browser paints. */
+  .wall-tile[data-under-bar='short'] :is(.lottery-badges, .shift-tag, .live-player-buffering, .wall-tile-actions, .live-player-bar):not(:fullscreen *) {
+    opacity: 0;
+    pointer-events: none;
+    transition: none;
+  }
+  .wall-tile[data-under-bar='short'] .lottery-badges:not(:fullscreen *) * { pointer-events: none; }
+}
+.wall-tile[data-under-bar] { --wall-inset: calc(var(--wall-floating, 0) * var(--bar-overlap)); }
+.wall-tile .live-player-stage:fullscreen { --wall-inset: 0px; }
 /* A hint over the picture, never a hit target. */
 .monitor-wall[data-awake]:not([data-intro], [data-pinned], [data-gesture]):has(.wall-bar:not([data-near], :focus-within)):not(:has(.wall-bar :popover-open))::before {
   content: ''; position: absolute; top: 4px; left: 50%; z-index: 4; width: 64px; height: 3px; transform: translateX(-50%);
@@ -171,6 +191,13 @@
 .wall-bar .playback-menu-trigger:hover:not(:disabled) { background: rgb(255 255 255 / 16%); }
 .wall-layout-choice { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
 .wall-bar > button { padding-inline: 8px; }
+@media (max-width: 500px) {
+  .wall-bar { padding-inline: 4px; gap: 2px; }
+  .wall-bar > button, .wall-bar .wall-layout-choice select, .wall-bar .playback-menu-trigger { padding-inline: 4px; }
+  .wall-bar .wall-panel-button:has(b) { margin-right: 4px; }
+  .wall-bar .wall-live-filter input { margin: 0 0 0 2px; }
+  .wall-bar .wall-live-filter { margin-right: 2px; }
+}
 .wall-layout-choice select { color-scheme: dark; }
 .wall-layout-choice select option { background: #202228; color: #f3f4f6; }
 .wall-bar .wall-panel-button { position: relative; }
@@ -256,7 +283,7 @@
 }
 /* A tile too short for a heading, a note and a button under the room's name (the row under the large picture is about
    110 px): the note goes, the heading is smaller and keeps to two lines, and what is left starts below the name. */
-@container wall-tile (max-height: 150px) {
+@container wall-info (max-height: 150px) {
   .wall-tile-state { justify-content: safe center; gap: 6px; padding: 36px 12px 8px; }
   .wall-tile-state strong { display: -webkit-box; overflow: hidden; font-size: 13px; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .wall-tile-state > span { display: none; }
@@ -264,9 +291,20 @@
 }
 /* Shorter still (the smallest tiles are about 90 px): one line of heading and closer spacing. Two lines did not fit
    under 111 px, and the column squeezed the heading instead, cutting through a line (14 px of a 17.55 px one at 90). */
-@container wall-tile (max-height: 110px) {
+@container wall-info (max-height: 110px) {
   .wall-tile-state { gap: 4px; padding-bottom: 4px; }
   .wall-tile-state strong { -webkit-line-clamp: 1; }
+}
+
+/* Below the floating toolbar only one control row may fit. Keep the action and the room's accessible name. */
+@container wall-info (max-height: 89px) {
+  .wall-tile-state { padding: 4px 0; justify-content: end; }
+  .wall-tile-state:has(button) strong { display: none; }
+}
+@container wall-info (max-height: 65px) {
+  .wall-tile-info:has(.wall-tile-state) .wall-tile-tag { visibility: hidden; }
+  .wall-tile-state { justify-content: center; }
+  .wall-tile-actions { top: calc(50% - 13px); }
 }
 
 /* Room columns ⇄ wall as one movement (wallMorph.ts). Parts are named for one transition and sorted by class:

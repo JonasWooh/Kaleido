@@ -84,6 +84,14 @@ async function layers(session, ab) {
 }
 
 module.exports = async ({ harness, report, save, option, roomIds, real, realSource, output }) => {
+  // Same four-stream timing probe as the offscreen replay, on the production renderer. No screen capture.
+  if (option('scenario') === 'motion') {
+    assert.ok(!real && report.args.includes('--streams=4'), 'motion requires --local --streams=4')
+    if (process.platform === 'darwin') assert.ok(report.args.includes('--unseen'), 'motion requires --unseen on macOS')
+    return harness({ roomIds: [201, 202, 203, 204], research: async context => {
+      report.motion = await require('../motion.cjs')(context, { gpu: true })
+    } })
+  }
   // Resolution 2 ms; the histogram reports the delay beyond it.
   const loop = require('node:perf_hooks').monitorEventLoopDelay({ resolution: 2 })
   const mode = option('mode', 'b'), streams = Number(option('streams', 4)), seed = Number(option('seed', 20261127))

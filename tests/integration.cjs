@@ -52,6 +52,7 @@ async function run(name, context) {
   }
   // 回看: a room recorded with the real capture while its picture plays, looked back into from the picture's own bar.
   if (name === 'sleep') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202, 203], research: require('./integration/sleep.cjs') })
+  if (name === 'motion') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202, 203, 204], research: require('./research/motion.cjs') })
   if (name === 'shift') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202], research: require('./integration/shift.cjs') })
   // 回到最新 from the recording's connection, on connections that each keep their own clock. Eight seconds of numbered
   // pictures: a frame's bytes come round again only after that, longer than any gap between two connections here.
