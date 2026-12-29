@@ -147,11 +147,12 @@ function WallSlotMenu({ roomId, title, onChoose }: { roomId: number; title: stri
 }
 
 const WallTile = memo(function WallTile({
-  room, rect, index, selected, admitted, sleepPaused, main, listening, playing, replaying, playingCount, limit, movable, moving, wallOnly, parked, onSelect, onFocus, onPromote, onMoveStart, onRemove, onKeepAsColumn, onReconnect,
+  room, rect, cover, index, selected, admitted, sleepPaused, main, listening, playing, replaying, playingCount, limit, movable, moving, wallOnly, parked, onSelect, onFocus, onPromote, onMoveStart, onRemove, onKeepAsColumn, onReconnect,
   selfUid, historyLimit, sendFloating, sendFocus, onSendToggle, onSendClose, onSendDrop, onSendPick, onSendLeave, onSendGone,
 }: {
   room: RoomView
   rect: WallRect
+  cover: number
   index: number
   selfUid: number
   historyLimit: number
@@ -193,7 +194,7 @@ const WallTile = memo(function WallTile({
   const [manualPlay, setManualPlay] = useState(false)
   const showPlayer = !parked && (replaying || (liveStatus === 1 ? admitted : liveStatus === 2 && (manualPlay || playing)))
   const title = roomTitle(room)
-  const style = { left: rect.x, top: rect.y, width: rect.width, height: rect.height } as CSSProperties
+  const style = { '--bar-overlap': cover + 'px', left: rect.x, top: rect.y, width: rect.width, height: rect.height } as CSSProperties
   const activate = (): void => onSelect(room.info.roomId)
   // The input sits in the player's control bar, after the sound controls: a field where the bar has room to spare, a
   // button that opens it as a card where it has not. A tile without a player (未开播, 轮播 not started, over the limit)
@@ -251,6 +252,7 @@ const WallTile = memo(function WallTile({
     style={style}
     data-room-id={room.info.roomId}
     data-index={index}
+    data-under-bar={cover > 0 ? (rect.height - cover < 130 ? 'short' : 'clear') : undefined}
     data-send={inline ? 'inline' : undefined}
     onPointerEnter={armed ? undefined : () => setArmed(true)}
     role="group"
@@ -261,32 +263,34 @@ const WallTile = memo(function WallTile({
   >
     {room.info.anchorFace && <img className="wall-tile-backdrop" src={room.info.anchorFace} alt="" draggable={false} />}
     {showPlayer && <PlayerSurface variant="wall" roomId={room.info.roomId} liveStatus={liveStatus} onFocus={() => onFocus(room.info.roomId)} barSlot={setBarSlot}/>}
-    {parked && <div className="wall-tile-state" role="status">{room.status.state === 'connecting'
-      ? <strong>正在连接…</strong>
-      : <><strong>未连接</strong>{room.status.message && <span>{room.status.message}</span>}<button type="button" onClick={onReconnect}>重新连接</button></>}</div>}
-    {!parked && liveStatus === 0 && !showPlayer && <div className="wall-tile-state" role="status"><strong>未开播</strong></div>}
-    {!parked && liveStatus === 2 && !showPlayer && <div className="wall-tile-state" role="status"><strong>轮播中</strong><button type="button" onClick={() => setManualPlay(true)}>播放</button></div>}
-    {!parked && liveStatus === 1 && !showPlayer && <div className="wall-tile-state" role="status">
-      <strong>{sleepPaused && (limit === null || playingCount < limit) ? '已暂停' : `已播放 ${playingCount} 路${playingCount === limit ? '，已达上限' : ''}`}</strong>
-      {sleepPaused && (limit === null || playingCount < limit)
-        ? <button type="button" onClick={() => void window.api.player.command({ roomId: room.info.roomId, action: 'play' }).catch(e => toast(errorMessage(e)))}>播放</button>
-        : playingCount === limit && playingCount > 0
-        ? <WallSlotMenu roomId={room.info.roomId} title={title} onChoose={activate}/>
-        : <>{limit !== null && <span>当前上限 {limit} 路</span>}<button type="button" onClick={openPlaybackMenu}>调整上限</button></>}
-    </div>}
-    <div className={`wall-tile-tag${wallOnly ? ' is-wall-only' : ''}`}>
-      <span className="wall-tile-name">{title}</span>
-      {listening && <span className="wall-tile-sound" aria-label="正在出声"><Volume2 size={14}/></span>}
-      {liveStatus === 2 && !replaying && <span>轮播中</span>}
-      {wallOnly && <span className="wall-tile-only" title="只在监控室里打开，没有房间栏">仅监控室</span>}
-    </div>
-    {/* Like the controls, these come with the pointer; a room's column is never closed from here. */}
-    <div className="wall-tile-actions">
-      {wallOnly && <button type="button" className="wall-tile-action" aria-label="加入房间栏" title="加入房间栏（退出监控室后保留）"
-        onClick={() => onKeepAsColumn(room.info.roomId)}><Columns3 size={14}/></button>}
-      <button type="button" className="wall-tile-action" aria-label={wallOnly ? '关闭直播间' : '从监控室移除'}
-        title={wallOnly ? '关闭直播间（只在监控室打开）' : '移出监控室（Delete），不影响房间栏'}
-        onClick={() => onRemove(room.info.roomId)}><X size={14}/></button>
+    <div className="wall-tile-info">
+      {parked && <div className="wall-tile-state" role="status">{room.status.state === 'connecting'
+        ? <strong>正在连接…</strong>
+        : <><strong>未连接</strong>{room.status.message && <span>{room.status.message}</span>}<button type="button" onClick={onReconnect}>重新连接</button></>}</div>}
+      {!parked && liveStatus === 0 && !showPlayer && <div className="wall-tile-state" role="status"><strong>未开播</strong></div>}
+      {!parked && liveStatus === 2 && !showPlayer && <div className="wall-tile-state" role="status"><strong>轮播中</strong><button type="button" onClick={() => setManualPlay(true)}>播放</button></div>}
+      {!parked && liveStatus === 1 && !showPlayer && <div className="wall-tile-state" role="status">
+        <strong>{sleepPaused && (limit === null || playingCount < limit) ? '已暂停' : `已播放 ${playingCount} 路${playingCount === limit ? '，已达上限' : ''}`}</strong>
+        {sleepPaused && (limit === null || playingCount < limit)
+          ? <button type="button" onClick={() => void window.api.player.command({ roomId: room.info.roomId, action: 'play' }).catch(e => toast(errorMessage(e)))}>播放</button>
+          : playingCount === limit && playingCount > 0
+          ? <WallSlotMenu roomId={room.info.roomId} title={title} onChoose={activate}/>
+          : <>{limit !== null && <span>当前上限 {limit} 路</span>}<button type="button" onClick={openPlaybackMenu}>调整上限</button></>}
+      </div>}
+      <div className={`wall-tile-tag${wallOnly ? ' is-wall-only' : ''}`}>
+        <span className="wall-tile-name">{title}</span>
+        {listening && <span className="wall-tile-sound" aria-label="正在出声"><Volume2 size={14}/></span>}
+        {liveStatus === 2 && !replaying && <span>轮播中</span>}
+        {wallOnly && <span className="wall-tile-only" title="只在监控室里打开，没有房间栏">仅监控室</span>}
+      </div>
+      {/* Like the controls, these come with the pointer; a room's column is never closed from here. */}
+      <div className="wall-tile-actions">
+        {wallOnly && <button type="button" className="wall-tile-action" aria-label="加入房间栏" title="加入房间栏（退出监控室后保留）"
+          onClick={() => onKeepAsColumn(room.info.roomId)}><Columns3 size={14}/></button>}
+        <button type="button" className="wall-tile-action" aria-label={wallOnly ? '关闭直播间' : '从监控室移除'}
+          title={wallOnly ? '关闭直播间（只在监控室打开）' : '移出监控室（Delete），不影响房间栏'}
+          onClick={() => onRemove(room.info.roomId)}><X size={14}/></button>
+      </div>
     </div>
     {barSlot && !parked && createPortal(inline
       ? (armed || sendFocus !== 0) && <WallSend roomId={room.info.roomId} title={title} rect={rect} selfUid={selfUid} historyLimit={historyLimit}
@@ -301,7 +305,7 @@ const WallTile = memo(function WallTile({
   previous.room.status.liveStatus === next.room.status.liveStatus &&
   previous.room.status.state === next.room.status.state && previous.room.status.message === next.room.status.message &&
   previous.parked === next.parked && previous.onReconnect === next.onReconnect &&
-  previous.rect === next.rect && previous.index === next.index &&
+  previous.rect === next.rect && previous.cover === next.cover && previous.index === next.index &&
   previous.sleepPaused === next.sleepPaused && previous.selected === next.selected && previous.admitted === next.admitted && previous.main === next.main &&
   previous.listening === next.listening && previous.playing === next.playing && previous.replaying === next.replaying &&
   previous.playingCount === next.playingCount && previous.limit === next.limit &&
@@ -326,7 +330,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   const wallTop = useRef(0)
   const revealFrom = useRef({ x: 0, y: 0 })
   const pointer = useRef({ x: 0, y: 0 })
-  const [size, setSize] = useState({ width: 0, height: 0 })
+  const [size, setSize] = useState({ width: 0, height: 0, barHeight: 0 })
   const [selectedRoom, setSelectedRoom] = useState<number>()
   const [nearTop, setNearTop] = useState(false)
   const windowFullscreen = useWindowFullscreen()
@@ -358,10 +362,13 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     if (!element) return
     const measure = (): void => {
       wallTop.current = (root.current ?? element).getBoundingClientRect().top
-      setSize({ width: element.clientWidth, height: element.clientHeight })
+      const width = element.clientWidth, height = element.clientHeight, barHeight = bar.current?.offsetHeight ?? 0
+      setSize(previous => previous.width === width && previous.height === height && previous.barHeight === barHeight
+        ? previous : { width, height, barHeight })
     }
     const observer = new ResizeObserver(measure)
     observer.observe(element)
+    if (bar.current) observer.observe(bar.current)
     measure()
     return () => observer.disconnect()
   }, [])
@@ -890,15 +897,30 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     window.clearTimeout(revealTimer.current)
     revealTimer.current = undefined
   }
+  // Keep the hit target where it was drawn through pointerdown, including the end of the intro.
+  function underBar(target: EventTarget | null): boolean {
+    return target instanceof Element && !!target.closest('.wall-tile[data-under-bar] :is(.wall-tile-actions, .lottery-badge-row, .wall-tile-state > button)')
+  }
+  // In a short tile there is only room for one of the two toolbars. Hand it over on approach,
+  // before a viewer can press a button, or on tabbing into the tile.
+  function enterShortTile(target: EventTarget | null): boolean {
+    if (pinned || !(intro || nearTop) || !(target instanceof Element) || !target.closest('.wall-tile[data-under-bar=short]')) return false
+    cancelReveal()
+    cancelHide()
+    setIntro(false)
+    setNearTop(false)
+    return true
+  }
   // Read the name and action bounds only at rest. A name passes pointer events through and the buttons may
   // still be fading in on the first move, so checking only the event target can hide them under the bar.
   function trackTop(event: ReactPointerEvent<HTMLElement>): void {
     const { clientX: x, clientY: y, target } = event
     const distance = y - wallTop.current
     if (pinned || moving || root.current?.hasAttribute('data-gesture')) { cancelReveal(); return }
+    if (enterShortTile(target)) return
     if (nearTop || intro || (target instanceof Node && bar.current?.contains(target))) {
       cancelReveal()
-      if (distance <= (bar.current?.offsetHeight ?? REVEAL_ZONE)) {
+      if (distance <= size.barHeight || underBar(target)) {
         cancelHide()
         if (!nearTop) setNearTop(true)
       } else if (nearTop) hideSoon()
@@ -951,9 +973,13 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     data-pinned={pinned || undefined}
     onPointerDownCapture={event => {
       cancelReveal()
-      if (event.target instanceof Node && bar.current?.contains(event.target)) cancelHide()
+      if ((event.target instanceof Node && bar.current?.contains(event.target)) || ((intro || nearTop) && underBar(event.target))) {
+        cancelHide()
+        setNearTop(true)
+      }
       else { cancelHide(); setNearTop(false); setIntro(false) }
     }}
+    onFocusCapture={event => { enterShortTile(event.target) }}
     onPointerCancel={cancelReveal}
     onPointerMove={event => { trackTop(event); wake() }}
     onPointerLeave={leaveWall}
@@ -998,6 +1024,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
           key={room.info.roomId}
           room={room}
           rect={rectangles[index] ?? ZERO}
+          cover={Math.max(0, size.barHeight - (rectangles[index]?.y ?? 0))}
           index={index}
           selected={selectedRoom === room.info.roomId || (selectedRoom === undefined && index === 0)}
           admitted={admitted}

@@ -35,7 +35,7 @@ const GRADIENTS: Record<string, string> = {
   '.gift-ticker': 'a mask that fades lines out as they leave',
   '.fans-medal': "Bilibili's own two medal colours",
   '.overlay-grip': 'the resize grip is drawn with stripes',
-  '.live-player-bar': 'scrim that keeps white controls readable over video',
+  '.live-player-bar, .live-player-bar::before': 'scrim that keeps white controls readable over video',
   '.popout-bar': 'scrim that keeps white controls readable over video',
   '.image-viewer-bar': 'scrim that keeps white controls readable over a picture',
   '.wall-bar': 'scrim that keeps white controls readable over video',
@@ -125,6 +125,7 @@ describe('quiet surfaces', () => {
       '--chip-ratio': 'SuperChatBoard.tsx', '--chip-fill': 'SuperChatBoard.tsx', '--chip-rest': 'SuperChatBoard.tsx', '--chip-duration': 'SuperChatBoard.tsx', '--chip-delay': 'SuperChatBoard.tsx',
       '--ov-bg': 'OverlayApp.tsx', '--ov-font': 'OverlayApp.tsx', '--ov-fade': 'OverlayApp.tsx', '--ov-start': 'OverlayApp.tsx',
       '--fill': 'PictureDanmaku.tsx', '--picture-danmaku-start': 'PictureDanmaku.tsx', '--picture-danmaku-opacity': 'PictureDanmaku.tsx',
+      '--bar-overlap': 'MonitorWall.tsx',
       '--player-h': 'PlayerSurfaceInDom.tsx', '--player-backdrop': 'PlayerSurfaceInDom.tsx', '--player-position': 'PlayerSurfaceInDom.tsx',
     }
     // Read by a sheet another change is taking care of; the entry goes when that is done (a stale one fails below).

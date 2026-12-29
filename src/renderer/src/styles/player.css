@@ -31,7 +31,8 @@
 .live-player-tag { position: absolute; top: 8px; left: 8px; padding: 1px 8px; border-radius: 999px; background: rgb(0 0 0 / 55%); color: #fff; font-size: 11px; }
 /* Floats over the bottom of the picture; visible while hovering, focused, or whenever the picture is not playing. */
 .live-player-bar { position: absolute; right: 0; bottom: 0; left: 0; display: flex; align-items: center; gap: 2px; padding: 16px 6px 4px;
-  background: linear-gradient(transparent, rgb(0 0 0 / 72%)); color: #fff; opacity: 0; transition: opacity 180ms var(--ease-out); }
+  color: #fff; opacity: 0; transition: opacity 180ms var(--ease-out); }
+.live-player-bar, .live-player-bar::before { background: linear-gradient(transparent, rgb(0 0 0 / 72%)); }
 .live-player-stage:hover .live-player-bar, .live-player-bar:focus-within, .live-player:not(.phase-playing) .live-player-bar,
 .live-player.audio-only .live-player-bar { opacity: 1; transition-duration: 120ms; }
 /* A brief excursion across the edge should not flash the controls. Keep their hit targets fixed. */
@@ -48,6 +49,15 @@
    to press; the line in it is 4 px, 6 under the pointer. Saved picture is drawn as stretches with breaks between them,
    once dim and once white: the white ones are cut off at the thumb. White on the scrim like the rest of the bar. */
 .live-player-bar.has-seek { padding-top: 20px; }
+/* In a short picture the scrim can extend over an operable lottery pill. Only the row itself
+   should take the press. A seek bar needs the whole area above that row. */
+.live-player:is(.variant-wall, .variant-popout):not(.audio-only) .live-player-bar:not(.has-seek) {
+  padding-top: 0;
+  background: none;
+}
+.live-player:is(.variant-wall, .variant-popout):not(.audio-only) .live-player-bar:not(.has-seek)::before {
+  content: ''; position: absolute; z-index: -1; inset: -16px 0 0; pointer-events: none;
+}
 .live-player-seek { position: absolute; top: 0; right: 8px; left: 8px; height: 20px; cursor: pointer; touch-action: none; outline: none; }
 .live-player-seek-track { position: absolute; inset: 0; }
 .live-player-seek-track > i:not([class]), .live-player-seek-track > i.is-mark, .live-player-seek-played > i { position: absolute; top: 50%; height: 4px; translate: 0 -50%; border-radius: 999px; background: rgb(255 255 255 / 30%);
