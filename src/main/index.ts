@@ -23,6 +23,7 @@ import { ArchiveClient } from './archive-client'
 import { BufferedArchive } from './buffered-archive'
 import { archiveErrorReporter } from './archive-errors'
 import { SettingsStore } from './settings'
+import { MuteShortcut } from './mute-shortcut'
 import { PaymentConsentStore } from './payment-consent'
 import { CountdownVisibility } from './countdown-visibility'
 import { StyleAssetsService } from './bili/assets'
@@ -180,6 +181,7 @@ app.whenReady().then(() => {
     liveMonitor.configure(settings.get().liveReminders)
     dynamics.configure(settings.get().dynamicReminders)
     playerView.setMode(settings.get().playbackMode ?? DEFAULT_PLAYBACK_MODE)
+    muteShortcut.start(settings.get().muteShortcut)
     if (settings.get().playbackLimit !== undefined) playerView.setLimit(settings.get().playbackLimit!)
     // After the start-up rush: the helper it runs takes about a second of one core.
     setTimeout(() => fullSpeed.setEnabled(settings.get().backgroundFullSpeed === true), 5000).unref()
@@ -226,6 +228,8 @@ app.whenReady().then(() => {
   }, Date.now, ledger, uid => auth.uid === uid && paymentConsent.allowed(uid),
     uid => paymentConsent.confirmations(uid), uid => paymentConsent.revision(uid))
 
+  const muteShortcut = new MuteShortcut(globalShortcut, () => playerView.toggleMuteAll())
+  app.once('will-quit', () => muteShortcut.dispose())
   const overlay = new OverlayService({
     file: join(app.getPath('userData'), 'overlay.json'),
     createWindow: (bounds) => createOverlayWindow(bounds, { preload: join(__dirname, '../preload/index.js'), load: (win) => { markIpcPage(win.webContents, 'overlay'); loadRenderer(win, 'overlay') } }),
@@ -666,12 +670,19 @@ app.whenReady().then(() => {
     await shell.openExternal(`https://live.bilibili.com/${roomId}`)
   })
 
-  handle(IPC.settingsGet, () => settings.get())
+  handle(IPC.settingsGet, () => {
+    const current = settings.get()
+    return muteShortcut.unavailable(current.muteShortcut) ? { ...current, muteShortcutUnavailable: true } : current
+  })
   registerPreferencesIpc(handle, () => mainWindow)
   handle(IPC.settingsUpdate, async (patch: Partial<AppSettings>) => {
     const pause = patch?.saveDanmaku !== undefined || patch?.recordRooms !== undefined
-    if (pause) rooms.flushForArchive()
-    const next = pause ? await archive.withRecordingPaused(undefined, () => settings.update(patch)) : await settings.update(patch)
+    const save = () => {
+      if (!pause) return settings.update(patch)
+      rooms.flushForArchive()
+      return archive.withRecordingPaused(undefined, () => settings.update(patch))
+    }
+    const next = patch?.muteShortcut === undefined ? await save() : await muteShortcut.change(patch.muteShortcut, save)
     if (patch.saveIntervalSeconds !== undefined) archive.configure(next.saveIntervalSeconds)
     if (patch.historyKeepDays !== undefined || patch.historyKeepRooms !== undefined) await archiveClient.setRetention(next.historyKeepDays ?? 0, true, next.historyKeepRooms)
     if (patch.liveReminders !== undefined) liveMonitor.configure(next.liveReminders)

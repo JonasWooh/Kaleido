@@ -108,6 +108,8 @@ export interface AppSettings {
    * property of this computer, so settings transfer leaves it alone.
    */
   backgroundFullSpeed?: boolean
+  /** A local global shortcut, unassigned until the viewer chooses one. */
+  muteShortcut?: string | null
   /** Saved messages older than this many days are removed; absent or 0 keeps everything. */
   historyKeepDays?: number
   /** Rooms with a limit of their own, in days; 0 keeps that room's records for good. Only the exceptions are stored. */
@@ -585,7 +587,7 @@ export interface BiliApi {
     onChanged(listener: (snapshot: RecorderSnapshot) => void): () => void
   }
   settings: {
-    get(): Promise<AppSettings>
+    get(): Promise<AppSettings & { muteShortcutUnavailable?: true }>
     update(patch: Partial<AppSettings>): Promise<AppSettings>
     /** Save (or stop saving) one room's messages; the other rooms are untouched. */
     recordRoom(roomId: number, on: boolean): Promise<AppSettings>

@@ -76,6 +76,9 @@ export class PlayerViewService {
   // Lowering the user limit governs admission; already admitted rooms retain their reconnect slot.
   get streamLimit(): number | null { return this.limit === null ? null : Math.max(this.limit, this.policy.snapshot().playing.length) }
   setLimit(limit: number | null): PlaybackState { this.policy.setLimit(limit); this.publishPlayback(); return this.playbackState() }
+  toggleMuteAll(): void {
+    if (!this.disposed) this.muteAll(this.policy.canRestoreSound && this.policy.soloRoom === undefined)
+  }
   muteAll(restore = false): void {
     if (restore === true) this.policy.restoreSound()
     else if (restore === false) {

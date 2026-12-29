@@ -111,6 +111,7 @@ export default function App() {
   const [loginId, setLoginId] = useState<number>()
   const showLogin = useCallback(() => setLoginId(++dialogOpens.current), [])
   const [settings, setSettings] = useState<AppSettings>()
+  const [muteUnavailable, setMuteUnavailable] = useState(false)
   const [savingSettings, setSavingSettings] = useState(false)
   const [settingsId, setSettingsId] = useState<number>()
   const [settingsSection, setSettingsSection] = useState<SettingsSection>()
@@ -186,7 +187,11 @@ export default function App() {
   const changeFocus = useCallback((roomId: number, on: boolean) => switchFocus(on ? roomId : undefined), [switchFocus])
   useEffect(() => window.api.history.onError((message) => toast(message)), [])
   useEffect(() => window.api.ledger.onError((message) => toast(message)), [])
-  useEffect(() => { window.api.settings.get().then(setSettings).catch((err) => toast(`读取设置失败：${errorMessage(err)}`)) }, [])
+  useEffect(() => { window.api.settings.get().then(({ muteShortcutUnavailable, ...current }) => {
+    setSettings(current)
+    setMuteUnavailable(!!muteShortcutUnavailable)
+    if (muteShortcutUnavailable) toast('静音快捷键不可用，请在设置中更换', 'error')
+  }).catch((err) => toast(`读取设置失败：${errorMessage(err)}`)) }, [])
   /** All rooms at once; rooms set on their own follow it again. */
   const toggleHistory = async () => {
     if (!settings || savingSettings) return
@@ -910,7 +915,11 @@ export default function App() {
 
         {ledgerId !== undefined && <LedgerPanel key={`${selfUid}:${ledgerId}`} uid={selfUid} onClose={() => setLedgerId(undefined)} />}
         {historyToolsId !== undefined && <HistoryToolsPanel key={historyToolsId} onClose={() => setHistoryToolsId(undefined)} />}
-        {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} preferences={preferences} theme={preference} appliedTheme={appliedTheme} palette={palette} onPalette={choosePalette} section={settingsSection} onSettingsChange={setSettings} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system'); choosePalette(readPalette()) }} onSave={async (patch,display) => { setSettings(await window.api.settings.update(patch));updateDisplay(display) }} onReplayGuide={replayGuide} />}
+        {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} muteUnavailable={muteUnavailable} preferences={preferences} theme={preference} appliedTheme={appliedTheme} palette={palette} onPalette={choosePalette} section={settingsSection} onSettingsChange={setSettings} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system'); choosePalette(readPalette()) }} onSave={async (patch,display) => {
+          setSettings(await window.api.settings.update(patch))
+          if (patch.muteShortcut !== undefined) setMuteUnavailable(false)
+          updateDisplay(display)
+        }} onReplayGuide={replayGuide} />}
         </Suspense>
         {/* Waits for the login state, which decides whether the login step is shown. */}
         {roomMenu && rooms.some(room => room.info.roomId === roomMenu.roomId) && <ContextMenu x={roomMenu.x} y={roomMenu.y} label="直播间操作" onClose={closeRoomMenu} items={[
