@@ -80,7 +80,7 @@ test('every setting is read, saved and checked from the one table', async () => 
   const file = join(dir, 'settings.json')
   const every: Required<AppSettings> = { saveDanmaku: true, blockLotteryDanmaku: false, recordRooms: { 7: false }, saveIntervalSeconds: 120,
     liveReminders: { ...DEFAULT_SETTINGS.liveReminders, enabled: true }, dynamicReminders: { ...DEFAULT_SETTINGS.dynamicReminders, enabled: true },
-    liveMessageLimit: 2000, playbackMode: 'multi-mix', playbackLimit: null, backgroundFullSpeed: true, historyKeepDays: 90,
+    liveMessageLimit: 2000, playbackMode: 'multi-mix', playbackLimit: null, backgroundFullSpeed: true, muteShortcut: 'Control+Alt+M', historyKeepDays: 90,
     historyKeepRooms: { 7: 30 }, checkUpdates: false, updateSource: 'cnb' }
   expect([...SETTING_KEYS].sort()).toEqual(Object.keys(every).sort())
   await writeFile(file, JSON.stringify(every))
@@ -88,7 +88,7 @@ test('every setting is read, saved and checked from the one table', async () => 
   await store.load()
   expect(store.get()).toEqual(every)
   const wrong: Record<keyof AppSettings, unknown> = { saveDanmaku: 1, blockLotteryDanmaku: 'yes', recordRooms: { x: 1 }, saveIntervalSeconds: 1,
-    liveReminders: { enabled: 'on' }, dynamicReminders: { enabled: 'on' }, liveMessageLimit: 10, playbackMode: 'all', playbackLimit: 0, backgroundFullSpeed: 'on',
+    liveReminders: { enabled: 'on' }, dynamicReminders: { enabled: 'on' }, liveMessageLimit: 10, playbackMode: 'all', playbackLimit: 0, backgroundFullSpeed: 'on', muteShortcut: 'M',
     historyKeepDays: -1, historyKeepRooms: { 7: -1 }, checkUpdates: 'daily', updateSource: 'ftp' }
   for (const [key, value] of Object.entries(wrong)) await expect(store.update({ [key]: value } as never), key).rejects.toThrow('部分设置项数值超出范围')
   // As before the table: `undefined` means "not given", except where an explicit one was always refused.
@@ -106,7 +106,7 @@ test('every setting is read, saved and checked from the one table', async () => 
 
 test('settings transfer decides every setting; what deletes records or belongs to this computer stays behind', () => {
   expect(Object.keys(SETTINGS_TRANSFER).sort()).toEqual([...SETTING_KEYS].sort())
-  const patch = settingsPatch({ saveDanmaku: true, historyKeepDays: 30, historyKeepRooms: { 1: 7 }, backgroundFullSpeed: true, checkUpdates: true, updateSource: 'cnb', recordRooms: { 1: true } })
+  const patch = settingsPatch({ saveDanmaku: true, historyKeepDays: 30, historyKeepRooms: { 1: 7 }, backgroundFullSpeed: true, muteShortcut: 'Control+Alt+M', checkUpdates: true, updateSource: 'cnb', recordRooms: { 1: true } })
   expect(patch).toEqual({ saveDanmaku: true })
 })
 

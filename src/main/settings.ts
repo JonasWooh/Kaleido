@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS, MAX_RECORD_ROOMS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE
 import { normalizeLiveReminders, validLiveReminders } from '../shared/live'
 import { copyDynamicReminders, normalizeDynamicReminders, validDynamicReminders } from '../shared/dynamics'
 import { validLiveMessageLimit } from '../shared/messageMemory'
+import { validMuteShortcut } from '../shared/muteShortcut'
 import { validPlaybackLimit, validPlaybackMode } from '../shared/player'
 
 const DEFAULTS = DEFAULT_SETTINGS
@@ -40,6 +41,7 @@ const FIELDS: { readonly [K in keyof AppSettings]-?: Field } = {
   playbackMode: { valid: validPlaybackMode },
   playbackLimit: { valid: validPlaybackLimit },
   backgroundFullSpeed: { valid: isBoolean },
+  muteShortcut: { valid: key => validMuteShortcut(key, process.platform === 'darwin'), strict: true },
   historyKeepDays: { valid: validHistoryKeepDays },
   historyKeepRooms: { valid: validHistoryKeepRooms, copy: copyMap },
   checkUpdates: { valid: isBoolean },

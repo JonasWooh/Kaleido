@@ -131,6 +131,16 @@ module.exports = async ({ ui, win, data, join, send }) => {
         for (const tab of await ui.evaluate('[...document.querySelectorAll("[data-settings-tab]")].map(b=>b.dataset.settingsTab)')) {
           await ui.click(`[data-settings-tab=${tab}]`); await ui.wait(`document.querySelector("[data-settings-tab=${tab}]").getAttribute("aria-selected")==="true"`)
           await check('dialog[open] .settings-modal', `${at} settings ${tab}`)
+          if (tab === 'shortcuts') {
+            await ui.fill('[aria-label=静音组合键]', 'Control+Alt+Shift', 'HTMLSelectElement')
+            await ui.fill('[aria-label=静音按键]', 'F12', 'HTMLSelectElement')
+            await check('dialog[open] .settings-modal', `${at} mute shortcut`)
+            await ui.fill('[aria-label=静音组合键]', 'Control+Shift', 'HTMLSelectElement')
+            await ui.fill('[aria-label=静音按键]', '1', 'HTMLSelectElement')
+            await ui.wait('document.querySelector(".settings-modal .primary")?.disabled && document.querySelector(".mute-shortcut + .error")')
+            await check('dialog[open] .settings-modal', `${at} mute conflict`)
+            await ui.fill('[aria-label=静音组合键]', '', 'HTMLSelectElement')
+          }
           if (tab === 'storage') {
             await ui.click('[aria-label="清理房间 1 的历史"]')
             await check('.archive-room-list', `${at} delete records`)

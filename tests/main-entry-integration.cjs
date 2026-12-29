@@ -1,5 +1,5 @@
 // Exercise production wiring with a fresh profile, a real renderer and no desktop or Bilibili access.
-const { app, BaseWindow, BrowserWindow, dialog, ipcMain, Notification, safeStorage, session } = require('electron')
+const { app, globalShortcut, BaseWindow, BrowserWindow, dialog, ipcMain, Notification, safeStorage, session } = require('electron')
 const { mkdirSync, writeFileSync, readFileSync, existsSync } = require('node:fs')
 const { join } = require('node:path')
 const assert = require('node:assert/strict')
@@ -12,7 +12,15 @@ app.setPath('sessionData', dir)
 app.disableHardwareAcceleration()
 process.env.ELECTRON_RENDERER_URL = process.env.KALEIDO_SMOKE_URL
 process.env.NODE_ENV = 'development'
-writeFileSync(join(dir, 'settings.json'), JSON.stringify({ saveIntervalSeconds: 17, playbackMode: 'multi-mix', playbackLimit: 6 }))
+// No test accelerator is registered with the desktop.
+const keys = new Map()
+globalShortcut.register = (key, callback) => {
+  if (keys.has(key) || key === 'Control+Alt+K') return false
+  keys.set(key, callback)
+  return true
+}
+globalShortcut.unregister = key => keys.delete(key)
+writeFileSync(join(dir, 'settings.json'), JSON.stringify({ muteShortcut: 'Control+Alt+K', saveIntervalSeconds: 17, playbackMode: 'multi-mix', playbackLimit: 6 }))
 // A move to another folder asked for in the last run: the start copies the records there off the main thread while the
 // window comes up (storage.ts `stageRecords`), and nothing opens the database before they are in place.
 const recordsDir = join(process.env.KALEIDO_TEST_DIR, 'main-entry-records')
@@ -151,6 +159,23 @@ app.whenReady().then(async () => {
   await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")')
   assert.deepEqual(settingsUpdates.at(-1), { blockLotteryDanmaku: false })
   assert.equal((await ui.evaluate('window.api.settings.get()')).blockLotteryDanmaku, false)
+
+  assert.equal((await ui.evaluate('window.api.settings.get()')).muteShortcutUnavailable, true)
+  await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=shortcuts]')
+  await ui.wait('document.querySelector(".settings-body .error")?.textContent.includes("保存重试")')
+  const chooseKey = key => ui.fill('[aria-label=静音按键]', key, 'HTMLSelectElement')
+  await chooseKey('M')
+  await ui.button('.settings-modal', '保存'); await ui.wait('!document.querySelector(".settings-modal")')
+  assert.deepEqual(settingsUpdates.at(-1), { muteShortcut: 'Control+Alt+M' })
+  assert.equal(keys.has('Control+Alt+M'), true)
+  keys.get('Control+Alt+M')()
+  await ui.click('[aria-label=打开设置]'); await ui.click('[data-settings-tab=shortcuts]')
+  await chooseKey('K')
+  await ui.button('.settings-modal', '保存')
+  await ui.wait('document.querySelector(".settings-save-error")?.textContent.includes("不可用")')
+  assert.equal((await ui.evaluate('window.api.settings.get()')).muteShortcut, 'Control+Alt+M')
+  assert.equal(keys.has('Control+Alt+M'), true)
+  await ui.button('.settings-modal', '取消'); await ui.wait('!document.querySelector(".settings-modal")')
 
   // Use the production IPC and notification object without ever showing a desktop alert.
   const release = await ui.evaluate('window.api.appWindow.checkUpdate("https://github.com/JonasWooh/Kaleido")')
@@ -348,11 +373,13 @@ app.whenReady().then(async () => {
   completed = true
   win.close() // Uses the real close -> before-quit -> archive close -> ledger close path.
 }).catch(fail)
+app.on('quit', () => { if (completed) assert.equal(keys.has('Control+Alt+M'), false) })
 app.on('will-quit', () => {
   clearTimeout(timeout)
   assert(completed, 'the app must not quit before all checks finish')
   const settings = JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))
   assert.equal(settings.saveIntervalSeconds, 19)
+  assert.equal(settings.muteShortcut, 'Control+Alt+M')
   assert.equal(settings.blockLotteryDanmaku, false)
   assert(existsSync(join(recordsDir, 'history.sqlite')) && !existsSync(join(dir, 'history.sqlite')))
   assert(existsSync(join(dir, 'ledger.sqlite')))

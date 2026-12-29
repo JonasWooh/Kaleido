@@ -1,3 +1,4 @@
+import { muteKeys, muteModifiers, validMuteShortcut } from '@shared/muteShortcut'
 import { StorageUsage } from './StorageUsage'
 import type { AppSettings } from '@shared/types'
 import { HISTORY_KEEP_DAYS, MIN_SAVE_INTERVAL_SECONDS, MAX_SAVE_INTERVAL_SECONDS, keepChangeRemoves } from '@shared/settings'
@@ -53,8 +54,8 @@ const parseUsers = (value: string) => value.split('\n').map(s => s.trim()).filte
 const parseWords = (value: string): string[] => value.split('\n').map(s => s.trim()).filter(Boolean)
 const knownUsers = (list: ReturnType<typeof parseUsers>) => list.filter((u): u is { uid: number; name: string } => !!u)
 
-export function SettingsDialog({ settings, preferences, theme, appliedTheme, palette, section: requested, onTheme, onPalette, onSave, onImported, onSettingsChange, onReplayGuide, onClose }: {
-  settings: AppSettings; preferences: DisplayPreferences; theme: ThemePreference; onTheme: (value: ThemePreference) => void
+export function SettingsDialog({ settings, muteUnavailable, preferences, theme, appliedTheme, palette, section: requested, onTheme, onPalette, onSave, onImported, onSettingsChange, onReplayGuide, onClose }: {
+  settings: AppSettings; muteUnavailable: boolean; preferences: DisplayPreferences; theme: ThemePreference; onTheme: (value: ThemePreference) => void
   /** What the window is showing right now: `theme` may be "follow the system". */
   appliedTheme: Theme
   palette: PaletteId; onPalette: (value: PaletteId) => void
@@ -74,6 +75,9 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
   const [restorePlayers, setRestorePlayers] = useState(preferences.restorePlayers)
   const [mentions, setMentions] = useState(preferences.highlightMentions)
   const [alerts, setAlerts] = useState(preferences.highlightAlerts)
+  const [muteKey, setMuteKey] = useState(settings.muteShortcut ?? null)
+  const modifiers = muteKey?.slice(0, muteKey.lastIndexOf('+')) ?? ''
+  const keyName = muteKey?.slice(muteKey.lastIndexOf('+') + 1) ?? 'M'
   const [fullSpeed, setFullSpeed] = useState(settings.backgroundFullSpeed === true)
   const [sentLimit, setSentLimit] = useState(String(preferences.sentHistoryLimit))
   const [enabled, setEnabled] = useState(settings.saveDanmaku)
@@ -144,13 +148,14 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
     appearance: customBubble && !validBubbleColor(bubbleColor),
     chat: (merge && !validMerge) || (ticker && !validTicker) || (giftMode === 'threshold' && inlineMinGold === undefined) || !validSentLimit,
     filters: !validRules,
+    shortcuts: !validMuteShortcut(muteKey, onMac()),
     reminders: !validPoll || !validDynamicPoll,
     storage: !validInterval || !validMessageLimit,
   }
   const valid = !Object.values(problems).some(Boolean)
   // Everything 保存 writes, as typed. Esc or a click on the backdrop with any of it changed asks first (取消 does not:
   // it says what it does). Compared only when asked to close, so typing costs nothing.
-  const draft = [blockedWords, blockedPeople, markedWords, markedPeople, chatFont, compact, showTime, restorePlayers, systemPause, mentions, alerts, fullSpeed,
+  const draft = [blockedWords, blockedPeople, markedWords, markedPeople, chatFont, compact, showTime, restorePlayers, systemPause, mentions, alerts, fullSpeed, muteKey,
     sentLimit, enabled, blockLotteryDanmaku, seconds, keepDays, messageLimit, hints, merge, mergeSeconds, minCount, maxGap, giftMode, giftThreshold,
     ticker, tickerFree, tickerSeconds, lotteryIcon, lotteryPopup, customBubble, bubbleColor, reminders, pollSeconds, dynamicReminders, dynamicPoll]
   const [openedDraft] = useState(() => JSON.stringify(draft))
@@ -198,6 +203,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
     setBusy(true); setError(undefined)
     try {
       const patch: Partial<AppSettings> = {}
+      if (muteKey !== (settings.muteShortcut ?? null) || (muteUnavailable && section === 'shortcuts')) patch.muteShortcut = muteKey
       if (enabled !== settings.saveDanmaku) patch.saveDanmaku = enabled
       if (canBlockLotteryDanmaku && blockLotteryDanmaku !== settings.blockLotteryDanmaku) patch.blockLotteryDanmaku = blockLotteryDanmaku
       if (interval !== settings.saveIntervalSeconds) patch.saveIntervalSeconds = interval
@@ -445,6 +451,23 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             <HistoryManager keepDays={settings.historyKeepDays ?? 0}/>
           </>}
 
+          {section === 'shortcuts' && <section className="settings-group">
+            <h4>全局静音与恢复</h4>
+            <div className="mute-shortcut" role="group" aria-label="全局静音与恢复">
+              <select aria-label="静音组合键" disabled={busy} value={modifiers}
+                onChange={e => { setMuteKey(e.target.value ? e.target.value + '+' + keyName : null); setError(undefined) }}>
+                <option value="">不启用</option>
+                {muteModifiers(onMac()).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              {modifiers && <select aria-label="静音按键" disabled={busy} value={keyName}
+                onChange={e => { setMuteKey(modifiers + '+' + e.target.value); setError(undefined) }}>
+                {muteKeys.map(key => <option key={key} value={key}>{key}</option>)}
+              </select>}
+            </div>
+            {problems.shortcuts ? <p className="error" role="alert">与已有快捷键冲突，请换一组按键</p>
+              : muteUnavailable && muteKey === settings.muteShortcut ? <p className="error" role="alert">快捷键不可用。换一组按键或保存重试</p>
+              : <p className="hint">切到其他应用也生效。再按一次恢复收听</p>}
+          </section>}
           {section === 'shortcuts' && <section className="settings-group settings-shortcuts">
             <dl className="shortcut-list">{shortcutList().map(([keys, action]) => <div key={keys}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></div>)}</dl>
           </section>}
@@ -462,7 +485,7 @@ export function SettingsDialog({ settings, preferences, theme, appliedTheme, pal
             <span className="settings-keep-confirm" role="status">早于 {asking.days} 天的记录会被删除，无法恢复{asking.count === undefined ? '' : asking.count === null ? '（原记录盘未连接，连接后也会删除）' : `（现有 ${asking.count.toLocaleString('zh-CN')} 条）`}</span>
             <ConfirmActions label="缩短记录保留时间" action="确认保存" onCancel={stopAsking} onConfirm={() => void save(true)}/>
           </> : <>
-            {!valid && <span className="settings-invalid" role="status">请先修改左侧标记的项目</span>}
+            {!valid && <span className="settings-invalid" role="status">请先修改标记的项目</span>}
             <button type="button" ref={cancel} disabled={busy} onClick={close}>{section === 'transfer' ? '关闭' : '取消'}</button>
             {section !== 'transfer' && <button type="button" ref={saveButton} className="primary" disabled={!valid || busy} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button>}
           </>}

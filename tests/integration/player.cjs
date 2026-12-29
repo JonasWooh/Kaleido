@@ -992,6 +992,16 @@ module.exports = async context => {
   await ui.wait(`${video(201)}.muted && ${video(202)}.muted`)
   await ui.evaluate('window.api.player.muteAll(true)')
   await ui.wait(`!${video(201)}.muted && !${video(202)}.muted`)
+  // Start in the background via the global command. No pause, new connection or focus change.
+  await ui.evaluate('window.beforeMuteFocus = document.activeElement; void 0')
+  const beforeMute = connections()
+  views.toggleMuteAll()
+  await ui.wait(`${video(201)}.muted && ${video(202)}.muted && !${video(201)}.paused && !${video(202)}.paused`)
+  views.toggleMuteAll()
+  await ui.wait(`!${video(201)}.muted && !${video(202)}.muted`)
+  assert.equal(await ui.evaluate('window.beforeMuteFocus === document.activeElement'), true)
+  await ui.evaluate('delete window.beforeMuteFocus; void 0')
+  assert.equal(connections(), beforeMute)
   // In the picture window the room's own element goes on sounding; the window's mirror is silent.
   await ui.click(second + ' [aria-label=小窗播放]')
   await until(() => views.state(202).variant === 'popout' && Boolean(context.popoutChild()), 'second room moves to picture window')

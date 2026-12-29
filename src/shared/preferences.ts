@@ -82,6 +82,7 @@ export const SETTINGS_TRANSFER: { readonly [K in keyof AppSettings]-?: boolean }
   historyKeepRooms: false,
   // Properties of this computer and its network.
   backgroundFullSpeed: false,
+  muteShortcut: false,
   checkUpdates: false,
   updateSource: false,
 }
