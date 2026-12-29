@@ -11,6 +11,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { PlayerSurface } from './PlayerSurface'
 import { PlaybackMenu } from './PlaybackMenu'
 import { PopMenu } from './PopMenu'
+import { WallPeek, WALL_HOLD_MS } from './wallPeek'
 import { addLayoutMotion } from './playerLayout'
 import { playerCommand, usePlayback } from './usePlayback'
 import { errorMessage, toast } from './toasts'
@@ -351,6 +352,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   }, [hidden])
   const pickedByPointer = useRef(false)
   const cancelGesture = useRef<(() => void) | undefined>(undefined)
+  const [peek] = useState(() => new WallPeek())
   const arrangeTimer = useRef<number | undefined>(undefined)
   const idleTimer = useRef<number | undefined>(undefined)
   const preferences = useWallPreferences()
@@ -384,7 +386,6 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
   }, [])
 
   useEffect(() => () => {
-    cancelGesture.current?.()
     window.clearTimeout(arrangeTimer.current)
     window.clearTimeout(idleTimer.current)
     window.clearTimeout(revealTimer.current)
@@ -421,6 +422,12 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     return wallView(tiles, room => shown.has(room))
   }, [tiles, visibleKey])
   const freeLayout = useMemo(() => view ? layoutWallTiles(view.node, size.width, size.height) : undefined, [view, size.width, size.height])
+
+  // A release can happen outside the window, or after this layout has been replaced.
+  useLayoutEffect(() => () => {
+    cancelGesture.current?.()
+    peek.reset()
+  }, [peek, hidden, size, visibleKey, preferences.layout, tiles])
 
   const gridRectangles = useMemo(() => free ? [] : wallLayout({ count: visibleRooms.length, width: size.width, height: size.height, kind: preferences.layout }),
     [free, visibleRooms.length, size.width, size.height, preferences.layout])
@@ -596,16 +603,26 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
 
   const startMove = useCallback((roomId: number, event: ReactPointerEvent<HTMLDivElement>) => {
     const now = latest.current, element = grid.current
-    if (event.button !== 0 || !element || now.placed.size < 2 || isInteractive(event.target)) return
+    if (event.button !== 0 || !event.isPrimary || !element || now.placed.size < 2 || isInteractive(event.target) ||
+      (event.target instanceof Element && event.target.closest('.live-player-bar')) || document.fullscreenElement) return
     if (now.free && (!now.tiles || !now.freeLayout || now.freeLayout.rooms.size < 2)) return
     // A new press ends anything left over, e.g. a press whose release happened outside the window.
     cancelGesture.current?.()
+    peek.reset()
     const tile = event.currentTarget, pointerId = event.pointerId
     const freeMode = now.free, base = now.tiles, layout = freeMode ? now.freeLayout!.rooms : now.placed, { width, height } = now.size
     const shown = new Set(now.visibleKey.split(',').map(Number))
     const origin = element.getBoundingClientRect()
     const startX = event.clientX, startY = event.clientY
     let x = startX, y = startY, started = false, frame = 0
+    let release: (() => void) | undefined
+    const hold = window.setTimeout(() => {
+      if (started || !root.current || latest.current.hidden) return
+      release = peek.show(tile, element, onCancel)
+      if (!release) return
+      root.current.dataset.gesture = 'peek'
+      try { tile.setPointerCapture(pointerId) } catch { /* A synthetic pointer has no native capture. */ }
+    }, WALL_HOLD_MS)
     let drop: WallDrop | undefined
 
     const preview = (next: WallDrop): WallRect | undefined => {
@@ -634,10 +651,11 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     }
     const schedule = (): void => { if (!frame) frame = requestAnimationFrame(draw) }
     const onMove = (e: PointerEvent): void => {
-      if (e.pointerId !== pointerId) return
+      if (e.pointerId !== pointerId || release) return
       x = e.clientX; y = e.clientY
       if (!started) {
         if (Math.hypot(x - startX, y - startY) < DRAG_START) return
+        window.clearTimeout(hold)
         started = true
         try { tile.setPointerCapture(pointerId) } catch { /* The pointer may already be gone. */ }
         if (root.current) root.current.dataset.gesture = 'move'
@@ -646,17 +664,22 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
       schedule()
     }
     const finish = (commit: boolean): void => {
+      window.clearTimeout(hold)
+      tile.removeEventListener('lostpointercapture', lost)
+      window.removeEventListener('pagehide', onCancel)
+      document.removeEventListener('visibilitychange', onCancel)
       cancelAnimationFrame(frame)
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onCancel)
+      window.removeEventListener('pointercancel', pointerCancel)
       window.removeEventListener('blur', onCancel)
       window.removeEventListener('keydown', onKey, true)
       cancelGesture.current = undefined
-      if (!started) return
+      if (!started && !release) return
       if (tile.hasPointerCapture(pointerId)) tile.releasePointerCapture(pointerId)
       if (root.current) delete root.current.dataset.gesture
-      setMoving(undefined)
+      if (release) release()
+      else setMoving(undefined)
       if (commit) swallowNextClick()
       else swallowReleaseClick(pointerId)
       if (!commit || !drop) return
@@ -670,18 +693,23 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
       finish(true)
     }
     const onCancel = (): void => finish(false)
+    const pointerCancel = (e: PointerEvent) => { if (e.pointerId === pointerId) finish(false) }
+    const lost = (e: PointerEvent) => { if (e.pointerId === pointerId && e.target === tile) finish(false) }
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || !started) return
+      if (e.key !== 'Escape' || (!started && !release)) return
       e.preventDefault(); e.stopPropagation()
       finish(false)
     }
     cancelGesture.current = onCancel
+    tile.addEventListener('lostpointercapture', lost)
+    window.addEventListener('pagehide', onCancel)
+    document.addEventListener('visibilitychange', onCancel)
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onCancel)
+    window.addEventListener('pointercancel', pointerCancel)
     window.addEventListener('blur', onCancel)
     window.addEventListener('keydown', onKey, true)
-  }, [arrange, swapPlaces])
+  }, [arrange, swapPlaces, peek])
 
   function startResize(gutter: WallGutter, event: ReactPointerEvent<HTMLDivElement>): void {
     const now = latest.current, element = grid.current
@@ -792,6 +820,40 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     if (next) arrange(() => updateWallPreferences({ tiles: next }))
   }
 
+  function peekSelected(): void {
+    const element = grid.current, wall = root.current
+    const tile = element?.querySelector<HTMLElement>('.wall-tile.is-selected')
+    if (!tile || !wall || !element || cancelGesture.current || !movable) return
+    const finish = () => {
+      if (cancelGesture.current !== finish) return
+      cancelGesture.current = undefined
+      window.removeEventListener('keyup', up, true)
+      window.removeEventListener('keydown', down, true)
+      window.removeEventListener('blur', finish)
+      window.removeEventListener('pagehide', finish)
+      window.removeEventListener('pointerdown', finish, true)
+      document.removeEventListener('visibilitychange', finish)
+      delete wall.dataset.gesture
+      release?.()
+    }
+    const release = peek.show(tile, element, finish)
+    if (!release) return
+    const up = (e: KeyboardEvent) => { if (e.code === 'Space') finish() }
+    const down = (e: KeyboardEvent) => {
+      if (e.code === 'Space') { e.preventDefault(); return }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation() }
+      finish()
+    }
+    wall.dataset.gesture = 'peek'
+    cancelGesture.current = finish
+    window.addEventListener('keyup', up, true)
+    window.addEventListener('keydown', down, true)
+    window.addEventListener('blur', finish)
+    window.addEventListener('pagehide', finish)
+    window.addEventListener('pointerdown', finish, true)
+    document.addEventListener('visibilitychange', finish)
+  }
+
   function onKeyDown(event: ReactKeyboardEvent<HTMLElement>): void {
     if (event.defaultPrevented || event.nativeEvent.isComposing) return
     // Only the focused, read-only explanation passes keys through. Its retry button and any other popover keep theirs.
@@ -829,6 +891,12 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
       if (from === undefined || to === undefined || from === to) return
       if (!free) swapPlaces(from, to)
       else if (tiles) arrange(() => updateWallPreferences({ tiles: swapWallRooms(tiles, from, to) }))
+      return
+    }
+
+    if (plainKey && event.code === 'Space' && event.target === root.current) {
+      event.preventDefault()
+      if (!event.repeat) peekSelected()
       return
     }
 
@@ -967,6 +1035,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
     ref={root}
     className="monitor-wall"
     aria-label="监控室"
+    aria-description={movable ? '长按画面或按住空格临时放大，松开恢复' : undefined}
     aria-hidden={hidden}
     hidden={hidden}
     tabIndex={-1}

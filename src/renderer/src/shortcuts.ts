@@ -17,6 +17,7 @@ export const shortcutList = (): [keys: string, action: string][] => [
   [keyLabel('wall'), '进入或退出监控室'],
   [keyLabel('dynamics'), '打开或关闭收藏动态'],
   ['监控室：1…9 / 方向键 / Enter / F', '切换声音、移动选择、进入聚焦、全屏'],
+  ['监控室：按住空格', '临时放大选中画面，也可长按画面'],
   ['监控室：Shift+方向键', '和相邻格子换位（一大多小里换到大画面）'],
   [`监控室：T / ${keyLabel('composer')}`, '在选中的格子、第 1–9 个格子里发弹幕'],
   ['回看进度条：← / → / Home / End', '后退或前进 5 秒、到开头、回到最新'],

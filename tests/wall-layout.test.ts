@@ -1,3 +1,4 @@
+import { peekScale } from '../src/renderer/src/wallPeek'
 import { expect, test } from 'bun:test'
 import { orderWallRooms, parseWallOrder, swapWallOrder, wallLayout, type WallLayoutInput, type WallRect } from '../src/shared/wallLayout'
 
@@ -101,4 +102,16 @@ test('the wall order puts dragged rooms first and keeps new rooms in column orde
   expect(swapWallOrder([1, 2, 3], 1, 9)).toEqual([1, 2, 3])
   expect(parseWallOrder([3, 1, 2])).toEqual([3, 1, 2])
   for (const bad of [null, 'x', [], [1, 1], [0], [1.5], ['1'], Array.from({ length: 65 }, (_, i) => i + 1)]) expect(parseWallOrder(bad)).toBeUndefined()
+})
+
+test('hold-to-enlarge fits the picture itself in the grid at the same aspect ratio, even in a thin tile', () => {
+  const grid = { width: 1320, height: 840 }
+  for (const [width, height] of [[1920, 1080], [1080, 1920], [801, 131], [800, 800]]) {
+    for (const tile of [{ width: 90, height: 800 }, { width: 600, height: 48 }, { width: 240, height: 132 }]) {
+      const factor = peekScale(tile, grid, { width, height }) * Math.min(tile.width / width, tile.height / height)
+      expect(factor).toBeCloseTo(Math.min((grid.width - 24) / width, (grid.height - 24) / height))
+    }
+  }
+  expect(peekScale(grid, grid, { width: 1920, height: 1080 })).toBe(1)
+  expect(peekScale(grid, grid, { width: 0, height: 0 })).toBe(1)
 })
