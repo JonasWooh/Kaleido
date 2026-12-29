@@ -30,7 +30,7 @@ const source = [
   [/^renderer\/src\/(liveReply|ImportantPanel|MessageActions|MessageMenu|DanmakuInput|drafts|sendEcho)\.tsx?$|^main\/(bili\/danmaku|room-replies)\.ts$/, ['live-reply']],
   [/^renderer\/src\/(ImportantPanel|importantMessages|highlightAlerts|useRooms)\.tsx?$|^shared\/display\.ts$/, ['important']],
   [/^renderer\/src\/(SleepTimerForm|PlaybackMenu)\.tsx$|^shared\/sleep\.ts$/, ['sleep']],
-  [/^renderer\/src\/MonitorWall\.tsx$|^shared\/wallAdmission\.ts$/, ['wall']],
+  [/^renderer\/src\/(MonitorWall\.tsx|wallPeek\.ts)$|^shared\/wallAdmission\.ts$/, ['wall']],
   [/^main\/update-/, ['egg']],
   [/^renderer\/src\/(SettingsAbout|automaticUpdates|UpdateNotice|updateDownload)\./, ['egg']],
   [/^main\/(bili\/revenue(-api)?|payment-consent|sc-reservations)\.ts$/, ['payment']],

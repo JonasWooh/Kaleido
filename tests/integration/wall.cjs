@@ -91,4 +91,114 @@ async function checkSwap({ win, views, ui, faults, roomConnections, upstreamActi
   assert.deepEqual([roomConnections.get(201), roomConnections.get(202)], original)
   assert.ok(await ui.evaluate(`window.keptPictures[0]===${video(201)} && window.keptPictures[1]===${video(202)}`))
   if (process.env.KALEIDO_UI_SHOTS) await shot(ui, 'wall-replaced')
+  // The new stream may be in its deliberate startup hold after presenting the first
+  // frame. Start counting interruptions only once all three have left that hold.
+  await until(() => playingIds().every(id => {
+    const state = views.uiState(id)
+    return state?.buffer && !state.starting
+  }), 'all three players have started their clocks')
+  await checkPeek({ win, ui, heard, playingIds, roomConnections, upstreamActive })
+}
+
+async function checkPeek({ win, ui, heard, playingIds, roomConnections, upstreamActive }) {
+  const mouse = (type, point) => win.webContents.sendInputEvent({ type, ...point, ...(type === 'mouseMove' ? {} : { button: 'left', clickCount: 1 }) })
+  const wall = 'document.querySelector(".monitor-wall")'
+  const active = 'document.querySelector(".wall-tile[data-peek=open]")'
+  const atRest = '!document.querySelector(".wall-tile[data-peek], .wall-grid[data-peeking], .monitor-wall[data-gesture]")'
+  const key = (type, code) => ui.evaluate(`${wall}.dispatchEvent(new KeyboardEvent('${type}',{key:'${code === 'Space' ? ' ' : code}',code:'${code}',bubbles:true,cancelable:true}));void 0`)
+  const live = '[...document.querySelectorAll(".wall-tile video")].filter(v=>v.closest(".phase-playing"))'
+  const before = [...roomConnections]
+  const geometry = () => ui.evaluate(`[...document.querySelectorAll('.wall-tile')].map(t=>[t.dataset.roomId,t.classList.contains('is-main'),t.offsetLeft,t.offsetTop,t.offsetWidth,t.offsetHeight])`)
+  const layout = async value => {
+    await ui.fill('.wall-layout-choice select', value, 'HTMLSelectElement')
+    await ui.wait(`document.querySelector('.wall-layout-choice select').value==='${value}'`)
+    await ui.settled('.wall-tile')
+  }
+  const target = id => `document.querySelector('.wall-tile[data-room-id="${id}"]')`
+  const start = async (id = 202) => {
+    const point = await ui.evaluate(`(()=>{const r=${target(id)}.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)
+    mouse('mouseMove', point); mouse('mouseDown', point)
+    return point
+  }
+  const check = async initial => {
+    await ui.wait(atRest)
+    await ui.frames()
+    assert.deepEqual(await geometry(), initial, 'original wall layout and main tile')
+    assert.deepEqual(heard(), [201])
+    assert.deepEqual(playingIds(), [201, 202, 205])
+    assert.deepEqual([...roomConnections], before, 'no new stream for a preview')
+    assert.equal(upstreamActive(), 5)
+    assert.deepEqual(await ui.evaluate(`window.peekVideos.map(({id,v,pauses})=>[id,
+      v===document.querySelector('.wall-tile[data-room-id="'+id+'"] video'),v.paused,pauses])`),
+      [201,202,205].map(id=>[id,true,false,0]), 'same unpaused videos, including while the preview was open')
+  }
+  await ui.wait(`${live}.every(v=>!v.paused)`)
+  await ui.evaluate(`window.peekVideos=${live}.map(v=>{
+    const watch={v,id:Number(v.closest('.wall-tile').dataset.roomId),pauses:0}
+    v.addEventListener('pause',()=>watch.pauses++)
+    return watch
+  }).sort((a,b)=>a.id-b.id);void 0`)
+  const grid = await geometry()
+  assert.equal(await ui.evaluate('window.peekVideos.length'), 3)
+  const startTime = await ui.evaluate(`${target(202)}.querySelector('video').currentTime`)
+  const point = await start()
+  await ui.wait(`${active}===${target(202)}`)
+  await ui.settled('.wall-tile[data-peek]')
+  const fit = await ui.evaluate(`(()=>{const t=${active},r=t.querySelector('video').getBoundingClientRect(),g=t.closest('.wall-grid').getBoundingClientRect(),v=t.querySelector('video')
+    const k=Math.min(r.width/v.videoWidth,r.height/v.videoHeight)
+    return [r.width>t.offsetWidth*1.1,Math.abs(r.x+r.width/2-g.x-g.width/2)<1,Math.abs(r.y+r.height/2-g.y-g.height/2)<1,
+      v.videoWidth*k<=g.width && v.videoHeight*k<=g.height,v.currentTime>${startTime}]})()`)
+  assert.deepEqual(fit, [true,true,true,true,true])
+  mouse('mouseMove', { x: point.x + 24, y: point.y + 20 })
+  if (process.env.KALEIDO_UI_SHOTS) await shot(ui, 'wall-peek')
+  mouse('mouseUp', { x: point.x + 24, y: point.y + 20 })
+  await check(grid)
+  await layout('spotlight')
+  const main = await geometry()
+  const held = await start()
+  await ui.wait(active)
+  if (process.env.KALEIDO_UI_SHOTS) await shot(ui, 'wall-peek-small')
+  await key('keydown', 'Escape')
+  await ui.wait(atRest)
+  mouse('mouseUp', held)
+  await check(main)
+  await ui.evaluate(`${wall}.focus()`)
+  await key('keydown', 'ArrowRight')
+  await key('keydown', 'Space')
+  await ui.wait(active)
+  await key('keyup', 'Space')
+  await key('keydown', 'Space')
+  await ui.wait(active)
+  await ui.evaluate("window.dispatchEvent(new Event('blur'));void 0")
+  await key('keyup', 'Space')
+  await check(main)
+  await layout('free')
+  const free = await geometry()
+  await ui.evaluate("window.addEventListener('pointerdown',e=>window.peekPointer=e.pointerId,{once:true});void 0")
+  const over = await start()
+  await ui.wait(active)
+  const cancel = id => ui.evaluate(`window.dispatchEvent(new PointerEvent('pointercancel',{pointerId:window.peekPointer+${id}}));void 0`)
+  await cancel(1)
+  assert.ok(await ui.evaluate(`!!${active}`), 'another pointer does not end the preview')
+  await cancel(0)
+  mouse('mouseUp', over)
+  await check(free)
+  const debug = win.webContents.debugger
+  debug.attach()
+  try {
+    await debug.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    const p = await start()
+    await ui.wait(active)
+    assert.equal(await ui.evaluate(`${active}.querySelector('.player-surface').getAnimations().length`), 0)
+    mouse('mouseUp', p)
+    await check(free)
+  } finally {
+    await debug.sendCommand('Emulation.setEmulatedMedia', { features: [] })
+    debug.detach()
+  }
+  const waiting = await start(204)
+  await new Promise(resolve => setTimeout(resolve, 440))
+  assert.equal(await ui.evaluate(atRest), true, 'waiting tiles cannot acquire a slot by holding')
+  mouse('mouseUp', waiting)
+  await check(free)
 }
