@@ -190,6 +190,11 @@ app.whenReady().then(async () => {
   await ui.button('.settings-modal', '取消'); await ui.wait('!document.querySelector(".settings-modal")')
   const playback = await ui.evaluate('window.api.player.playbackState()')
   assert.equal(playback.mode, 'multi-mix'); assert.equal(playback.limit, 6)
+  const timer = (await ui.evaluate('window.api.player.sleep({minutes:15,action:"stop",fade:false},null)')).sleep
+  assert.equal(timer.minutes, 15)
+  assert.match(await ui.evaluate('window.api.player.sleep(null,null).catch(error => error.message)'), /定时已变化/)
+  assert.equal((await ui.evaluate('window.api.player.playbackState()')).sleep.id, timer.id)
+  assert.equal((await ui.evaluate('window.api.player.sleep(null,'+timer.id+')')).sleep, undefined)
   await ui.evaluate('window.api.player.setMode("single")')
   await ui.evaluate('window.api.player.setLimit(4)')
   assert.equal((await ui.evaluate('window.api.settings.get()')).playbackLimit, 4)

@@ -160,6 +160,8 @@ export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageR
     relaunchQueued = true
     app.relaunch()
   }
+  const checkSleep = () => playerView.checkSleep()
+  powerMonitor.on('resume', checkSleep)
   installSessionEnd({ window: mainWindow, power: powerMonitor, closing: () => closing, flushRooms: () => rooms.flushForArchive(),
     archive, flushFiles: () => dynamicsStore.flush(),
     quit: () => { sessionEnding = true; exitConfirmed = true; app.quit() } })
@@ -182,6 +184,7 @@ export function installAppLifecycle({ mainWindow, saveSession, onClosed, onPageR
     autoSend.dispose()
     riskPlanner.dispose()
     reservations.dispose()
+    powerMonitor.off('resume', checkSleep)
     playerView.dispose()
     streams.dispose()
     overlay.dispose()

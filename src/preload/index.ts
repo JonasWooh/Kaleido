@@ -190,6 +190,7 @@ const api: BiliApi = {
     setMode: mode => invoke(IPC.playbackMode, mode),
     setLimit: limit => invoke(IPC.playbackLimit, limit),
     muteAll: restore => invoke(IPC.playbackMuteAll, restore),
+    sleep: (request, current) => invoke(IPC.playbackSleep, request, current),
     onPlaybackChanged: listener => subscribe<PlaybackState>(IPC.playbackChanged, listener),
     info: (roomId, qn, decoders, options) => invoke(IPC.playerInfo, roomId, qn, decoders, options),
     diagnostics: (roomId, knownRevision) => invoke(IPC.playerDiagnostics, roomId, knownRevision),

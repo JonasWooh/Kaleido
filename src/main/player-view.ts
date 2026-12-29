@@ -4,6 +4,7 @@ import { IPC } from '../shared/ipc'
 import type { PlaybackMode, PlaybackState, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PlayerUiState, PlayerCommand } from '../shared/player'
 import type { RoomInfo } from '../shared/types'
 import type { ShiftTimeline } from '../shared/recorder'
+import { FADE_MS, validSleep, type SleepTimer } from '../shared/sleep'
 import { PlaybackPolicy } from './playback'
 import { canEnhancePlayer } from '../shared/player'
 
@@ -27,6 +28,11 @@ export class PlayerViewService {
   private policy = new PlaybackPolicy()
   private revision = 0
   private recentRoom?: number
+  private sleep?: SleepTimer
+  private sleepSequence = 0
+  private sleepTimeout?: ReturnType<typeof setTimeout>
+  private sleepPaused = new Set<number>()
+  private fadeUntil?: number
   /** The page that plays every room, once it has said so (player-dom.ts); nothing plays without one. */
   private dom?: WebContents
   /** A page says so once, when it starts. Sessions of a round that had or gets a hosting page end first. */
@@ -42,6 +48,7 @@ export class PlayerViewService {
   }
   constructor(private readonly deps: {
     room: (id: number) => RoomInfo | undefined
+    openRooms?: () => number[]
     publish: (state: PlayerViewState) => void; publishPlayback?: (state: PlaybackState) => void
   }) {}
   /**
@@ -63,7 +70,9 @@ export class PlayerViewService {
   }
   playbackState(): PlaybackState {
     const policy = this.policy.snapshot()
-    return { mode: policy.mode, limit: this.policy.limit, canRestoreSound: this.policy.canRestoreSound, soloRoom: this.policy.soloRoom, revision: this.revision, rooms: [...this.sessions.values()].map(s => ({
+    return { ...(this.sleep ? { sleep: { ...this.sleep } } : {}),
+      ...(this.sleepPaused.size ? { sleepPaused: [...this.sleepPaused] } : {}),
+      mode: policy.mode, limit: this.policy.limit, canRestoreSound: this.policy.canRestoreSound, soloRoom: this.policy.soloRoom, revision: this.revision, rooms: [...this.sessions.values()].map(s => ({
       roomId: s.roomId, title: this.deps.room(s.roomId)?.anchorName || `直播间 ${s.roomId}`,
       playing: policy.playing.includes(s.roomId), listening: policy.listening.includes(s.roomId),
       ...(s.ui?.shift ? { replaying: true } : {}),
@@ -77,6 +86,42 @@ export class PlayerViewService {
   // Lowering the user limit governs admission; already admitted rooms retain their reconnect slot.
   get streamLimit(): number | null { return this.limit === null ? null : Math.max(this.limit, this.policy.snapshot().playing.length) }
   setLimit(limit: number | null): PlaybackState { this.policy.setLimit(limit); this.publishPlayback(); return this.playbackState() }
+  /** Replace only the timer the user saw, even when another window edits it first. */
+  setSleep(request: unknown, current: unknown): PlaybackState {
+    if (this.disposed) throw new Error('播放器已关闭')
+    if (current !== (this.sleep?.id ?? null)) throw new Error('睡眠定时已变化，请重新设置')
+    if (request !== null && !validSleep(request)) throw new Error('定时时长须为 1 到 1440 分钟')
+    this.sleep = request ? { ...request, id: ++this.sleepSequence, at: Date.now() + request.minutes * 60_000 } : undefined
+    this.checkSleep()
+    return this.playbackState()
+  }
+  /** One timeout, no polling. A system resume rechecks wall time before the next timeout. */
+  checkSleep(now = Date.now()): void {
+    if (this.disposed || (!this.sleep && !this.sleepTimeout)) return
+    clearTimeout(this.sleepTimeout)
+    this.sleepTimeout = undefined
+    const timer = this.sleep
+    const left = timer ? timer.at - now : 0
+    this.fadeUntil = timer?.fade && left > 0 && left <= FADE_MS ? timer.at : undefined
+    if (!timer || left > 0) {
+      if (timer) this.sleepTimeout = setTimeout(() => this.checkSleep(), timer.fade && left > FADE_MS ? left - FADE_MS : left)
+      this.applyPolicy()
+      return
+    }
+    this.sleep = undefined
+    if (timer.action === 'mute') { this.muteAll(); return }
+    // One admission change. Pausing room by room lets each free slot start a waiting tile before the next pause.
+    this.sleepPaused = new Set(this.deps.openRooms?.() ?? [])
+    for (const session of this.sessions.values()) {
+      const { roomId } = session
+      this.sleepPaused.add(roomId)
+      if (!session.requested) continue
+      session.resumeSound = this.policy.isSelected(roomId)
+      if (this.dom && !this.dom.isDestroyed()) this.dom.send(IPC.playerCommand, { roomId, action: 'pause' } satisfies PlayerCommand)
+      this.policy.pause(roomId)
+    }
+    this.applyPolicy()
+  }
   toggleMuteAll(): void {
     if (!this.disposed) this.muteAll(this.policy.canRestoreSound && this.policy.soloRoom === undefined)
   }
@@ -115,6 +160,7 @@ export class PlayerViewService {
     const ready = new Promise<void>((resolve, reject) => {
       incoming.replacement = { previous, undo, finish: error => error ? reject(new Error(error)) : resolve() }
     })
+    this.sleepPaused.delete(next)
     this.refused.delete(next)
     this.sessions.set(next, incoming)
     this.applyPolicy()
@@ -148,6 +194,19 @@ export class PlayerViewService {
     if (!uiWindows().some(win => win.webContents === sender)) return
     if (command.action === 'replace') return this.replace(session, command.nextRoom, sender)
     if (!session) {
+      // A waiting tile that never had a decoder before 睡眠定时 expired. Reserve just the requested room.
+      if (command.action === 'play' && !command.resume && sender === this.dom && this.sleepPaused.has(command.roomId) &&
+          this.deps.room(command.roomId)?.liveStatus === 1) {
+        const { roomId } = command
+        this.policy.open(roomId)
+        this.sleepPaused.delete(roomId)
+        const started: Session = { roomId, value: { roomId, variant: 'wall', revision: this.revision }, requested: false }
+        this.sessions.set(roomId, started)
+        this.refused.delete(roomId)
+        this.applyPolicy()
+        this.place(started)
+        return
+      }
       // Refused at the limit and shown by a window that does not place it (the overlay's controls): its 播放 asks the
       // page that places it to try again, as that page's own 播放 does.
       if (command.action === 'play' && this.refused.has(command.roomId)) player.send(IPC.playerCommand, { roomId: command.roomId, action: 'play' } satisfies PlayerCommand)
@@ -155,7 +214,7 @@ export class PlayerViewService {
     }
     // The 播放 key brings back only a room it stopped; one already playing is not started again.
     const resume = command.action === 'play' && command.resume === true
-    if (resume && session.requested) return
+    if (resume && (session.requested || this.sleepPaused.has(command.roomId))) return
     if (!['play', 'pause', 'mute', 'solo', 'catchup', 'audio', 'volume', 'quality', 'latency', 'enhancement', 'interpolation', 'compare', 'switch-line', 'codec', 'shift'].includes(command.action)) return
     if (command.action === 'shift') {
       if (typeof command.tape !== 'string' || !command.tape) return
@@ -177,6 +236,7 @@ export class PlayerViewService {
     if (!session.requested && (command.action === 'play' || toLive)) {
       // First check admission. Clear a held seek before publishing "requested" so it cannot briefly reopen that file.
       this.policy.open(command.roomId)
+      this.sleepPaused.delete(command.roomId)
       const { listening } = this.policy.snapshot()
       if ((session.ui?.shift || resume) && session.resumeSound !== undefined) {
         const selected = listening.includes(command.roomId)
@@ -218,7 +278,12 @@ export class PlayerViewService {
         if (!spec.bounds || Object.values(spec.bounds).some(n => typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 100000)) throw new Error('无效的播放器范围')
         this.surfaces.set(`${window.webContents.id}:${spec.id}`, { ...spec, window })
         if (!this.sessions.has(spec.roomId) && spec.activate) {
-          try { this.policy.open(spec.roomId) } catch (error) {
+          try {
+            if (spec.variant !== 'wall' || !this.sleepPaused.has(spec.roomId)) {
+              this.policy.open(spec.roomId)
+              this.sleepPaused.delete(spec.roomId)
+            }
+          } catch (error) {
             refusals.set(spec.roomId, { variant: spec.variant, error: error instanceof Error ? error.message : String(error) })
             throw error
           }
@@ -266,8 +331,10 @@ export class PlayerViewService {
     this.publishPlayback()
   }
   closeRoom(roomId: number): void {
+    const held = this.sleepPaused.delete(roomId)
     for (const [key, surface] of this.surfaces) if (surface.roomId === roomId) this.surfaces.delete(key)
     this.dropRefusals()
+    if (held && !this.sessions.has(roomId)) this.publishPlayback()
     this.destroySession(roomId)
   }
   /** Reconnect only an already requested player, preserving its picture, quality, sound and paused state. */
@@ -284,7 +351,11 @@ export class PlayerViewService {
       const requested = playing.includes(s.roomId), audible = listening.includes(s.roomId)
       s.requested = requested
       if (!requested && s.replacement) this.endReplacement(s)
-      if (s.value.listening !== audible || s.value.requested !== requested) { s.value = { ...s.value, listening: audible, requested }; this.publish(s) }
+      const fadeUntil = audible ? this.fadeUntil : undefined
+      if (s.value.listening !== audible || s.value.requested !== requested || s.value.fadeUntil !== fadeUntil) {
+        s.value = { ...s.value, listening: audible, requested, fadeUntil }
+        this.publish(s)
+      }
     }
     this.publishPlayback()
   }
@@ -325,6 +396,6 @@ export class PlayerViewService {
     s.value = { roomId, variant: 'column', revision: this.revision, listening: false }
     this.publish(s); this.applyPolicy()
   }
-  reset(): void { this.refused.clear(); for (const id of [...this.sessions.keys()]) this.destroySession(id); this.policy.reset(); this.publishPlayback() }
-  dispose(): void { this.disposed = true; this.surfaces.clear(); this.reset() }
+  reset(): void { this.sleepPaused.clear(); this.refused.clear(); for (const id of [...this.sessions.keys()]) this.destroySession(id); this.policy.reset(); this.publishPlayback() }
+  dispose(): void { clearTimeout(this.sleepTimeout); this.sleep = undefined; this.disposed = true; this.surfaces.clear(); this.reset() }
 }

@@ -28,14 +28,14 @@ class Win {
 }
 
 /** The main page places every picture; the overlay's page only shows one room's controls. */
-function setup({ pageTrusted = true } = {}) {
+function setup({ pageTrusted = true, open = [] as number[] } = {}) {
   const page = new Contents(1), overlay = new Contents(2)
   const pageWindow = new Win(1, page), overlayWindow = new Win(2, overlay)
   windows.length = 0
   windows.push(overlayWindow)
   if (pageTrusted) windows.push(pageWindow)
   const published: PlayerViewState[] = []
-  const service = new PlayerViewService({ publish: state => published.push(state),
+  const service = new PlayerViewService({ openRooms: () => open, publish: state => published.push(state),
     room: id => ({ roomId: id, anchorName: `主播 ${id}`, title: '', liveStatus: 1 }) as never })
   service.setDomHost(page as never)
   const spec = (roomId: number, variant: PlayerSurfaceSpec['variant'] = 'column', activate = true): PlayerSurfaceSpec =>
@@ -213,4 +213,63 @@ test('a late start failure cannot bring a closed room or its sound back', async 
   await expect(ready).rejects.toThrow('无法恢复')
   expect(service.showsRoom(1)).toBe(false)
   expect(service.playbackState().rooms.some(r => r.listening)).toBe(false)
+})
+
+test('sleep checks the real deadline on resume and never undoes an existing mute', () => {
+  const { service, attach, spec, page } = setup()
+  attach(spec(1), spec(2))
+  const plan = { action: 'mute', minutes: 15, fade: true }
+  const timer = service.setSleep(plan, null).sleep!
+  expect(service.state(1).fadeUntil).toBeUndefined()
+  expect(() => service.setSleep(null, timer.id + 1)).toThrow()
+  expect(() => service.setSleep({ ...plan, at: 1 }, timer.id)).toThrow()
+  service.checkSleep(timer.at - 60_000)
+  expect(service.state(1).fadeUntil).toBe(timer.at)
+  expect(service.state(2).fadeUntil).toBeUndefined()
+  service.command(page as never, { roomId: 2, action: 'mute' })
+  expect(service.state(2).fadeUntil).toBe(timer.at)
+  service.muteAll()
+  service.checkSleep(timer.at + 3600_000)
+  expect(service.playbackState().sleep).toBeUndefined()
+  expect(service.playbackState().rooms.every(r => r.playing && !r.listening)).toBe(true)
+  service.toggleMuteAll()
+  service.checkSleep(timer.at + 3600_000)
+  expect(service.playbackState().rooms.every(r => r.playing && r.listening)).toBe(true)
+  expect(service.state(2).fadeUntil).toBeUndefined()
+  service.dispose()
+})
+
+test('one sleep stop holds the whole wall including waiting rooms until explicit play', () => {
+  const { service, attach, spec, page, commands } = setup({ open: [1,2,3,4,5] })
+  service.setLimit(2)
+  attach(spec(1, 'wall'), spec(2, 'wall'))
+  const timer = service.setSleep({ minutes: 1, action: 'stop', fade: true }, null).sleep!
+  expect(service.state(1).fadeUntil).toBe(timer.at)
+  service.checkSleep(timer.at)
+  expect(service.playbackState().rooms.every(r => !r.playing && !r.listening)).toBe(true)
+  expect(commands()).toEqual([1,2].map(roomId => ({ roomId, action:'pause' })))
+  attach(spec(3, 'wall'))
+  expect(service.canStream(3)).toBe(false)
+  service.command(page as never, { roomId: 1, action: 'play', resume: true })
+  expect(service.canStream(1)).toBe(false)
+  service.command(page as never, { roomId: 4, action: 'play' })
+  attach(spec(4, 'wall'))
+  expect(service.canStream(4)).toBe(true)
+  service.closeRoom(5)
+  expect(service.playbackState().sleepPaused).toEqual([1,2,3])
+  service.dispose()
+})
+
+test('a changed or cancelled sleep timer releases the fade and ignores the old deadline', () => {
+  const { service, attach, spec } = setup()
+  attach(spec(1))
+  const timer = service.setSleep({ minutes: 1, action: 'stop', fade: true }, null).sleep!
+  const next = service.setSleep({ minutes: 30, action: 'mute', fade: false }, timer.id).sleep!
+  service.checkSleep(timer.at)
+  expect(service.playbackState().sleep).toEqual(next)
+  expect(service.state(1).fadeUntil).toBeUndefined()
+  service.setSleep(null, next.id)
+  service.checkSleep(next.at)
+  expect(service.state(1)).toMatchObject({ requested: true, listening: true })
+  service.dispose()
 })

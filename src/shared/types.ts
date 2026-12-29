@@ -707,6 +707,7 @@ export interface BiliApi {
     setMode(mode: PlaybackMode): Promise<PlaybackState>
     setLimit(limit: number | null): Promise<PlaybackState>
     muteAll(restore?: boolean): Promise<void>
+    sleep(request: import('./sleep').SleepRequest | null, current: number | null): Promise<PlaybackState>
     onPlaybackChanged(listener: (state: PlaybackState) => void): () => void
     /**
      * Live status and qualities for the room; the stream itself is read from `streamUrl()`. `decoders` says which codecs

@@ -187,6 +187,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'player:view-state': (_event, id) => views.state(id), 'player:ui-state': (_event, id) => views.uiState(id),
     'player:playback-state': () => views.playbackState(), 'player:playback-mode': (_event, mode) => views.setMode(mode),
     'player:playback-limit': (_event, limit) => views.setLimit(limit),
+    'player:sleep': (_event, request, current) => views.setSleep(request, current),
     'player:mute-all': (_event, restore) => views.muteAll(restore),
     'player:ui-report': (event, state) => { if (round) console.log('ROUND UI',state.roomId,state.phase,state.message ?? ''); return views.report(event.sender, state) },
     'player:command': (event, command) => {
@@ -224,7 +225,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       proxyRequests.set(id, (proxyRequests.get(id) ?? 0) + 1)
       return proxy.handle(request)
     })
-    views = new PlayerViewService({ room: id => rooms.get(id),
+    views = new PlayerViewService({ room: id => rooms.get(id), openRooms: () => [...rooms.keys()],
       publish: state => broadcast('player:view-changed', state),
       publishPlayback: state => broadcast('player:playback-changed', state) })
     popout = new PopoutService({ file: join(dir, 'player-popout.json'),
