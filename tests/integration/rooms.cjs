@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict')
 const { ipcMain } = require('electron')
+const { withDebugger } = require('../support/hover.cjs')
 const { page, until } = require('../support/ui.cjs')
 exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join, settingsStore }) => {
   const column = '.room-slot[data-room-id="456"]'
@@ -855,13 +856,40 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await themeTo('dark', 'purple')
   const menuAt = async (id, clientX, clientY) => { await ui.frames(); await ui.evaluate(`document.querySelector('[data-event-id=${id}]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:${clientX},clientY:${clientY}}));void 0`); await ui.wait('document.querySelector(".message-menu:popover-open")') }
   const menu = id => menuAt(id, 300, 300)
-  // Opened near the window's lower right corner, the menu opens up and to the left and stays whole. (It was measured
-  // before it was open, at no size, so it always opened down and right and its last items were outside the window.)
-  const corner = await ui.evaluate('({x:innerWidth-20,y:innerHeight-20})')
-  await menuAt('hl', corner.x, corner.y); await ui.settled('.message-menu')
-  assert.deepEqual(await ui.evaluate('(()=>{const m=document.querySelector(".message-menu").getBoundingClientRect(),last=[...document.querySelectorAll(".message-menu button")].at(-1).getBoundingClientRect();return [m.height>100,m.right<=innerWidth,last.bottom<=innerHeight,m.left>=0,m.top>=0]})()'),
-    [true, true, true, true, true], 'a menu opened near the window\'s corner is inside the window')
-  await ui.evaluate('document.querySelector(".message-menu").hidePopover();void 0'); await ui.wait('!document.querySelector(".message-menu")')
+  // The first focus used to run while the menu was hidden. From that first item, Up can reach the last
+  // (a destructive action) immediately, so its own animation must not still be waiting to start.
+  const corners = await ui.evaluate('[[20,20],[innerWidth-20,20],[20,innerHeight-20],[innerWidth-20,innerHeight-20]]')
+  for (const [x, y] of corners) {
+    await menuAt('hl', x, y)
+    assert.deepEqual(await ui.evaluate(`(() => {
+      const items = [...document.querySelectorAll('.message-menu button:not(:disabled)')]
+      const first = document.activeElement === items[0]
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))
+      const last = items.at(-1)
+      return [first, document.activeElement === last, last.textContent, getComputedStyle(last).animationName, getComputedStyle(last).opacity]
+    })()`), [true, true, '屏蔽此人', 'none', '1'], 'ArrowUp reaches a visible final action as soon as the menu opens')
+    await ui.settled('.message-menu')
+    assert.ok(await ui.evaluate(`(() => {
+      const menu = document.querySelector('.message-menu'), r = menu.getBoundingClientRect()
+      return r.height > 100 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && menu.lastElementChild.getBoundingClientRect().bottom <= innerHeight
+    })()`), `menu fits at (${x}, ${y})`)
+    // Offscreen focus changes activeElement without painting :focus-visible. Force it together with :hover,
+    // which used to remove the ring even when the button also had keyboard focus.
+    if (x === 20 && y === 20) await withDebugger(win.webContents, ui, async () => {
+      const debug = win.webContents.debugger
+      const { root } = await debug.sendCommand('DOM.getDocument', { depth: 0 })
+      const { nodeId } = await debug.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector: '.message-menu button:last-child' })
+      await debug.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover', 'focus-visible'] })
+      const outline = () => ui.evaluate('(() => { const s = getComputedStyle(document.activeElement); return [s.outlineStyle,s.outlineWidth,s.outlineOffset] })()')
+      assert.deepEqual(await outline(), ['solid', '2px', '-2px'], 'keyboard focus survives hover')
+      try {
+        await debug.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+        assert.deepEqual(await outline(), ['solid', '2px', '-2px'], 'the keyboard ring survives a contrast theme')
+      } finally { await debug.sendCommand('Emulation.setEmulatedMedia', { features: [] }) }
+    })
+    for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Escape' })
+    await ui.wait('!document.querySelector(".message-menu")')
+  }
   await menu('hl'); await ui.button('.message-menu', '屏蔽此人'); await ui.wait('!document.querySelector("[data-event-id=hl]")')
   await ui.evaluate('window.firstUndo=document.querySelector(".toast-action");void 0')
   const giftsHiddenNow = () => ui.evaluate('JSON.parse(localStorage.getItem("displayPreferences.v2")).giftHiddenRooms.includes(456)')

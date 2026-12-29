@@ -421,7 +421,33 @@ module.exports = async context => {
   await ui.click('.focus-navigation-toolbar'); await ui.wait('document.querySelector(".focus-navigation")===document.activeElement')
   await ui.click('.focus-navigation-toolbar')
   await ui.wait('!document.querySelector(".focus-navigation") && document.activeElement===document.querySelector(".focus-navigation-toolbar")')
-  await ui.click('.focus-navigation-toolbar'); await ui.wait('document.querySelector(".focus-navigation")===document.activeElement')
+  // The navigation chunk is warm. Reverse twice in one frame, seeking each transition instead of racing a timer.
+  const reversal = await ui.evaluate(`(async()=>{
+    const toggle=async()=>{document.querySelector('.focus-navigation-toolbar').dispatchEvent(new MouseEvent('click',{detail:1,bubbles:true}));await Promise.resolve()}
+    await toggle()
+    const panel=document.querySelector('.focus-navigation')
+    const sample=()=>[panel.getBoundingClientRect().left,Number(getComputedStyle(panel).opacity)]
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return {reduced:true,atRest:sample()}
+    const partway=()=>{
+      for(const a of panel.getAnimations()){a.pause();a.currentTime=a.effect.getTiming().duration/3}
+      return sample()
+    }
+    const entering=partway()
+    await toggle()
+    const reversed=sample(),inert=panel.inert,leaving=partway()
+    await toggle()
+    return {entering,reversed,inert,leaving,reopened:sample(),active:panel===document.activeElement&&!panel.inert}
+  })()`)
+  if (reversal.reduced) assert.deepEqual(reversal.atRest, [10, 1], 'the sidebar appears in place under reduced motion')
+  else {
+    const { entering, reversed, inert, leaving, reopened, active } = reversal
+    assert(inert && active && entering[1] < 1 && leaving[1] > 0 && leaving[1] < entering[1], JSON.stringify(reversal))
+    for (const [a, b] of [[entering, reversed], [leaving, reopened]]) {
+      assert(Math.abs(a[0] - b[0]) < 0.1 && Math.abs(a[1] - b[1]) < 0.01, `sidebar did not turn at its current frame: ${JSON.stringify(reversal)}`)
+    }
+  }
+  await ui.settled('.focus-navigation')
+  await ui.wait('document.querySelector(".focus-navigation")===document.activeElement')
   await ui.fill('.focus-navigation-join input', 'https://live.bilibili.com/202')
   await ui.evaluate('document.querySelector(".focus-navigation-join").requestSubmit()')
   await ui.wait(`document.querySelector('[data-preview-room="202"][aria-pressed=true]')`)
@@ -552,6 +578,17 @@ module.exports = async context => {
   assert.equal(await ui.evaluate('Boolean(document.querySelector(".app.is-focus"))'), true, 'first Esc only closes sidebar')
   await ui.evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{code:"KeyL",ctrlKey:true,bubbles:true}))')
   await ui.wait('document.querySelector(".focus-navigation-join input")===document.activeElement')
+  // The previous close's focus callback must not steal Ctrl+L's input when both shortcuts occur before the next frame.
+  await ui.evaluate(`(async()=>{
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await Promise.resolve()
+    window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyL',ctrlKey:true,bubbles:true}))
+  })()`)
+  await ui.frames()
+  assert.equal(await ui.evaluate(`(()=>{
+    const panel=document.querySelector('.focus-navigation')
+    return panel?.querySelector('input')===document.activeElement && !panel.inert && !panel.getAnimations().length &&
+      getComputedStyle(panel).opacity==='1' && getComputedStyle(panel).transform==='none'
+  })()`), true, 'immediate Ctrl+L after Esc leaves the input focused and the navigation still')
   // With nothing typed, Enter takes the previewed room into focus.
   assert.equal(await ui.evaluate('document.querySelector(".focus-navigation-action button").getAttribute("aria-label").startsWith("切换聚焦到")'), true)
   await ui.evaluate('document.querySelector(".focus-navigation-join input").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}))')

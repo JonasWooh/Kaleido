@@ -92,6 +92,37 @@ exports.run = async ({ ui, win, send, data, join }) => {
   const bubble = await ui.evaluate(`(()=>{const r=document.querySelector('.app-tooltip').getBoundingClientRect();return {height:r.height,right:r.right,width:innerWidth}})()`)
   assert(bubble.height < 34 && bubble.right <= bubble.width - 7, `a bubble by the right edge keeps its width: ${JSON.stringify(bubble)}`)
 
+  // The same control has room above for one line, but not three. A changing title must switch sides while held.
+  const checkHint = async (text, below) => {
+    await ui.wait(`${shownText}===${JSON.stringify(text)}`)
+    await ui.settled('.app-tooltip')
+    const shape = await ui.evaluate(`(()=>{
+      const box=document.querySelector('.app-tooltip'), r=box.getBoundingClientRect(), anchor=document.querySelector('#hint-size').getBoundingClientRect()
+      return {gap:${below ? 'r.top-anchor.bottom' : 'anchor.top-r.bottom'}, inset:Math.min(r.left,innerWidth-r.right,r.top,innerHeight-r.bottom),
+        fits:box.scrollWidth<=box.clientWidth && box.scrollHeight<=box.clientHeight}
+    })()`)
+    assert(shape.fits && shape.inset >= 7 && Math.abs(shape.gap - 7) < 1, `tooltip fits ${below ? 'below' : 'above'} its control: ${JSON.stringify(shape)}`)
+  }
+  await ui.evaluate(`(()=>{
+    const b=document.createElement('button');b.id='hint-size';b.type='button';b.title='查看抽奖';b.textContent='抽奖'
+    b.style.cssText='position:fixed;left:0;top:60px;z-index:99';document.body.append(b)
+  })()`)
+  move(await at('#hint-size')); await checkHint('查看抽奖', false)
+  const conditions = '跨年特别抽奖\n条件：关注主播并发送指定弹幕\n点击在 B 站直播间参与'
+  await ui.evaluate(`document.querySelector('#hint-size').title=${JSON.stringify(conditions)};void 0`)
+  await checkHint(conditions, true)
+  move(rest); await ui.wait('!document.querySelector("#hint-size[data-tip-title]")')
+  // Keyboard focus in the opposite corner. A long unbroken filename inside a path wraps in the bubble.
+  const pathHint = 'D:\\Kaleido\\Recordings\\2026-12-29_201700_12345678_NewYearLiveConcertFullSessionOriginalQuality.flv'
+  await key('Tab', { key: 'Tab' })
+  await ui.evaluate(`(()=>{
+    const b=document.querySelector('#hint-size');b.style.inset='auto 0 0 auto';b.title=${JSON.stringify(pathHint)}
+    b.dispatchEvent(new FocusEvent('focusin',{bubbles:true}))
+  })()`)
+  await checkHint(pathHint, false)
+  await ui.evaluate(`(()=>{const b=document.querySelector('#hint-size');b.dispatchEvent(new FocusEvent('focusout',{bubbles:true}));b.remove()})()`)
+  await ui.wait('!document.querySelector(".app-tooltip:popover-open")')
+
   const toggle = `${slot(456)} .player-toggle`, togglePoint = await at(toggle), toggleTitle = await ui.evaluate(`document.querySelector('${toggle}').title`)
   move(togglePoint); await ui.wait(`${shownText}===${JSON.stringify(toggleTitle)}`)
   await ui.evaluate(`document.querySelector('${toggle}').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'mouse'}));void 0`)

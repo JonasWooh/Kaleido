@@ -103,6 +103,8 @@
   white-space: nowrap;
   transition: color var(--dur-fast);
 }
+/* Match the settings preview on the plain list surface. Tinted rows and bubble artwork keep their own treatment. */
+:where(.ev-danmaku:not(.self, .ev-highlight, .has-bubble, .has-color-bubble)) .ev-time { color: var(--text-3); }
 .ev:hover .ev-time, .ev:focus-within .ev-time { color: var(--text-2); }
 /* Only the time takes room at the line's end, so a short message keeps it on its own line. */
 .message-end { position: relative; float: right; display: inline-flex; align-items: center; margin-left: 8px; }

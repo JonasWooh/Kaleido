@@ -233,13 +233,14 @@ html.focus-morphing.focus-local::view-transition-group(focus-chat) { background:
 .focus-navigation-trigger { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; min-height: 28px; padding: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--surface-2); box-shadow: var(--shadow-md); color: var(--text-2); opacity: 0; transform: translateX(-100%); pointer-events: none; transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out); }
 .focus-navigation-edge:hover .focus-navigation-trigger, .focus-navigation-edge:focus-within .focus-navigation-trigger { opacity: 1; transform: translateX(0); pointer-events: auto; }
 /* A floating card like the room columns, not a slab against the window edge. Opaque: it paints over a playing video. */
-.focus-navigation { position: fixed; inset: 10px auto 10px 10px; z-index: 9; display: flex; flex-direction: column; width: min(380px, calc(100vw - 40px)); min-height: 0; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-lg); animation: focus-navigation-in 220ms var(--ease-out); }
-@keyframes focus-navigation-in { from { opacity: 0; transform: translateX(-28px); } }
-/* Its two pages replace each other in place. */
-.focus-navigation-directory, .focus-navigation-rooms, .focus-preview-empty { animation: fade-in 160ms var(--ease-out); }
-/* Stays mounted for this exit (POPOVER_EXIT_MS in usePresence.ts). */
-.focus-navigation[data-leaving] { pointer-events: none; animation: focus-navigation-out 140ms var(--ease-out) forwards; }
-@keyframes focus-navigation-out { to { opacity: 0; transform: translateX(-28px); } }
+.focus-navigation { position: fixed; inset: 10px auto 10px 10px; z-index: 9; display: flex; flex-direction: column; width: min(380px, calc(100vw - 40px)); min-height: 0; overflow: hidden; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface-1); box-shadow: var(--shadow-lg); }
+.focus-navigation[data-leaving] { pointer-events: none; opacity: 0; }
+/* A pointer reversal starts from the current frame. Keyboard shortcuts show the whole panel immediately. */
+@media (prefers-reduced-motion: no-preference) {
+  .focus-navigation:not([data-instant]) { transition: opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-out); }
+  @starting-style { .focus-navigation:not([data-instant]) { opacity: 0; transform: translateX(-28px); } }
+  .focus-navigation[data-leaving]:not([data-instant]) { transform: translateX(-28px); transition-duration: 140ms; }
+}
 /* First row: the two pages as one sliding switch, then the close button. */
 .focus-navigation-tabs { flex: 1; }
 .focus-navigation-header { display: flex; flex: none; align-items: center; gap: 6px; padding: 10px 8px 0 10px; }
