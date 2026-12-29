@@ -218,6 +218,16 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .directory-modes .segmented { flex: 1; min-width: 0; }
 .directory-modes .segmented button { gap: 4px; padding: 0 6px; font-size: 12px; }
 .directory-modes .icon-btn { flex: none; }
+.directory-modes:not(.favorite-order-head) .segmented { container: directory-tabs / inline-size; }
+.directory-modes .segmented button small { flex: none; }
+/* The three equal cells must still fit 我的收藏 and 100 when the pinned close button appears. */
+@container directory-tabs (max-width: 348px) {
+  .directory-modes .segmented button svg { display: none; }
+  .directory-modes .segmented button { padding-inline: 2px; }
+}
+@container directory-tabs (max-width: 278px) {
+  .directory-modes .segmented button small { display: none; }
+}
 .directory-caption { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0; }
 .directory-caption small { color: var(--text-3); font-size: 11px; }
 .directory-caption button { gap: 4px; min-height: 26px; padding: 0 8px; color: var(--accent); font-size: 11px; }
@@ -231,6 +241,25 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .directory-row .following-copy strong { font-size: 12px; gap: 4px; }
 .favorite-tools { flex: none; display: flex; flex-direction: column; gap: 1px; padding-right: 6px; }
 .favorite-tools .icon-btn { width: 26px; height: 26px; min-height: 26px; }
+.directory-caption .favorite-sort { margin-left: auto; color: var(--text-2); }
+.favorite-pin-mark { flex: none; color: var(--accent); }
+.favorite-order-head { box-shadow: 0 1px 0 var(--border); }
+.favorite-order-head > button { flex: none; padding: 0 10px; min-height: 30px; font-size: 12px; }
+.favorite-order-head > .text-btn { background: transparent; border-color: transparent; color: var(--text-2); }
+.favorite-order-hint { margin: 12px 0; color: var(--text-2); font-size: 12px; line-height: 1.6; }
+.favorite-order { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; overflow-anchor: none; }
+.favorite-order-row { display: flex; min-width: 0; align-items: center; gap: 8px; padding: 8px; border-radius: var(--radius); background: var(--surface-2); }
+.favorite-order-row .following-copy { gap: 2px; }
+.favorite-order-row .following-copy strong { font-size: 12px; line-height: 18px; }
+.favorite-order-row .following-copy small { line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: 11px; }
+.favorite-order-row .favorite-grip { cursor: grab; touch-action: none; }
+.favorite-order-row .favorite-pin[aria-pressed='true'] { color: var(--accent); background: var(--accent-soft); }
+.favorite-order-row.is-dragging { position: relative; z-index: 1; box-shadow: var(--shadow-lg); background: var(--surface-3); }
+.favorite-order.reordering, .favorite-order.reordering .favorite-grip { cursor: grabbing; user-select: none; }
+.favorite-position { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (prefers-reduced-motion: no-preference) {
+  .favorite-order.reordering .favorite-order-row:not(.is-dragging) { transition: transform 160ms var(--ease-out); }
+}
 .favorite-removal { gap: 8px; padding: 12px; }
 .favorite-removal .confirm-actions { flex-direction: column; }
 .favorite-star[aria-pressed='true'] { color: var(--accent); }
