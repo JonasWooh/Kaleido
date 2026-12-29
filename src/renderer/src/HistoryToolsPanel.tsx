@@ -3,8 +3,9 @@ import { Yen } from './Yen'
 import { yuan } from '@shared/money'
 import type { ArchivedRoom, ChatEvent } from '@shared/types'
 import { ArrowUpRight, Download, LoaderCircle, Search, Trash2 } from '@icons'
+import { joinHistoryPage, type HistoryWindow } from './historyWindow'
 import { showInColumn } from './historyJump'
-import { memo, type CSSProperties, type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { memo, type CSSProperties, type FormEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FloatingPanel, type FloatingActions } from './FloatingPanel'
 import { ConfirmActions } from './ConfirmActions'
 import { highlightParts } from './displayPreferences'
@@ -45,6 +46,7 @@ const SearchHitPreview = memo(function SearchHitPreview({ hit, words }: { hit: H
 
 /** Requests one search runs by itself while they find nothing (each reads for at most about 0.25 s, see archive.ts). */
 const SEARCH_ROUNDS = 4
+type SearchDirection = 'first' | 'older' | 'newer'
 
 const roomLabel = (room: ArchivedRoom): string => `${room.name || `直播间 ${room.roomId}`} · ${room.count.toLocaleString('zh-CN')} 条`
 
@@ -63,8 +65,25 @@ function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId
   const [text, setText] = useState(''), [roomId, setRoomId] = useState(0)
   const [kinds, setKinds] = useState<'all' | 'danmaku' | 'superchat'>('all')
   // `idle`: the last request found nothing new and stopped before the oldest record.
-  const [result, setResult] = useState<HistorySearchResult & { query: HistorySearchQuery; idle: boolean }>()
-  const [busy, setBusy] = useState(false), [error, setError] = useState<string>()
+  const [result, setResult] = useState<HistoryWindow>()
+  const hits = useRef<HTMLUListElement>(null)
+  const reading = useRef<{ row: Element; top: number; forward: boolean; keyboard: boolean }>(undefined)
+  useLayoutEffect(() => {
+    const anchor = reading.current
+    reading.current = undefined
+    const body = hits.current?.closest<HTMLElement>('.history-tools')
+    if (!body || !anchor?.row.isConnected) return
+    // A context has variable height. Keep the old boundary in place when rows above it change.
+    body.scrollTop += anchor.row.getBoundingClientRect().top - body.getBoundingClientRect().top - anchor.top
+    if (anchor.keyboard) {
+      const next = anchor.forward ? anchor.row.nextElementSibling : anchor.row.previousElementSibling
+      const button = next?.querySelector<HTMLButtonElement>('.history-hit')
+      button?.focus({ preventScroll: true })
+      button?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    }
+  }, [result])
+  const [direction, setDirection] = useState<SearchDirection>(), [error, setError] = useState<string>()
+  const busy = direction !== undefined
   const [context, setContext] = useState<{ seq: number; result?: HistoryContext; error?: string }>()
   const contextRequest = useRef(0)
   const selected = useRef<number>(undefined)
@@ -72,27 +91,37 @@ function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId
   const generation = useRef(0)
   const reset = () => {
     generation.current++
-    setResult(undefined); closeContext(); setError(undefined); setBusy(false)
+    setResult(undefined); closeContext(); setError(undefined); setDirection(undefined)
   }
   useEffect(() => () => { generation.current++; contextRequest.current++ }, [])
-  const run = async (more: boolean) => {
-    const query: HistorySearchQuery = more ? result!.query : { text: text.trim(), ...(roomId ? { roomId } : {}), ...(kinds === 'all' ? {} : { kinds: [kinds] }) }
+  const run = async (way: SearchDirection, from?: HTMLButtonElement) => {
+    const previous = way === 'first' ? undefined : result
+    const query: HistorySearchQuery = previous?.query ?? { text: text.trim(), ...(roomId ? { roomId } : {}), ...(kinds === 'all' ? {} : { kinds: [kinds] }) }
     if (!query.text || busy) return
-    const request = ++generation.current
-    setBusy(true); setError(undefined)
-    if (!more) { closeContext(); setResult(undefined) }
+    const request = ++generation.current, newer = way === 'newer'
+    const keyboard = from?.matches(':focus-visible') ?? false
+    setDirection(way); setError(undefined)
+    if (!previous) { closeContext(); setResult(undefined) }
     try {
       // Each request reads for a limited time; one that found nothing goes on by itself a few times before asking.
-      let hits = more ? result!.hits : [], before = more ? result!.before : undefined, next: HistorySearchResult, rounds = 0
+      let cursor = newer ? previous?.newer?.cursor : previous?.older?.cursor, next: HistorySearchResult, rounds = 0
       do {
-        next = await window.api.history.search({ ...query, ...(before !== undefined ? { before } : {}) })
+        const range = newer ? { after: cursor, before: previous!.newest! + 1 } : cursor !== undefined ? { before: cursor } : {}
+        next = await window.api.history.search({ ...query, ...range })
         if (request !== generation.current) return
-        before = next.before
-        if (next.hits.length) hits = [...hits, ...next.hits]
+        cursor = newer ? next.after : next.before
       } while (!next.hits.length && next.hasMore && ++rounds < SEARCH_ROUNDS)
-      setResult({ ...next, query, hits, idle: !next.hits.length })
+      const page = joinHistoryPage(query, next, previous, newer)
+      if (selected.current !== undefined && !page.hits.some(hit => hit.seq === selected.current)) closeContext()
+      const row = newer ? hits.current?.firstElementChild : hits.current?.lastElementChild
+      const body = row?.closest('.history-tools')
+      if (previous && row && body && next.hits.length) reading.current = {
+        row, top: row.getBoundingClientRect().top - body.getBoundingClientRect().top,
+        forward: !newer, keyboard: keyboard && document.activeElement === from,
+      }
+      setResult(page)
     } catch (err) { if (request === generation.current) setError(errorMessage(err)) }
-    finally { if (request === generation.current) setBusy(false) }
+    finally { if (request === generation.current) setDirection(undefined) }
   }
   const showContext = async (hitRoom: number, seq: number) => {
     if (selected.current === seq) { closeContext(); return }
@@ -106,9 +135,9 @@ function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId
   }
   const words = useMemo(() => result?.query.text.split(/\s+/).filter(Boolean) ?? [], [result?.query.text])
   return <>
-    <form className="history-search" onSubmit={(event: FormEvent) => { event.preventDefault(); void run(false) }}>
+    <form className="history-search" onSubmit={(event: FormEvent) => { event.preventDefault(); void run('first') }}>
       <input aria-label="搜索内容" value={text} maxLength={200} placeholder="弹幕、SC 或昵称，空格分隔多个词" onChange={event => { reset(); setText(event.target.value) }}/>
-      <button type="submit" className="primary" disabled={busy || !text.trim()}>{busy ? <LoaderCircle size={14} className="spin"/> : <Search size={14}/>}搜索</button>
+      <button type="submit" className="primary" disabled={busy || !text.trim()}>{direction === 'first' ? <LoaderCircle size={14} className="spin"/> : <Search size={14}/>}搜索</button>
     </form>
     <div className="history-filters">
       <RoomSelect rooms={rooms} value={roomId} onChange={value => { reset(); setRoomId(value) }} allowAll/>
@@ -118,10 +147,12 @@ function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {result?.indexing && <p className="hint">较早记录正在后台建立索引，结果可能暂不全。</p>}
-    {result && !result.hits.length && !result.hasMore && <p className="hint">未找到「{result.query.text}」。</p>}
-    {result?.hasMore && result.idle && <p className="hint" role="status">{result.reached ? `已查到 ${new Date(result.reached).toLocaleDateString('zh-CN')}，` : ''}暂无{result.hits.length ? '更多' : ''}结果</p>}
-    <ul className="history-hits">
-      {result?.hits.map(hit => <li key={hit.seq}>
+    {result && !result.hits.length && !result.older && <p className="hint">未找到「{result.query.text}」。</p>}
+    {result?.newer && <button type="button" className="community-more history-newer" aria-disabled={busy} onClick={e => void run('newer', e.currentTarget)}>
+      {direction === 'newer' ? '加载中…' : result.newer.idle ? '继续查找较新结果' : '查看较新结果'}
+    </button>}
+    <ul className="history-hits" ref={hits}>
+      {result?.hits.map(hit => <li key={hit.seq} data-seq={hit.seq}>
         <button type="button" className="history-hit" aria-expanded={context?.seq === hit.seq} onClick={() => void showContext(hit.roomId, hit.seq)}>
           <SearchHitPreview hit={hit} words={words} />
         </button>
@@ -134,7 +165,10 @@ function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId
         </li>)}</ol>}
       </li>)}
     </ul>
-    {result?.hasMore && <button type="button" className="community-more" disabled={busy} onClick={() => void run(true)}>{busy ? '加载中…' : result.idle ? '继续查找' : '加载更多'}</button>}
+    {result?.older?.idle && <p className="hint" role="status">{result.older.reached ? `已查到 ${new Date(result.older.reached).toLocaleDateString('zh-CN')}，` : ''}暂无{result.hits.length ? '更多' : ''}结果</p>}
+    {result?.older && <button type="button" className="community-more history-older" aria-disabled={busy} onClick={e => void run('older', e.currentTarget)}>
+      {direction === 'older' ? '加载中…' : result.older.idle ? '继续查找' : '加载更多'}
+    </button>}
   </>
 }
 

@@ -80,7 +80,9 @@
 .rank-row { transition: background-color var(--dur-fast); }
 .rank-row:hover { background: var(--surface-hover); }
 .rank-row.is-self:hover { background: var(--accent-soft); }
-.history-hits > li, .archive-room { animation: fade-up 200ms var(--ease-out) backwards; }
+/* One entrance for the search. A new page never animates dozens of off-screen rows or moves the reading anchor. */
+.history-hits:not(:empty) { animation: fade-in 160ms var(--ease-out); }
+.archive-room { animation: fade-up 200ms var(--ease-out) backwards; }
 .history-context { animation: context-in 120ms ease-out; }
 @keyframes context-in { from { opacity: 0; } }
 .stats-grid div { animation: fade-up 240ms var(--ease-out) backwards; }
@@ -100,7 +102,7 @@
 .empty-tips li:nth-child(2) { animation-delay: 230ms; }
 .empty-tips li:nth-child(3) { animation-delay: 290ms; }
 @media (prefers-reduced-motion: reduce) {
-  .room-fold-drawer, .settings-body, .settings-nav-marker, .about-mark, .pop-menu, .pop-menu button, .app-tooltip, .room-slot.is-spotlight::after, .room-strip, .room-chip, .room-chip-unread, .auto-send-chip, .auto-send-chip.is-running svg, .auto-send-task, .ev-danmaku.self.ev-new, .send-feedback.pending::before, .toast-life, .rank-row, .history-hits > li, .archive-room, .stats-grid div, .stats-curve svg, .empty-actions, .empty-tips li, .about-facts > div, .about-notes li, .about-licenses li { animation: none; transition: none; }
+  .room-fold-drawer, .settings-body, .settings-nav-marker, .about-mark, .pop-menu, .pop-menu button, .app-tooltip, .room-slot.is-spotlight::after, .room-strip, .room-chip, .room-chip-unread, .auto-send-chip, .auto-send-chip.is-running svg, .auto-send-task, .ev-danmaku.self.ev-new, .send-feedback.pending::before, .toast-life, .rank-row, .history-hits:not(:empty), .archive-room, .stats-grid div, .stats-curve svg, .empty-actions, .empty-tips li, .about-facts > div, .about-notes li, .about-licenses li { animation: none; transition: none; }
 }
 .settings-about section { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 .settings-about h3 { margin: 0 0 8px; font-size: 14px; }

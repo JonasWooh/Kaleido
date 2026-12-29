@@ -10,15 +10,18 @@ export interface HistorySearchQuery {
   kinds?: HistoryKind[]
   from?: number
   to?: number
-  /** Continue below this sequence number. */
+  /** Exclusive upper bound. */
   before?: number
+  /** Page towards newer matches above this sequence, still below before. */
+  after?: number
 }
 export interface HistorySearchHit { seq: number; roomId: number; roomName: string; event: ChatEvent }
 export interface HistorySearchResult {
   hits: HistorySearchHit[]
   before?: number
+  after?: number
   hasMore: boolean
-  /** With more to look through: the time of the oldest record already looked through. */
+  /** With more to look through: the time reached in the requested direction. */
   reached?: number
   /** Older records are still being indexed, so results may be incomplete for now. */
   indexing: boolean

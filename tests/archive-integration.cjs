@@ -347,7 +347,30 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     const small = tools.search({ text: '哈', roomId: 30 })
     assert.deepEqual(small.hits.map(hit => hit.event.id), ['q25005', 'q0']); assert.equal(small.hasMore, false)
     assert.deepEqual(tools.search({ text: '哈', roomId: 30, kinds: ['superchat'] }).hits.map(hit => hit.event.id), ['q25005'])
-    assert.equal(tools.search({ text: '哈' }).hits.length, 50)
+    const newest = tools.search({ text: '哈' })
+    assert.equal(newest.hits.length, 50)
+    const middle = tools.search({ text: '哈', before: newest.before })
+    const deep = tools.search({ text: '哈', before: middle.before })
+    const upper = newest.hits[0].seq + 1
+    const back = tools.search({ text: '哈', after: deep.hits[0].seq, before: upper })
+    assert.deepEqual(back.hits, middle.hits)
+    assert(back.after && back.hasMore && !back.before)
+    const firstAgain = tools.search({ text: '哈', after: back.after, before: upper })
+    assert.deepEqual(firstAgain.hits, newest.hits)
+    assert(!firstAgain.hasMore)
+    // A sparse reverse lookup crosses many empty FTS ranges. Its exclusive lower bound advances every time.
+    let after = small.hits[1].seq
+    const recentHits = []
+    for (let n = 0; n < 100; n++) {
+      const page = tools.search({ text: '哈', roomId: 30, after, before: upper, kinds: ['superchat'] }, 0, 1000)
+      recentHits.push(...page.hits.map(hit => hit.event.id))
+      if (!page.hasMore) break
+      assert(page.after > after && page.reached)
+      after = page.after
+    }
+    assert.deepEqual(recentHits, ['q25005'])
+    assert.throws(() => tools.search({ text: '哈', before: 20, after: 20 }), /无效/)
+    assert.throws(() => tools.search({ text: '哈', after: -1 }), /无效/)
     // Out of time, a request says how far it got; carrying on from there reaches the room's records, each once.
     const found = [], reached = []
     let cursor, requests = 0

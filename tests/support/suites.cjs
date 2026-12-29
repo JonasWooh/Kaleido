@@ -2,8 +2,8 @@ exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important',
 // Run the design review explicitly.
 exports.onRequest = ['tour']
 
-// Four local streams with actual view transitions. Recording is a separate pass from timing.
-exports.onRequest.push('motion')
+// Offline research. Four-stream motion and the SQLite soak have separate workloads and clocks.
+exports.onRequest.push('motion', 'archive-watch')
 
 // The entry points in integration.cjs sometimes use a different name or share a helper.
 // Only background scenarios are eligible here. A unit test never selects an Electron scenario.
@@ -70,7 +70,7 @@ const source = [
   [/^main\/(overlay-window|layered-window)\.ts$/, ['overlay']],
   [/^shared\/overlay\.ts$|^renderer\/src\/(OverlayApp\.tsx|scrollingLanes\.ts|useOverlayState\.ts)$/, ['rooms']],
   [/^main\/popout\.ts$|^renderer\/src\/(popoutWindow|usePopoutState)\.ts$/, ['player']],
-  [/^renderer\/src\/(useRoomTimeline|chatWindow|historyJump|historyMarks|foldRepeated|useStagedRows|roomEvents)\.ts$|^shared\/(history|messageMemory|appendLimited)\.ts$/, ['history']],
+  [/^renderer\/src\/(useRoomTimeline|chatWindow|historyWindow|historyJump|historyMarks|foldRepeated|useStagedRows|roomEvents)\.ts$|^shared\/(history|messageMemory|appendLimited)\.ts$/, ['history']],
   [/^renderer\/src\/(arrivalMotion|followScroll|listScroll|useFollowEnd)\.ts$/, ['follow', 'history']],
   [/^renderer\/src\/(useRooms|roomFill|roomMenu|useColumn\w+|useRoomColumnResize|useOpeningRooms|giftTickerLines|highlightAlerts|spotlight|displayPreferences|compactCount|favorites|favoriteLookups|useLiveMonitor|layouts)\.ts$/, ['rooms']],
   [/^shared\/(roomInput|display|giftDisplay|lottery|favorites|community|liveDiscovery|live|layouts)\.ts$/, ['rooms']],
@@ -121,7 +121,8 @@ exports.INTEGRATION_MODULES = ['index', 'archive', 'archive-client', 'archive-wo
  * about 40 s on a quiet machine, and on a busy one 45 s cut it off mid-step (2026-12-13: twice in six runs); since it
  * tests the pictures in the page with their windows (2026-12-18) it takes about 70 s, and gets 120 s.
  */
-exports.limitFor = name => name === 'tour' ? 240000 : name === 'player' ? 120000 : (name === 'motion' || name === 'sleep' || name.startsWith('shift')) ? 90000 : 45000
+exports.limitFor = name => name === 'archive-watch' ? 240000 + require('../research/archive-watch.cjs').options.seconds * 1000
+  : name === 'tour' ? 240000 : name === 'player' ? 120000 : (name === 'motion' || name === 'sleep' || name.startsWith('shift')) ? 90000 : 45000
 /** The integration process as a whole: every scenario's own limit, once per repeat, plus Electron and Vite starting. */
 exports.integrationBudget = ({ suites, repeat }) => suites.reduce((sum, name) => sum + exports.limitFor(name), 0) * repeat + 30000
 exports.suiteReasons = files => {

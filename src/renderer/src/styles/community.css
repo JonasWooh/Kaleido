@@ -285,6 +285,7 @@ button.rank-name:hover { color: var(--accent); }
 .history-search input:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .history-search button, .history-tools .modal-actions button { display: inline-flex; flex: none; align-items: center; gap: 4px; }
 .history-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 8px; }
+.history-tools .community-more[aria-disabled=true] { opacity: 0.55; cursor: default; }
 .history-hits { margin: 10px 0 0; padding: 0; list-style: none; }
 .history-hit { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: 13px; text-align: left; overflow-wrap: anywhere; }
 .history-hit:hover { background: var(--surface-hover); }
