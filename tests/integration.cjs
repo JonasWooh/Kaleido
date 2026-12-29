@@ -64,8 +64,9 @@ async function run(name, context) {
   if (name === 'shifthls') return require('./player-integration.cjs')({ ...context, hlsFixture: true, roomIds: [201], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
     research: require('./integration/shifthls.cjs') })
   if (name === 'wall') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202, 203, 204, 205], research: require('./integration/wall.cjs') })
-  // Pointer-over states of the controls drawn over a picture (the other surfaces are integration/hover.cjs).
+  // Only the test media elements switch between connected outputs.
   if (name === 'mac-audio') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202], research: require('./research/mac-audio.cjs') })
+  // Pointer-over states of the controls drawn over a picture (the other surfaces are integration/hover.cjs).
   if (name === 'hoverplayer') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202], research: require('./integration/hover-player.cjs') })
   // The overlay's picture drawn by the main page, its controls by the overlay's own page.
   if (name === 'overlay') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202], research: require('./integration/overlay.cjs') })
