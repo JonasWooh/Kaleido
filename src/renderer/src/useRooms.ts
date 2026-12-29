@@ -11,15 +11,11 @@ import { flushSync } from 'react-dom'
 import { mergeSuperChats, type PinnedSuperChat } from './superChats'
 import { fillRoomView, refreshedRoomInfo, RoomFiller } from './roomFill'
 import { onRoomEvents } from './roomEvents'
-import { DEFAULT_LIVE_MESSAGE_LIMIT, liveMessageLimit, sampleMessageMemory } from '@shared/messageMemory'
+import { discardReplies } from './drafts'
+import { DEFAULT_LIVE_MESSAGE_LIMIT, liveMessageLimit, sampleMessageMemory, WALL_ONLY_MESSAGE_LIMIT } from '@shared/messageMemory'
 
 /** Per-room cap on events kept in memory; older ones are dropped. */
 let retentionLimit = DEFAULT_LIVE_MESSAGE_LIMIT
-/**
- * A room open in the monitor wall only shows no messages anywhere. It keeps just the latest few, so a column it is
- * given later does not start empty, instead of thousands nobody reads (each message costs one to two kilobytes).
- */
-export const WALL_ONLY_MESSAGE_LIMIT = 200
 const STORAGE_KEY = 'openRooms'
 
 export interface RoomView {
@@ -225,7 +221,7 @@ function applyLive(action: Action, roomId: number): void {
   const old = liveRooms.get(roomId)
   const next = reducer(old ? [old] : [], action)[0]
   if (next) liveRooms.set(roomId, next)
-  else { liveRooms.delete(roomId); seenAt.delete(roomId); updateAudience(roomId, undefined) }
+  else { discardReplies(roomId); liveRooms.delete(roomId); seenAt.delete(roomId); updateAudience(roomId, undefined) }
   if (old === next) return
   if (action.type === 'events' && windowHidden()) {
     waitingRooms.add(roomId)

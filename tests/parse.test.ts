@@ -281,3 +281,19 @@ describe('parseRecentDanmaku', () => {
     expect(events.at(-1)!.id).toBe('dm-id00000049')
   })
 })
+
+test('only the original room’s public live and recent messages explicitly open for replies can be targets', () => {
+  const raw = { show_reply: true, id_str: '98765432109876543210', reply_mid: 9, reply_uname: '小白' }
+  const pushed = (patch = {}, source = 0, masked = false) => parseCommand(456, danmaku({
+    meta: { 15: { extra: JSON.stringify({ ...raw, ...patch }), user: { is_mystery: masked } } },
+    info: { 2: Object.assign([123, '用户'], { 11: source }) }
+  })).event
+  expect(pushed()).toMatchObject({ canReply: true, id: 'dm-' + raw.id_str, uid: 123, text: '你好', replyTo: { uid: 9, name: '小白' } })
+  for (const line of [pushed({}, 100), pushed({}, 0, true), ...[{ id_str: 10 }, { show_reply: false }, { show_reply: 'true' },
+    { is_mirror: true }, { is_team_member: true }, { origin_room_info: 'a' }].map(p => pushed(p))]) expect(line).not.toHaveProperty('canReply')
+  expect(pushed({ reply_is_mystery: true })).not.toHaveProperty('replyTo')
+  const item = { uid: 123, nickname: '用户', id_str: raw.id_str, check_info: { ts: 100 }, reply: raw }
+  const recent = parseRecentDanmaku(456, [item, { ...item, source_room_id: 2 }, { ...item, user: { anon: { masked: true } } }], 101_000)
+  expect(recent[0]).toMatchObject({ canReply: true, id: 'dm-' + raw.id_str, replyTo: { uid: 9, name: '小白' } })
+  for (const line of recent.slice(1)) expect(line).not.toHaveProperty('canReply')
+})

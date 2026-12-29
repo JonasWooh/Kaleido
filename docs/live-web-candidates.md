@@ -67,3 +67,13 @@
 [常规直播间](https://live.bilibili.com/21452505) 本次匿名页面显示未开播、房间观众和主播公告；更多设置可见分享、复制和消费管理入口。推荐中的房间链接也可能进入赛事或活动专页，其组件和接口不应视为所有直播间通用。
 
 公开脚本及去除消息内容的匿名探测摘要保存在忽略提交的 `test-results/bili-web/`；`probes.json` 只记录路径、状态、业务码及字段名称，没有 Cookie 或令牌。以上为当日检查结果，后续接入应重新验证。
+
+## 直播弹幕回复
+
+2026-12-29 匿名读取[直播网页](https://live.bilibili.com/1)及其公开脚本，核对普通直播间的文字回复链路。未带登录 Cookie，未向直播间发送消息。
+
+- [菜单](https://s1.hdslb.com/bfs/static/blive/blfe-live-room/static/js/438.31d172a13abecbfe31c7.js)要求房间与消息都开放回复。选中后带入用户 UID、昵称和原消息 ID。排除匿名房、主播和联播转发。Kaleido 只向有公开 UID、昵称和稳定消息 ID 的其他观众提供入口。
+- [直播间与弹幕数据](https://s1.hdslb.com/bfs/static/blive/blfe-live-room/static/js/app.2180aad96e21c2071441.js)提供 `dm_reply.show_reply`、`room_anonymous.open_anonymous`。推送从 `info[0][15].extra` 读取 `show_reply`、`id_str`，近期消息从 `reply` 和 `id_str` 读取。接收时仅显示公开回复对象。
+- [输入区](https://s1.hdslb.com/bfs/static/blive/blfe-live-room/static/js/9649.549aaf17556f122e502e.js)沿用 `/msg/send`，正文单独提交。目标 UID 放入 `reply_mid`，原始字符串 ID 放入 `replay_dmid`（网页拼写）。普通公开回复的 `reply_attr`、`reply_type` 为 0，`reply_uname` 为空。与[社区整理的字段](https://minisheeep.github.io/bilibili-API-collect/docs/live/danmaku.html)交叉核对。动态评论接口不参与。
+
+模拟测试覆盖同名用户、跨房、主进程签名前后复核、同房冷却、失败回填、账号切换和监控室。未验证真实账号的服务端接受、对方通知和各分区权限差异。

@@ -114,6 +114,8 @@
 .ev-danmaku.is-sticker .ev-line::after { content: none; }
 .ev-danmaku.is-sticker .message-end { align-self: flex-end; margin-left: auto; padding-left: 8px; flex: none; gap: 4px; }
 .ev-danmaku.is-sticker .message-actions { position: relative; top: auto; right: auto; transform: none; margin: 0; min-width: 48px; min-height: 22px; }
+.ev-danmaku[data-replyable-sticker] .message-actions { min-width: 74px; }
+.ev-danmaku .reply-recipient { color: var(--accent); overflow-wrap: anywhere; }
 .ev-danmaku.is-sticker.self .message-actions, .focus-chat-preview .is-sticker .message-actions { min-width: 22px; }
 /* The buttons exist for one row at a time (MessageActions.tsx puts them into that row's .message-actions). They float
    over the text just before the time instead of taking room, so the row's text wraps the same with and without them

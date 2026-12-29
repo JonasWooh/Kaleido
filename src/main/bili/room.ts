@@ -10,6 +10,8 @@ import { biliImage } from '../../shared/biliImage'
 const LIVE_API = 'https://api.live.bilibili.com'
 
 interface InfoByRoom {
+  dm_reply?: { show_reply?: unknown }
+  room_anonymous?: { open_anonymous?: unknown }
   room_info: { room_id: number; short_id: number; uid: number; title: string; live_status: LiveStatus; area_id?: number; parent_area_id?: number }
   anchor_info?: { base_info?: { uname?: string; face?: string } }
   /** Same item shape as SUPER_CHAT_MESSAGE data. */
@@ -64,6 +66,7 @@ export async function resolveRoom(input: string, background = false, options: { 
       roomId: room.room_id,
       shortId: room.short_id,
       anchorUid: room.uid,
+      danmakuReply: data.dm_reply?.show_reply === true && !data.room_anonymous?.open_anonymous,
       anchorName: data.anchor_info?.base_info?.uname ?? '',
       anchorFace: biliImage(data.anchor_info?.base_info?.face),
       title: typeof room.title === 'string' ? room.title : '',

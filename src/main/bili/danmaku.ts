@@ -1,5 +1,5 @@
-import { customDanmakuLength, DANMAKU_SEND_INTERVAL_MS, UnconfirmedSendError } from '../../shared/danmaku'
-import type { EmoticonCatalog, RoomSendConfig, SendDanmakuResult } from '@shared/types'
+import { customDanmakuLength, danmakuId, DANMAKU_SEND_INTERVAL_MS, UnconfirmedSendError } from '../../shared/danmaku'
+import type { DanmakuReply, EmoticonCatalog, RoomSendConfig, SendDanmakuResult } from '@shared/types'
 import type { AuthService } from './auth'
 import type { CookieJar } from './cookies'
 import { BiliApiError, biliData, biliRequest } from './http'
@@ -163,7 +163,15 @@ export class DanmakuSender {
     return this.sendMessage(roomId, rawText, undefined, beforePost, customMaxLength)
   }
 
-  private async sendMessage(roomId: number, rawText: string, unique?: string, beforePost?: () => void, customMaxLength?: number): Promise<SendDanmakuResult> {
+  reply(roomId: number, rawText: string, reply: DanmakuReply, check: () => void): Promise<SendDanmakuResult> {
+    if (!reply || reply.roomId !== roomId || !Number.isSafeInteger(reply.uid) || reply.uid <= 0 ||
+      reply.uid === reply.accountUid || reply.accountUid !== this.auth.uid || typeof reply.id !== 'string' ||
+      danmakuId(reply.id.slice(3)) !== reply.id) return Promise.reject(new Error('回复对象或登录账号已变化，未发送弹幕'))
+    check()
+    return this.sendMessage(roomId, rawText, undefined, check, undefined, reply)
+  }
+
+  private async sendMessage(roomId: number, rawText: string, unique?: string, beforePost?: () => void, customMaxLength?: number, reply?: DanmakuReply): Promise<SendDanmakuResult> {
     this.checkRoom(roomId)
     const override = customMaxLength === undefined ? undefined : customDanmakuLength(customMaxLength)
     if (this.busyRooms.has(roomId)) throw new Error('该直播间有一条弹幕正在发送，请稍后重试')
@@ -206,7 +214,7 @@ export class DanmakuSender {
         res = await this.post(roomId, text, settings, csrf, unique ? 1 : 0, checkSession, () => {
           beforePost?.()
           submitted = true
-        })
+        }, reply)
       } catch (err) {
         if (!submitted) throw err
         if (this.generation === generation) this.lastSent.set(roomId, Date.now())
@@ -241,7 +249,7 @@ export class DanmakuSender {
     if (!Number.isSafeInteger(roomId) || roomId < 1) throw new Error('无效的直播间号')
   }
 
-  private async post(roomId: number, text: string, settings: DanmuSettings, csrf: string, dmType: number, checkSession: () => void, beforePost?: () => void) {
+  private async post(roomId: number, text: string, settings: DanmuSettings, csrf: string, dmType: number, checkSession: () => void, beforePost?: () => void, reply?: DanmakuReply) {
     checkSession()
     const query = await signWbi({ web_location: '444.8' })
     checkSession()
@@ -258,9 +266,9 @@ export class DanmakuSender {
         mode: settings.mode,
         room_type: 0,
         jumpfrom: 0,
-        reply_mid: 0,
+        reply_mid: reply?.uid ?? 0,
         reply_attr: 0,
-        replay_dmid: '',
+        replay_dmid: reply?.id.slice(3) ?? '', // B 站 spells this replay_dmid. Strip Kaleido’s dm- prefix.
         statistics: JSON.stringify({ appId: 100, platform: 5 }),
         reply_type: 0,
         reply_uname: '',

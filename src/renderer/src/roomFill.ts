@@ -24,6 +24,7 @@ export function fillRoomView(room: RoomView, fresh: RoomInfo): RoomView {
   const take = <K extends keyof RoomInfo>(key: K, missing: boolean): void => {
     if (missing && fresh[key] !== undefined && fresh[key] !== info[key]) { next[key] = fresh[key]; changed = true }
   }
+  take('danmakuReply', true)
   take('anchorName', !info.anchorName)
   take('anchorFace', !info.anchorFace)
   take('superChatCapability', info.superChatCapability === undefined)

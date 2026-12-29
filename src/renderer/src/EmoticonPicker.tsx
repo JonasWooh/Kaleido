@@ -9,6 +9,7 @@ interface Props {
   busy: boolean
   /** During the send interval stickers wait; inline emoticons only edit the draft and stay usable. */
   cooling?: boolean
+  replying?: boolean
   selection?: boolean
   onCatalog?: (catalog: EmoticonCatalog) => void
   onSelect: (emoticon: LiveEmoticon) => void
@@ -18,7 +19,7 @@ interface Props {
 /** Follows the web's pack covers, recent row, locked items and two different selection actions. */
 const CACHE_TTL = 5 * 60_000
 
-export function EmoticonPicker({ roomId, open, busy, cooling = false, selection = false, onCatalog, onSelect, onClose }: Props) {
+export function EmoticonPicker({ roomId, open, busy, cooling = false, replying = false, selection = false, onCatalog, onSelect, onClose }: Props) {
   const [catalog, setCatalog] = useState<EmoticonCatalog>()
   const [activeId, setActiveId] = useState('')
   const [revision, setRevision] = useState(0)
@@ -76,8 +77,8 @@ export function EmoticonPicker({ roomId, open, busy, cooling = false, selection 
   const recent = pack?.recentIds.flatMap((id) => pack.emoticons.find((e) => e.id === id) ?? []) ?? []
   const renderItem = (emoticon: LiveEmoticon, prefix: string) => (
     <button type="button" key={`${prefix}-${emoticon.id}`} className={`emoticon-item ${!emoticon.allowed ? 'locked' : ''}`}
-      disabled={busy || !emoticon.allowed || (cooling && emoticon.kind === 'standalone')} aria-label={emoticon.name}
-      title={emoticon.allowed ? `${emoticon.name} · ${selection ? '选用此表情' : emoticon.kind === 'inline' ? '插入到输入框' : '直接发送'}` : `${emoticon.name} · ${emoticon.unlockText}`}
+      disabled={busy || !emoticon.allowed || ((cooling || replying) && emoticon.kind === 'standalone')} aria-label={emoticon.name}
+      title={emoticon.allowed ? `${emoticon.name} · ${selection ? '选用此表情' : emoticon.kind === 'inline' ? '插入到输入框' : replying ? '回复时仅支持行内表情' : '直接发送'}` : `${emoticon.name} · ${emoticon.unlockText}`}
       onClick={() => onSelect(emoticon)}>
       <img src={emoticon.image} alt="" loading="lazy" draggable={false} />
       {!emoticon.allowed && <span className="emoticon-lock"><LockKeyhole size={12} />{emoticon.unlockText}</span>}

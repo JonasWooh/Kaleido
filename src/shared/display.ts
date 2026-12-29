@@ -60,7 +60,7 @@ const normalizedUsers = (value: unknown): { uid: number; name: string }[] => [..
 export const Highlight = { mention: 1, user: 2, keyword: 4 } as const
 
 /** Message tints; a row hidden by a block rule never reaches this. */
-export function highlightMatcher(preferences: DisplayPreferences, selfName = '') {
+export function highlightMatcher(preferences: DisplayPreferences, selfName = '', selfUid = 0) {
   // "提到我": the account's own name counts as one more word, at the cost of one more substring test per new row.
   // A one-character name would match half the chat, so it needs at least two.
   const mention = preferences.highlightMentions && selfName.trim().length >= 2 ? selfName.trim() : undefined
@@ -70,11 +70,12 @@ export function highlightMatcher(preferences: DisplayPreferences, selfName = '')
   function reasons(event: ChatEvent, firstOnly = false): number {
     if (event.kind !== 'danmaku' && event.kind !== 'superchat') return 0
     const sender = event.uid && users.has(event.uid) ? Highlight.user : 0
-    if ((firstOnly && sender) || (!name && !words.length)) return sender
+    const direct = preferences.highlightMentions && selfUid > 0 && event.kind === 'danmaku' && event.replyTo?.uid === selfUid ? Highlight.mention : 0
+    if ((firstOnly && (sender || direct)) || (!name && !words.length)) return sender | direct
     const text = event.text.toLowerCase()
     const me = name && text.includes(name) ? Highlight.mention : 0
     if (firstOnly && me) return me
-    return sender | me | (words.some(word => text.includes(word)) ? Highlight.keyword : 0)
+    return sender | direct | me | (words.some(word => text.includes(word)) ? Highlight.keyword : 0)
   }
   return { words: marked, reasons, event: (event: ChatEvent): boolean => reasons(event, true) !== 0 }
 }

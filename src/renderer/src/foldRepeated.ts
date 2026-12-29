@@ -96,7 +96,7 @@ export function foldRepeated(events: ChatEvent[], preferences: DisplayPreference
   const open = new Map<string, Group>(), groups: Group[] = []
   for (let index = 0; index < source.length; index++) {
     const event = source[index].event
-    if (event.kind !== 'danmaku' || (selfUid && event.uid === selfUid)) continue
+    if (event.kind !== 'danmaku' || event.replyTo || (selfUid && event.uid === selfUid)) continue
     const key = repeatKey(event), position = positions.get(event.id)!
     let group = open.get(key)
     if (!group || position - group.position - 1 > preferences.mergeMaxGap || event.ts < group.endTs || event.ts - group.firstTs >= preferences.mergeWindowSeconds * 1000) {

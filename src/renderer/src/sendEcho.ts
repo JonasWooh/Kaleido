@@ -14,7 +14,7 @@ export const UNCONFIRMED = '未收到回执和回显，请核对后再发'
 /** No answer to the send, and only a hidden sender's copy came back (EchoSeen 'same'). */
 export const UNCONFIRMED_SAME = '未收到回执，直播间有同样内容，请核对'
 
-export type EchoMatch = { text: string } | { emoteId: string }
+export type EchoMatch = { text: string; replyUid?: number } | { emoteId: string }
 /**
  * How a sent message came back. `own`: under this account's uid. `same`: the same words from a hidden sender (uid 0),
  * which is how a hidden identity's own copy arrives, but also anyone else hidden saying the same, as a +1 of a line the
@@ -25,6 +25,7 @@ export type EchoSeen = 'own' | 'same' | false
 /** Whether a received message is the account's copy of what was sent, and how sure that is (EchoSeen). */
 export function isEcho(event: ChatEvent, selfUid: number, match: EchoMatch, selfName = ''): EchoSeen {
   if (event.kind !== 'danmaku' || (event.uid !== selfUid && event.uid !== 0)) return false
+  if (event.replyTo?.uid !== ('text' in match ? match.replyUid : undefined)) return false
   if (!('emoteId' in match ? event.emoteId === match.emoteId : event.text.trim() === match.text.trim())) return false
   // A hidden sender that still shows this account's name is this account. B 站 currently blanks hidden senders' names
   // ('' or 「神秘观众」, tests/parse.test.ts), so today this does not match and a hidden copy stays `same`.

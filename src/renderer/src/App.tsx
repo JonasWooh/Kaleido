@@ -14,6 +14,7 @@ import { useColumnReorder } from './useColumnReorder'
 import { DEFAULT_COLUMN_WIDTH, useColumnWidths } from './useColumnWidths'
 import { type RoomView, liveMessageRoom, markRoomSeen, useRooms } from './useRooms'
 import { setSelfName } from './selfName'
+import { discardReplies, readReply } from './drafts'
 import { avatarInitial } from './ThumbnailImage'
 import { ImportantMessages } from './importantMessages'
 import { columnWatched, createHighlightAlerter } from './highlightAlerts'
@@ -37,6 +38,7 @@ import { PlaybackMenu } from './PlaybackMenu'
 import { AutoSendCenter } from './AutoSendCenter'
 import { closeTopPanel } from './FloatingPanel'
 import { dismissAll, dismissTop } from './dismissStack'
+import { focusReply } from './liveReply'
 import { focusRoomComposer, openWallSend } from './composerFocus'
 import { assignPlayers, setPlayerOpen } from './playerOpen'
 import { ReminderSettings } from './favorites'
@@ -108,7 +110,9 @@ export default function App() {
   const authPushed = useRef(false)
   useEffect(() => window.api.auth.onChanged(status => { authPushed.current = true; applyAuth(status) }), [applyAuth])
   const selfName = auth?.loggedIn ? auth.user.uname : ''
-  useEffect(() => { setSelfName(selfName) }, [selfName])
+  const selfUid = auth?.loggedIn ? auth.user.uid : 0
+  useLayoutEffect(() => { setSelfName(selfName, selfUid) }, [selfName, selfUid])
+  useLayoutEffect(() => { discardReplies() }, [selfUid])
   // Dialogs get a new id (and instance) per open, so reopening during an exit transition is never swallowed.
   const dialogOpens = useRef(0)
   const [loginId, setLoginId] = useState<number>()
@@ -338,11 +342,10 @@ export default function App() {
   useEffect(() => hostHistoryJump(openForRecord), [openForRecord])
   const liveRooms = useLiveMonitor(openNotifiedRoom, [...rooms, ...wallRooms].map(r=>r.info.roomId))
   // Important messages belong to this account. High volume rooms never render the shell on arrival.
-  const selfUid = auth?.loggedIn ? auth.user.uid : 0
   const inbox = useMemo(() => new ImportantMessages(), [selfUid])
   const alertQuiet = useMemo(() => new Map<number, number>(), [selfUid])
   useEffect(() => {
-    if (!(preferences.highlightMentions && selfName.trim().length >= 2) && !preferences.highlightKeywords.length && !preferences.highlightUsers.length) return
+    if (!(preferences.highlightMentions && (selfUid || selfName.trim().length >= 2)) && !preferences.highlightKeywords.length && !preferences.highlightUsers.length) return
     const roomName = (id: number) => liveMessageRoom(id)?.info.anchorName || '直播间 ' + id
     const alerter = createHighlightAlerter(preferences, { uid: selfUid, name: selfName }, Date.now, alertQuiet,
       (event, reasons) => inbox.remember(event, reasons, roomName(event.roomId)))
@@ -556,6 +559,24 @@ export default function App() {
     if (roomId !== undefined && roomId === focused) focusRoomComposer(document.querySelector(`.room-slot[data-room-id="${roomId}"]`), true)
   }, [focused])
 
+  // An important message can belong to another column, to a wall tile, or to a column hidden from the wall.
+  const [replyRoom, setReplyRoom] = useState<number>()
+  useEffect(() => {
+    if (replyRoom === undefined || wallSwitch) return
+    if (!readReply(selfUid, replyRoom)) { setReplyRoom(undefined); return }
+    if (focused !== undefined && wallOnlyIds.has(replyRoom) && view === 'wall') { switchFocus(undefined); return }
+    if (wallActive) {
+      const tile = document.querySelector<HTMLElement>(`.monitor-wall:not([hidden]) .wall-tile[data-room-id="${replyRoom}"]`)
+      if (!tile && !wallOnlyIds.has(replyRoom)) { leaveWall(); return }
+      setReplyRoom(undefined)
+      if (!tile || !openWallSend(Number(tile.dataset.index))) toast('请先在监控室显示该直播间', 'info')
+      return
+    }
+    setReplyRoom(undefined)
+    if (focused !== undefined && focused !== replyRoom) { composerAfterFocus.current = replyRoom; switchFocus(replyRoom); return }
+    if (focused === undefined) spotlightRoom(replyRoom)
+    focusReply(replyRoom)
+  }, [replyRoom, wallSwitch, selfUid, view, wallActive, wallOnlyIds, focused, leaveWall, switchFocus])
   const joinInput = useRef<HTMLInputElement>(null)
   const refreshingWall = useRef(new Set<number>())
   function findMessages(roomId?: number) {
@@ -931,7 +952,7 @@ export default function App() {
 
         {ledgerId !== undefined && <LedgerPanel key={`${selfUid}:${ledgerId}`} uid={selfUid} onClose={() => setLedgerId(undefined)} />}
         {important && <ImportantPanel key={selfUid + '-' + important.id} inbox={inbox} preferences={preferences} name={selfName}
-          initialRoom={important.roomId} onClose={() => setImportant(undefined)} onVisit={openForRecord} onSettings={openFilters}/>}
+          initialRoom={important.roomId} selfUid={selfUid} onReply={setReplyRoom} onClose={() => setImportant(undefined)} onVisit={openForRecord} onSettings={openFilters}/>}
         {historyToolsId !== undefined && <HistoryToolsPanel key={historyToolsId} onClose={() => setHistoryToolsId(undefined)} />}
         {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} muteUnavailable={muteUnavailable} preferences={preferences} theme={preference} appliedTheme={appliedTheme} palette={palette} onPalette={choosePalette} section={settingsSection} onSettingsChange={setSettings} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system'); choosePalette(readPalette()) }} onSave={async (patch,display) => {
           setSettings(await window.api.settings.update(patch))

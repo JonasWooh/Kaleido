@@ -24,6 +24,7 @@ function setup() {
   let active = 0, peak = 0
   const posts: { room: number; text: string; at: number }[] = []
   const catalogReads: number[] = []
+  const forms: URLSearchParams[] = []
   /** A `Response` is returned as it is (an HTTP refusal); a reply becomes B 站's JSON. */
   let submit = async (_text: string): Promise<Reply | Response> => ({ code: 0, message: 'OK' })
   let loadCatalog = async () => {}
@@ -48,6 +49,7 @@ function setup() {
     expect(init?.method).toBe('POST')
     expect(init?.redirect).toBe('error')
     const form = new URLSearchParams(String(init?.body))
+    forms.push(form)
     posts.push({ room: Number(form.get('roomid')), text: form.get('msg')!, at: Date.now() })
     active++; peak = Math.max(peak, active)
     try {
@@ -55,7 +57,7 @@ function setup() {
       return reply instanceof Response ? reply : Response.json({ ...reply, data: {} })
     } finally { active-- }
   }) as typeof fetch
-  return { sender: new DanmakuSender(auth as unknown as AuthService, jar as unknown as CookieJar), auth, cookies, posts, catalogReads,
+  return { sender: new DanmakuSender(auth as unknown as AuthService, jar as unknown as CookieJar), auth, cookies, posts, forms, catalogReads,
     onKey: (handler: typeof loadKey) => { loadKey = handler },
     peak: () => peak, onSubmit: (handler: typeof submit) => { submit = handler }, onCatalog: (handler: typeof loadCatalog) => { loadCatalog = handler } }
 }
@@ -266,4 +268,33 @@ test('a send refused as not logged in asks for a login check, so an expired sess
   s.onSubmit(async () => ({ code: 10030, message: '发送太快' }))
   await expect(s.sender.send(102, 'other refusal')).rejects.toThrow('10030')
   expect(checks).toEqual([true])
+})
+
+const target = { roomId: 101, accountUid: 123, uid: 456, id: 'dm-98765432109876543210' }
+
+test('live reply sends only the body, public uid and lossless id via the ordinary live send path', async () => {
+  const s = setup()
+  let checks = 0
+  await s.sender.reply(101, '  说得好  ', target, () => { checks++ })
+  expect(checks).toBe(2)
+  expect(Object.fromEntries(s.forms[0])).toMatchObject({ roomid: '101', msg: '说得好', reply_mid: '456',
+    replay_dmid: '98765432109876543210', reply_type: '0', reply_attr: '0', reply_uname: '', dm_type: '0' })
+  await expect(s.sender.send(101, '继续')).rejects.toThrow('发送太快')
+  await s.sender.send(102, '说得好')
+  await s.sender.sendEmoticon(103, 'sticker')
+  for (const form of s.forms.slice(1)) expect(Object.fromEntries(form)).toMatchObject({ reply_mid: '0', replay_dmid: '' })
+})
+
+test('no underlying send for a wrong room, anonymous or self target, missing server id, stale login or revoked permission', async () => {
+  const s = setup()
+  for (const patch of [{ roomId: 102 }, { accountUid: 456 }, { uid: 0 }, { uid: 123 }, { uid: 1.5 }, { id: 'dm-short' }, { id: 'x-abcdefghijkl' }]) {
+    await expect(s.sender.reply(101, '你好', { ...target, ...patch }, () => {})).rejects.toThrow('未发送')
+  }
+  let valid = true
+  s.onKey(async () => { valid = false })
+  await expect(s.sender.reply(101, '你好', target, () => { if (!valid) throw new Error('撤销') })).rejects.toThrow('撤销')
+  invalidateWbiKey()
+  s.onKey(async () => { s.auth.uid = 999 })
+  await expect(s.sender.reply(101, '你好', target, () => {})).rejects.toThrow('登录账号')
+  expect(s.posts).toEqual([])
 })
