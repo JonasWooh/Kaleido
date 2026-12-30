@@ -84,6 +84,7 @@ test('video controls, seek, capture and shared replay have different scenarios',
   expect(forChanges(['src/main/recorder/fmp4.ts'])).toEqual(['shifthls'])
   expect(forChanges(['tests/flv-fixture.cjs'])).toEqual(['player', 'round', 'hls', 'shift', 'shifthls', 'replay'])
   expect(forChanges(['src/main/recorder/service.ts'])).toEqual(['startup', 'recordspace', 'replay', 'recordings'])
+  expect(forChanges(['src/renderer/src/toastPosition.ts'])).toEqual(['recordspace', 'toasts', 'dynamics'])
   expect(forChanges(['src/main/recorder/space.ts'])).toEqual(['recordspace'])
   for (const file of ['recorder/replay', 'recorder/clip', 'shared-segments']) expect(forChanges([`src/main/${file}.ts`])).toEqual(['replay'])
   expect(forChanges(['src/main/shared-flv.ts'])).toEqual(['video-loss', 'replay'])

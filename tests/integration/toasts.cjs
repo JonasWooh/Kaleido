@@ -1,0 +1,118 @@
+const assert = require('node:assert/strict')
+const shot = require('../support/shots.cjs')
+
+// Chromium keeps the zoom for this origin across the windows of a test run.
+exports.run = async fixture => {
+  const page = fixture.win.webContents
+  const zoom = page.getZoomFactor()
+  try { await exercise(fixture) } finally { page.setZoomFactor(zoom) }
+}
+
+async function exercise({ win, ui, join }) {
+  const photo = label => process.env.KALEIDO_UI_SHOTS && shot(ui, 'toasts-' + label)
+  const settle = async () => {
+    await ui.frames()
+    // The lifetime bar is meant to keep running.
+    await ui.wait(`[...document.querySelectorAll('.room-strip-fold,.room-column,.composer-reveal,.toast')]
+      .every(el=>!el.getAnimations().some(a=>a.playState==='running'))`)
+    await ui.frames()
+  }
+  const resize = async (w, h, zoom) => {
+    win.setSize(w, h)
+    win.webContents.setZoomFactor(zoom)
+    await ui.wait(`Math.abs(innerWidth - ${w / zoom})<2 && Math.abs(innerHeight - ${h / zoom})<2`)
+    await settle()
+  }
+  const notify = (text, kind) => ui.evaluate(`(async()=>{
+    const { toast } = await import('/src/toasts.tsx')
+    toast(${JSON.stringify(text)},'error',{duration:120000,kind:${JSON.stringify(kind)},
+      action:{label:'在文件夹中显示',run(){ window.toastAction = ${JSON.stringify(text)} }}})
+  })()`)
+  const clear = async () => {
+    await ui.evaluate(`document.querySelectorAll('.toast [aria-label=关闭通知]').forEach(b=>b.click())`)
+    await ui.wait('!document.querySelector(".toast-stack")')
+  }
+  const check = async () => {
+    await settle()
+    // Only controls actually in the hit-test stack count. At high zoom
+    // the chat column can have scrolled its header or footer out of view.
+    const covered = await ui.evaluate(`(()=>{
+      const stack=document.querySelector('.toast-stack')
+      const blocked=[]
+      for(const el of document.querySelectorAll('.room-column button,.room-column textarea,.room-column a,.topbar button')){
+        if(!el.offsetWidth||el.closest('[hidden],[inert]'))continue
+        const {x,y,width,height}=el.getBoundingClientRect(),hits=document.elementsFromPoint(x+width/2,y+height/2)
+        if(stack.contains(hits[0])&&hits.some(n=>el.contains(n)))blocked.push(el.className||el.tagName)
+      }
+      return blocked
+    })()`)
+    assert.deepEqual(covered, [])
+  }
+  const reachable = async count => {
+    await settle()
+    assert.equal(await ui.evaluate(`document.querySelectorAll('.toast button').length`), count)
+    const missed = await ui.evaluate(`(async()=>{
+      const controls=[...document.querySelectorAll('.toast button')], failed=[]
+      for(const el of [...controls,...controls.toReversed()]){
+        el.focus()
+        await new Promise(resolve=>requestAnimationFrame(resolve))
+        const {x,y,width,height}=el.getBoundingClientRect()
+        if(document.activeElement!==el||!el.contains(document.elementFromPoint(x+width/2,y+height/2)))failed.push(controls.indexOf(el))
+      }
+      return failed
+    })()`)
+    assert.deepEqual(missed, [], 'all actions and close buttons can be focused and hit, in both directions')
+  }
+
+  const warning = '直播间 456 等 8 路还可录不足 1 分钟（不足 1 GB 时停录）'
+  const long = '录制已保存 /本地录像/' + '纪念日🎈和朋友们/'.repeat(80) + '20261230.mkv'
+  await join(456)
+  await notify(warning)
+  await ui.wait('document.querySelector(".toast-action")')
+  for (const zoom of [1, 1.25, 1.5, 1.75, 2]) {
+    await resize(720, 480, zoom)
+    await check()
+    if ([1, 1.25, 2].includes(zoom)) await photo(String(zoom))
+  }
+  await resize(1100, 680, 1)
+  await join(457); await join(458)
+  const last = '.room-slot[data-room-id="458"]'
+  await ui.click(last + ' .composer-toggle')
+  for (const left of [0, 5000]) {
+    await ui.evaluate(`document.querySelector('.rooms').scroll({left:${left},behavior:'instant'})`)
+    await check()
+  }
+  await ui.click(last + ' .composer-toggle')
+  await ui.fill(last + ' textarea', '会一直记得这一幕🎈'.repeat(18), 'HTMLTextAreaElement')
+  await check()
+  await photo('draft')
+  await notify(long)
+  await notify('恢复等待中的录像时出错')
+  await resize(720, 480, 2)
+  await reachable(6)
+  await clear()
+  await notify(long)
+  await reachable(2)
+  assert(await ui.evaluate(`(()=>{const el=document.querySelector('.toast-text')
+    return el.scrollHeight>el.clientHeight&&el.scrollWidth<=el.clientWidth+1&&el.textContent.endsWith('.mkv')})()`))
+  await photo('path')
+  await clear()
+  for (let i = 0; i < 3; i++) {
+    await notify(warning + ' ' + i)
+    await notify('开播提醒 ' + i + ' · ' + '夜间电台'.repeat(10), 'live')
+  }
+  await ui.wait('document.querySelectorAll(".toast").length===6')
+  await settle()
+  assert(await ui.evaluate(`(()=>{
+    const [a,b]=[...document.querySelectorAll('.toast-stack')].map(el=>el.getBoundingClientRect())
+    return a.top>=b.bottom||a.bottom<=b.top
+  })()`))
+  await photo('burst')
+  await reachable(12)
+  win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
+  win.webContents.sendInputEvent({ type: 'char', keyCode: '\r' })
+  win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
+  await ui.wait(`window.toastAction===${JSON.stringify(warning + ' 0')}`)
+  await clear()
+  console.log('PASS: notices clear visible chat actions at 100–200%, three rooms, horizontal scroll, growing draft, long text and all twelve buttons in two crowded corners.')
+}

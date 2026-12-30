@@ -113,9 +113,26 @@
 }
 
 /* App-wide notices; live-start notices can use any corner (toasts.tsx). */
-.toast-stack { position: fixed; right: 16px; bottom: 16px; z-index: 30; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: min(380px, calc(100vw - 32px)); pointer-events: none; }
-.toast-stack[data-position^='top'] { top: 16px; bottom: auto; --toast-enter-y: -8px; }
-.toast-stack[data-position$='left'] { left: 16px; right: auto; align-items: flex-start; --toast-exit-x: -12px; }
+.toast-region {
+  position: fixed; inset: 16px; z-index: 30; display: flex; flex-direction: column; justify-content: flex-end;
+  align-items: flex-end; gap: 8px; pointer-events: none; container-type: inline-size;
+}
+.toast-stack { min-height: 0; max-height: 100%; max-width: min(380px, 100cqw); }
+/* With one list in reverse flow, the last notice is visible first.
+   Reading order, tab order and focus on older actions are unchanged. */
+.toast-stack[data-scroll] {
+  display: flex; flex-direction: column-reverse; overflow-y: auto; overscroll-behavior: contain; pointer-events: auto;
+}
+.toast-list { position: relative; flex: none; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.toast-stack[data-position^='top'] { order: -1; margin-bottom: auto; --toast-enter-y: -8px; }
+.toast-stack[data-position$='left'] { align-self: flex-start; --toast-exit-x: -12px; }
+.toast-stack[data-position$='left'] .toast-list { align-items: flex-start; }
+/* Two 380 px groups and the gap fit side by side. Otherwise flex shares
+   the available height, even when a drawer has narrowed the window. */
+@container (min-width: 768px) {
+  .toast-stack[data-position='bottom-left'] { position: absolute; bottom: 0; left: 0; }
+  .toast-stack[data-position='top-left'] { position: absolute; top: 0; left: 0; }
+}
 /* An open drawer (community.css: 446 px, 14 px in from its edge) keeps every corner's notices off it: they stay in the
    rest of the window, narrower if they must be, instead of covering its last row and its footer. A sibling selector
    (the stacks follow the drawer in App.tsx), not :has() on the page, which every new message would make the browser
@@ -123,13 +140,12 @@
    window at 125 % is 576 px, the drawer takes nearly all of it, and a notice squeezed into what is left was 84 px wide
    or nothing at all; there it stays in its corner, over the drawer, for its few seconds. */
 @media (min-width: 700px) {
-  .drawer-backdrop:not([hidden]) ~ .toast-stack { --drawer-clear: calc(min(446px, 100vw - 28px) + 30px); max-width: min(380px, calc(100vw - var(--drawer-clear) - 16px)); }
-  .drawer-backdrop.side-right:not([hidden]) ~ .toast-stack[data-position$='right'] { right: var(--drawer-clear); }
-  .drawer-backdrop.side-left:not([hidden]) ~ .toast-stack[data-position$='left'] { left: var(--drawer-clear); }
+  .drawer-backdrop.side-right:not([hidden]) ~ .toast-region { right: calc(446px + 30px); }
+  .drawer-backdrop.side-left:not([hidden]) ~ .toast-region { left: calc(446px + 30px); }
 }
 .toast {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
   padding: 8px 6px 8px 12px;
   border: 1px solid var(--border-strong);
@@ -143,14 +159,30 @@
   pointer-events: auto;
   animation: toast-in var(--dur) var(--ease-out);
 }
-.toast > svg { flex-shrink: 0; margin-top: 2px; }
-.toast > span { flex: 1; min-width: 0; padding-top: 1px; }
+.toast > svg { flex-shrink: 0; }
+.toast > span { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
+.toast-text { display: block; min-width: 0; max-height: 6lh; overflow: auto; }
+@media (max-height: 540px) {
+  .toast-text { max-height: 3lh; }
+  .toast { padding-block: 6px; font-size: 12px; line-height: 16px; }
+}
+@container (max-width: 300px) {
+  .toast > span { display: block; }
+  .toast-text { max-height: 3lh; }
+}
 .toast .icon-btn { width: 26px; height: 26px; min-height: 26px; }
 .toast-error { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
 .toast-error > svg { color: var(--danger-text); }
 .toast-ok > svg { color: var(--ok-text); }
 .toast-info > svg { color: var(--text-2); }
-.toast .toast-action { display: block; min-height: 24px; padding: 2px 6px; margin: 4px -6px 0; border: 0; background: transparent; color: var(--accent); font-size: 11px; }
+.toast .toast-action { display: block; flex: none; min-height: 26px; padding: 2px 6px; margin: 0; border: 0; background: transparent; color: var(--accent); font-size: 11px; }
+@media (max-height: 360px) {
+  .topbar { height: 44px; }
+  .toast-region[data-app-notice] { inset: 8px 8px 4px; }
+  .toast-text { max-height: 2lh; }
+  .toast { gap: 4px; padding-left: 8px; }
+  .toast .toast-action { padding-inline: 4px; }
+}
 .toast.is-leaving { animation: toast-out 160ms var(--ease-out) forwards; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(var(--toast-enter-y, 8px)) scale(0.98); } to { opacity: 1; transform: none; } }
 @keyframes toast-out { to { opacity: 0; transform: translateX(var(--toast-exit-x, 12px)); } }
