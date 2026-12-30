@@ -55,6 +55,7 @@ export {
   MessageSquareText,
   Minimize,
   Minimize2,
+  Minus,
   Monitor,
   MonitorPlay,
   Moon,

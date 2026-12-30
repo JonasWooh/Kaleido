@@ -42,7 +42,11 @@ export const PLAYBACK_MODES: { value: PlaybackMode; label: string; detail: strin
 export const validPlaybackMode = (value: unknown): value is PlaybackMode => PLAYBACK_MODES.some(mode => mode.value === value)
 export const DEFAULT_PLAYING_LIMIT = 3
 export const validPlaybackLimit = (value: unknown): value is number | null => value === null || (Number.isSafeInteger(value) && Number(value) > 0)
+/** Manual, session-only delay in addition to the shared live latency mode. */
+export const ALIGN_STEP_MS = 100
+export const MAX_ALIGNMENT_MS = 10_000
 export interface PlaybackState {
+  referenceRoom?: number
   sleep?: import('./sleep').SleepTimer
   /** Rooms open when the timer stopped all pictures. Their places do not automatically refill on the wall. */
   sleepPaused?: number[]
@@ -50,7 +54,7 @@ export interface PlaybackState {
   soloRoom?: number
   mode: PlaybackMode
   limit: number | null
-  rooms: { roomId: number; title: string; playing: boolean; listening: boolean; replaying?: boolean }[]
+  rooms: { roomId: number; title: string; playing: boolean; listening: boolean; replaying?: boolean; canAlign?: boolean; delayMs?: number }[]
   revision: number
 }
 /**
@@ -69,6 +73,7 @@ export interface PlayerSurfaceSpec {
 }
 export interface PlayerSurfaceResult { id: string; state?: PlayerViewState; error?: string }
 export interface PlayerViewState {
+  delayMs?: number
   fadeUntil?: number
   surfaceId?: string
   effect?: 'clear' | 'conceal'
@@ -102,6 +107,7 @@ export interface PlayerUiState {
   latency: 'low' | 'normal' | 'stable'
   buffer?: { ahead: number; target: number }
   starting: boolean
+  aligning?: boolean
   round?: boolean
   /** The stream being played, for tooltips (HLS rooms run a little further behind). */
   stream?: Pick<StreamInfo, 'format' | 'codec'>
@@ -132,6 +138,7 @@ export type PlayerCommand = { roomId: number } & (
   { action: 'solo'; value: boolean } |
   { action: 'pause' | 'mute' | 'catchup' | 'audio' | 'refresh' } |
   { action: 'volume' | 'quality'; value: number } |
+  { action: 'align'; reference: number | null; value: 'reference' | 'reset' | number } |
   { action: 'latency'; value: PlayerUiState['latency'] }
   | { action: 'enhancement'; value: EnhancementMode; strength?: EnhancementStrength }
   | { action: 'interpolation'; value: boolean }

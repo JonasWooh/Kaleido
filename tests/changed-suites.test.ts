@@ -92,7 +92,9 @@ test('video controls, seek, capture and shared replay have different scenarios',
   expect(forChanges(['src/renderer/src/shiftPlayback.ts'])).toEqual(['shift', 'shifthls'])
   // The pictures in the page: every place a room's player goes (player), and the overlay's controls over a picture the
   // main page places (overlay).
-  expect(forChanges(['src/main/player-view.ts'])).toEqual(['player', 'overlay', 'wake', 'shift', 'shifthls'])
+  expect(forChanges(['src/main/player-view.ts'])).toEqual(['player', 'alignment', 'overlay', 'wake', 'shift', 'shifthls'])
+  expect(forChanges(['src/renderer/src/latencyController.ts'])).toEqual(['player', 'alignment'])
+  expect(forChanges(['src/renderer/src/AlignmentForm.tsx'])).toEqual(['fit', 'hover', 'alignment'])
   expect(forChanges(['src/renderer/src/PlayerSurfaceRemote.tsx'])).toEqual(['fit', 'hover', 'player', 'overlay'])
   expect(forChanges(['src/renderer/src/playerRegistry.ts'])).toEqual(['player', 'wall-quality', 'overlay'])
   expect(forChanges(['src/renderer/src/playerQuality.ts'])).toEqual(['player', 'wall-quality'])

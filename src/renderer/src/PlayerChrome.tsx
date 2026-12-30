@@ -192,7 +192,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       {state?.shiftNotice && <span className="live-player-tag shift-tag" role="status">{state.shiftNotice}</span>}
       {shift && timeline && !state?.shiftNotice && (phase === 'playing' || phase === 'loading' || phase === 'paused') && <span className="live-player-tag shift-tag"><ShiftLag key={timeline.tape} timeline={timeline} shift={shift}/></span>}
       {comparing && <span className="live-player-tag compare-tag" role="status">原画</span>}
-      {starting && !state?.shiftNotice && <span className="live-player-tag live-player-buffering" role="status">缓冲中</span>}
+      {(starting || state?.aligning) && !state?.shiftNotice && <span className="live-player-tag live-player-buffering" role="status">{state?.aligning ? '正在延后' : '缓冲中'}</span>}
       <LotteryBadges roomId={roomId} placement="picture"/>
     {transfer.error && <p className="player-transfer-error" role="alert">{transfer.error}</p>}
     <div ref={bar} className={`live-player-bar${canShift ? ' has-seek' : ''}`}>

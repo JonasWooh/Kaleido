@@ -1,9 +1,9 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important', 'live-reply', 'history', 'follow', 'fit', 'hover', 'rooms', 'favorites', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'wall-quality', 'sleep', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'video-loss', 'wake', 'shift', 'shiftlive', 'shifthls', 'shiftspeed', 'seek', 'replay']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important', 'live-reply', 'history', 'follow', 'fit', 'hover', 'rooms', 'favorites', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'wall-quality', 'sleep', 'alignment', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'video-loss', 'wake', 'shift', 'shiftlive', 'shifthls', 'shiftspeed', 'seek', 'replay']
 // Run the design review explicitly.
 exports.onRequest = process.platform === 'darwin' ? ['tour', 'mac-audio'] : ['tour']
 
 // Offline research. Four-stream motion and the SQLite soak have separate workloads and clocks.
-exports.onRequest.push('motion', 'weak-start', 'archive-watch', 'idle-watch', 'shift-preview', 'shiftspeedhls', 'replayhls', 'replay-cost', 'wakehls')
+exports.onRequest.push('motion', 'weak-start', 'archive-watch', 'idle-watch', 'shift-preview', 'shiftspeedhls', 'replayhls', 'replay-cost', 'wakehls', 'alignmenthls')
 
 // The entry points in integration.cjs sometimes use a different name or share a helper.
 // Only background scenarios are eligible here. A unit test never selects an Electron scenario.
@@ -35,6 +35,7 @@ const source = [
   [/^renderer\/src\/(DanmakuInput|RoomComposer)\.tsx$/, ['chat']],
   [/^renderer\/src\/(liveReply|ImportantPanel|MessageActions|MessageMenu|DanmakuInput|WallSend|drafts|sendEcho)\.tsx?$|^main\/(bili\/danmaku|room-replies)\.ts$/, ['live-reply']],
   [/^renderer\/src\/(ImportantPanel|importantMessages|highlightAlerts|useRooms)\.tsx?$|^shared\/display\.ts$/, ['important']],
+  [/^main\/player-view\.ts$|^shared\/player\.ts$|^renderer\/src\/((AlignmentForm|DomPlayers|LivePlayer|PlaybackMenu)\.tsx|latencyController\.ts)$/, ['alignment']],
   [/^renderer\/src\/(SleepTimerForm|PlaybackMenu)\.tsx$|^shared\/sleep\.ts$/, ['sleep']],
   [/^renderer\/src\/(MonitorWall|PlayerSurface(InDom)?|LivePlayer|wallPreferences|playerRegistry|playerQuality|recorder)\.tsx?$|^shared\/wallLayout\.ts$/, ['wall-quality']],
   [/^renderer\/src\/(MonitorWall\.tsx|wallPeek\.ts)$|^shared\/wallAdmission\.ts$/, ['wall']],

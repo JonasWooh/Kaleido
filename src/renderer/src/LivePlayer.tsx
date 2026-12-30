@@ -6,7 +6,7 @@ import type Hls from 'hls.js'
 import type { HlsConfig } from 'hls.js'
 import { useEffect, useRef, useState } from 'react'
 import {
-  bufferedSeekTime, createLatencyState, decide, effectiveTarget, holdAtStart, jumpLead, type LatencyState, type LatencyTargets, playbackBuffer,
+  AlignmentClock, bufferedSeekTime, calibratedDecision, createLatencyState, LATENCY_TICK_MS, effectiveTarget, holdAtStart, jumpLead, type LatencyState, type LatencyTargets, playbackBuffer,
   recordStall, segmentedTargets, START_BUFFER,
 } from './latencyController'
 import { errorMessage, toast } from './toasts'
@@ -70,8 +70,9 @@ const loadHls = (): Promise<typeof Hls> => (hlsLibrary ??= import('hls.js/dist/h
  * length (`segmentedTargets`). It starts where the proxy's playlist says (the newest segment that starts on a keyframe,
  * see hls-playlist.ts), or else two segments behind the live edge, and keeps only a few seconds behind the playhead.
  */
+const HLS_FORWARD_SECONDS = 10
 const HLS_CONFIG: Partial<HlsConfig> = { lowLatencyMode: false, liveDurationInfinity: true, liveSyncDurationCount: 2, maxLiveSyncPlaybackRate: 1,
-  backBufferLength: 10, maxBufferLength: 10 }
+  backBufferLength: 10, maxBufferLength: HLS_FORWARD_SECONDS }
 const stoppedHls = new WeakSet<Hls>()
 /** Stops loading at once; the rest is deferred out of hls.js's event stack, as for mpegts.js. */
 function teardownHls(player: Hls): void {
@@ -140,7 +141,8 @@ function workerEnabled(): boolean {
  * inside the container the registry moves between surfaces (DomPlayers.tsx), and draws nothing but the picture: the
  * surface around it draws the stage and the controls.
  */
-export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'column', fullscreen = false, effect = 'clear', listening, requested, visible, fadeUntil }: {
+export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'column', fullscreen = false, effect = 'clear', listening, requested, visible, fadeUntil, delayMs = 0 }: {
+  delayMs?: number
   fadeUntil?: number
   listening: boolean
   requested: boolean
@@ -199,6 +201,14 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
    * was started at once to get what stands in for it. A second refusal in a row is an ordinary failure.
    */
   const afterNoPicture = useRef(false)
+  const liveHls = useRef<Hls>(undefined)
+  const delayRef = useRef(0)
+  delayRef.current = audioOnly || soundOnly ? 0 : delayMs / 1000
+  // The whole offset lives in front of the playhead. Without the extra
+  // room hls.js can stop fetching, and resetting leaves the picture behind.
+  useEffect(() => {
+    if (liveHls.current) liveHls.current.config.maxBufferLength = HLS_FORWARD_SECONDS + delayRef.current
+  }, [delayMs, audioOnly, soundOnly])
   const hls = stream?.format === 'hls'
   /** Target segment length of the HLS stream playing, from its playlist. */
   const segment = useRef(0)
@@ -385,6 +395,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     }
     const stopPlayers = (): void => {
       if (player) teardown(player)
+      if (liveHls.current === hlsPlayer) liveHls.current = undefined
       if (hlsPlayer) teardownHls(hlsPlayer)
       player = undefined; hlsPlayer = undefined
     }
@@ -570,7 +581,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
           if (!Hls.isSupported()) { setPhase('error'); setMessage('当前系统不支持直播播放（缺少 MSE）'); return }
           const media = audioOnly ? audio.current! : el
           applyVolume(media)
-          const instance = new Hls({ ...HLS_CONFIG, enableWorker: workerEnabled() })
+          const instance = new Hls({ ...HLS_CONFIG, enableWorker: workerEnabled(), maxBufferLength: HLS_FORWARD_SECONDS + delayRef.current })
+          liveHls.current = instance
           hlsPlayer = instance
           instance.on(Hls.Events.LEVEL_LOADED, (_event, data) => { segment.current = data.details.targetduration })
           instance.on(Hls.Events.ERROR, (_event, data) => {
@@ -578,6 +590,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
             if (!data.fatal) { console.debug('[player] hls', data.details, data.error?.message ?? ''); return }
             console.warn('[player] hls stopped', data.details, data.error?.message ?? '')
             if (hlsPlayer !== instance) return
+            liveHls.current = undefined
             teardownHls(instance)
             hlsPlayer = undefined
             fail(data.type === Hls.ErrorTypes.NETWORK_ERROR ? '直播流中断' : `播放出错（${data.details}）`)
@@ -660,10 +673,12 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
 
   const start = (): void => { retries.current.reset(); setWanted(true); setAttempt((n) => n + 1) }
   const controller = useRef<LatencyState>(undefined)
+  const calibrating = useRef<AlignmentClock>(undefined)
   /** A seek of our own can briefly report `waiting`; that is not a network stall. */
   const jumpedAt = useRef(0)
   /** Paused by the start-up hold, not by the user. */
   const holding = useRef(false)
+  const [aligning, setAligning] = useState(false)
   const [starting, setStarting] = useState(false)
   const catchUp = (): void => {
     if (shift !== undefined) { lookBack(undefined); return }
@@ -671,10 +686,11 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     const el = soundElement()
     if (!el?.buffered.length) return
     const targets = targetsFor(latency)
-    const keep = jumpLead(targets, controller.current ? effectiveTarget(controller.current, targets, Date.now()) : targets.target)
+    const keep = delayRef.current + jumpLead(targets, controller.current ? effectiveTarget(controller.current, targets, Date.now()) : targets.target)
     const seek = bufferedSeekTime(el.buffered, el.currentTime, keep, true)
     if (seek !== undefined) {
       jumpedAt.current = Date.now()
+      calibrating.current?.cancel()
       el.currentTime = seek
     }
   }
@@ -690,6 +706,19 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     controller.current = state
     const onWaiting = (): void => { if (Date.now() - jumpedAt.current > 1000) recordStall(state, Date.now()) }
     el.addEventListener('waiting', onWaiting)
+    const alignment = new AlignmentClock()
+    calibrating.current = alignment
+    let release: ReturnType<typeof setTimeout> | undefined
+    const resume = (): void => {
+      if (release !== undefined) clearTimeout(release)
+      release = undefined
+      holding.current = false
+      setAligning(false)
+      setStarting(false)
+      void el.play().catch(() => {
+        if (controller.current === state && el.paused && !holding.current && phaseNow.current === 'playing') stalled.current?.()
+      })
+    }
     let ticks = 0, bufferedEnd = -1, newDataAt = Date.now()
     // The bar shows one decimal. Reporting only a changed figure spares an IPC round and a control bar render twice a second.
     const report = (ahead: number, target: number): void => setBuffer(old => {
@@ -711,13 +740,31 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         if (++ticks % 2 === 0) report(lead, START_BUFFER)
         return
       }
-      if (holding.current) { holding.current = false; setStarting(false); void el.play().catch(() => {}) }
-      if (el.paused || !ranges.length) return
       const targets = targetsRef.current(latencyRef.current)
-      let decision = decide(state, targets, continuous, now, lead)
+      if (release !== undefined && alignment.offset === delayRef.current) {
+        if (++ticks % 2 === 0) report(lead, effectiveTarget(state, targets, now) + alignment.offset)
+        return
+      }
+      if (holding.current) resume()
+      if (el.paused || !ranges.length || el.seeking) return
+      const move = alignment.move(delayRef.current, ranges, el.currentTime, performance.now(), targets.target)
+      if (move) {
+        if (++ticks % 2 === 0) report(lead, effectiveTarget(state, targets, now) + alignment.offset)
+        if ('waitMs' in move) {
+          holding.current = true
+          setAligning(true)
+          el.pause()
+          release = setTimeout(resume, move.waitMs)
+        } else if ('seek' in move) {
+          jumpedAt.current = now
+          el.currentTime = move.seek
+        } else if (el.playbackRate !== move.rate) el.playbackRate = move.rate
+        return
+      }
+      let decision = calibratedDecision(state, targets, continuous, now, lead, alignment.offset)
       if (decision.jumpTo !== undefined) {
         const seek = bufferedSeekTime(ranges, el.currentTime, decision.jumpTo)
-        if (seek === undefined) decision = decide(state, targets, continuous, now, 0)
+        if (seek === undefined) decision = calibratedDecision(state, targets, continuous, now, 0, alignment.offset)
         else {
           jumpedAt.current = now
           el.currentTime = seek
@@ -725,14 +772,17 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
       }
       if (el.playbackRate !== decision.rate) el.playbackRate = decision.rate
       if (++ticks % 2 === 0) report(lead, decision.target)
-    }, 250)
+    }, LATENCY_TICK_MS)
     return () => {
       clearInterval(timer)
+      clearTimeout(release)
+      setAligning(false)
       el.removeEventListener('waiting', onWaiting)
       el.playbackRate = 1
       holding.current = false
       setStarting(false)
       controller.current = undefined
+      calibrating.current = undefined
     }
   }, [phase, round, hls, audioOnly, shift !== undefined])
 
@@ -892,13 +942,13 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const shiftReport = (asked: ShiftTarget): NonNullable<PlayerUiState['shift']> => phase === 'playing' && shiftSeen ? { ...shiftSeen, tape: asked.tape, rate: shiftRate }
     : { tape: asked.tape, rate: shiftRate, at: shiftNow.current ?? asked.at, when: Date.now(), moving: false, ...(wanted && phase !== 'paused' ? { jump: true } : {}) }
   useEffect(() => {
-    const state: PlayerUiState = { roomId, phase, message, qualities, current, requestedQuality: qn, audioOnly, soundOnly: soundOnly && !audioOnly, volume, latency, buffer, starting, round, stream, enhancement, interpolation, comparing: processed && comparing, videoSize,
+    const state: PlayerUiState = { roomId, phase, message, qualities, current, requestedQuality: qn, audioOnly, soundOnly: soundOnly && !audioOnly, volume, latency, buffer, starting, aligning, round, stream, enhancement, interpolation, comparing: processed && comparing, videoSize,
       ...(shift !== undefined ? { shift: shiftReport(shift) } : {}), shiftNotice }
     // The controls are in this page too: they are told here, at once, and the main process passes the state on only to
     // the other windows.
     acceptPlayerUi(state)
     void window.api.player.reportUi(state).catch(() => {})
-  }, [roomId, phase, message, qualities, current, qn, audioOnly, soundOnly, level, listening, latency, buffer, starting, round, stream, enhancement, interpolation, processed, comparing, videoSize, shift, shiftSeen, shiftRate, shiftNotice])
+  }, [roomId, phase, message, qualities, current, qn, audioOnly, soundOnly, level, listening, latency, buffer, starting, aligning, round, stream, enhancement, interpolation, processed, comparing, videoSize, shift, shiftSeen, shiftRate, shiftNotice])
   // Nothing to compare with once the processed picture is gone: the next one starts on itself, not on the original.
   useEffect(() => { if (!processed) setComparing(false) }, [processed])
   const enhanced = processed && !comparing

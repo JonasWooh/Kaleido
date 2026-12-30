@@ -1,8 +1,9 @@
-import { AudioLines, Check, ChevronDown, ChevronRight, Monitor, Moon, PanelsTopLeft, Volume2, VolumeX } from '@icons'
+import { AudioLines, Check, ChevronDown, ChevronRight, Monitor, Moon, PanelsTopLeft, Timer, Volume2, VolumeX } from '@icons'
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { PLAYBACK_MODES, validPlaybackLimit, type PlaybackMode } from '@shared/player'
 import { playerCommand, usePlayback } from './usePlayback'
 import { errorMessage, toast } from './toasts'
+import { AlignmentForm } from './AlignmentForm'
 import { SleepTimerForm, describeSleep } from './SleepTimerForm'
 import { ConfirmActions } from './ConfirmActions'
 import { useWallView } from './WallViewProvider'
@@ -19,17 +20,23 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [position, setPosition] = useState<CSSProperties>()
   /** 单画面 asked for while other pictures play: they would stop, so it waits for 切换. */
   const [confirmSingle, setConfirmSingle] = useState(false)
-  const [sleepPage, setSleepPage] = useState<{ instant: boolean; id?: number }>()
-  const sleepButton = useRef<HTMLButtonElement>(null)
-  const returning = useRef(false)
+  type Page = 'sleep' | 'align'
+  const [page, setPage] = useState<{ name: Page; instant: boolean; id?: number }>()
+  const sleepButton = useRef<HTMLButtonElement>(null), alignButton = useRef<HTMLButtonElement>(null)
+  const returning = useRef<Page>(undefined)
   const sleepLabel = state.sleep && describeSleep(state.sleep)
-  const back = () => { returning.current = true; setSleepPage(undefined) }
+  const calibrated = state.rooms.filter(r => r.delayMs).length
+  const back = () => { returning.current = page?.name; setPage(undefined) }
   useLayoutEffect(() => {
     if (!open || !panel.current) return
-    if (sleepPage && sleepPage.id !== state.sleep?.id) { back(); return }
-    if (sleepPage) panel.current.scrollTop = 0
-    else if (returning.current) { returning.current = false; sleepButton.current?.focus() }
-  }, [open, sleepPage, state.sleep?.id])
+    if (page?.name === 'sleep' && page.id !== state.sleep?.id) { back(); return }
+    if (page) panel.current.scrollTop = 0
+    else if (returning.current) {
+      const control = returning.current === 'align' ? alignButton.current ?? sleepButton.current : sleepButton.current
+      returning.current = undefined
+      control?.focus()
+    }
+  }, [open, page, state.sleep?.id])
   const [editingLimit, setEditingLimit] = useState(false), [customLimit, setCustomLimit] = useState('6')
   const presets = [3, 4, 6, 8], playing = state.rooms.filter(r => r.playing).length
   const custom = editingLimit || (state.limit !== null && !presets.includes(state.limit))
@@ -97,8 +104,9 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
       <PanelsTopLeft size={16}/>{!compact && <><span className="playback-summary">{label}</span><ChevronDown size={12}/></>}
       {audible.length > 0 && <span className="sound-bars" aria-hidden><i/><i/><i/></span>}
     </button>
-    <div id={id} ref={panel} className="playback-panel" popover="auto" style={position} onBeforeToggle={e => { setOpen(e.newState === 'open'); if (e.newState !== 'open') setConfirmSingle(false); else setSleepPage(undefined) }}>
-      {sleepPage ? <SleepTimerForm timer={state.sleep} instant={sleepPage.instant} onBack={back}/> : <>
+    <div id={id} ref={panel} className="playback-panel" popover="auto" style={position} onBeforeToggle={e => { setOpen(e.newState === 'open'); if (e.newState !== 'open') setConfirmSingle(false); else setPage(undefined) }}>
+      {page?.name === 'sleep' ? <SleepTimerForm timer={state.sleep} instant={page.instant} onBack={back}/>
+        : page?.name === 'align' ? <AlignmentForm state={state} instant={page.instant} onBack={back}/> : <>
       <header><strong>播放模式</strong><small>{playing}{state.limit === null ? '' : ` / ${state.limit}`} 路</small></header>
       <div className="playback-modes" role="radiogroup" aria-label="选择播放模式" onKeyDown={e => {
         // The arrow keys only move between the modes; Enter or Space chooses one. Choosing on every arrow key went round
@@ -124,13 +132,18 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
         <input type="number" min={1} step={1} aria-label="自定义播放上限" value={customLimit} onChange={e => setCustomLimit(e.target.value)}/><small>路</small><button type="submit" disabled={busy || !validPlaybackLimit(Number(customLimit)) || Number(customLimit) === state.limit}>应用</button>
       </form>}
       {state.limit !== null && playing > state.limit && <p className="playback-limit-hint">已有画面继续播放</p>}
-      <button type="button" ref={sleepButton} className="playback-sleep" data-active={!!state.sleep || undefined}
-        onClick={e => { setConfirmSingle(false); setSleepPage({ instant: e.detail === 0, id: state.sleep?.id }) }}>
+      {(state.referenceRoom !== undefined || state.rooms.filter(r => r.canAlign).length >= 2) &&
+        <button type="button" ref={alignButton} className="playback-page playback-align" data-active={calibrated > 0 || undefined}
+          onClick={e => { setConfirmSingle(false); setPage({ name: 'align', instant: e.detail === 0 }) }}>
+          <Timer size={14} aria-hidden/>延迟校准<span>{calibrated > 0 && `已调 ${calibrated} 路`}</span><ChevronRight size={14} aria-hidden/>
+        </button>}
+      <button type="button" ref={sleepButton} className="playback-page playback-sleep" data-active={!!state.sleep || undefined}
+        onClick={e => { setConfirmSingle(false); setPage({ name: 'sleep', instant: e.detail === 0, id: state.sleep?.id }) }}>
         <Moon size={14} aria-hidden/>睡眠定时<span>{sleepLabel}</span><ChevronRight size={14} aria-hidden/>
       </button>
       <div className="playback-sources"><div className="playback-sources-caption"><span>收听 · {audible.length ? `${audible.length} 路` : '未开启声音'}</span>
         {(restoreSound || audible.length > 0) && <button type="button" className="text-btn" onClick={() => void window.api.player.muteAll(restoreSound).catch(err => toast(errorMessage(err)))}>{restoreSound ? '恢复收听' : '全部静音'}</button>}</div>
-        {state.rooms.filter(r => r.playing).map(room => <button type="button" className="playback-source" key={room.roomId} data-listen-room={room.roomId} aria-pressed={room.listening} onClick={() => playerCommand(room.roomId, 'mute')}>
+        {state.rooms.filter(r => r.playing).map(room => <button type="button" className="playback-source" key={room.roomId} data-listen-room={room.roomId} title={`${room.roomId} · ${room.title}`} aria-pressed={room.listening} onClick={() => playerCommand(room.roomId, 'mute')}>
           {room.listening ? <Volume2 size={16}/> : <VolumeX size={16}/>}<span>{room.title}</span>{room.listening && <span className="sound-bars" aria-hidden><i/><i/><i/></span>}
         </button>)}
         {!state.rooms.some(r => r.playing) && <p>打开画面后可选择声音</p>}
