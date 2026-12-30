@@ -19,18 +19,24 @@ function readWidths(): Widths {
   } catch { return {} }
 }
 
-export function useColumnWidths(row: RefObject<HTMLElement | null>) {
+export function useColumnWidths(row: RefObject<HTMLElement | null>, columnsVisible: boolean) {
   // Only the default adapts. Keep explicit widths and saved layouts intact, and
   // give keyboard and pointer resizing the same visible starting width.
   const [defaultWidth, setDefaultWidth] = useState(DEFAULT_COLUMN_WIDTH)
   useLayoutEffect(() => {
-    if (!row.current) return
-    const size = new ResizeObserver(([entry]) => {
-      setDefaultWidth(Math.max(MIN_COLUMN_WIDTH, Math.min(DEFAULT_COLUMN_WIDTH, Math.floor(entry.contentRect.width))))
-    })
-    size.observe(row.current)
-    return () => size.disconnect()
-  }, [row])
+    const element = row.current
+    if (!columnsVisible || !element) return
+    // The row spans the window. Measure only in column view, including when
+    // returning from the wall after a resize. A hidden row has no layout box.
+    const measure = (): void => {
+      const style = getComputedStyle(element)
+      const available = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+      setDefaultWidth(Math.max(MIN_COLUMN_WIDTH, Math.min(DEFAULT_COLUMN_WIDTH, Math.floor(available))))
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [row, columnsVisible])
 
   const [widths, setWidths] = useState<Widths>(readWidths)
   useEffect(() => {
