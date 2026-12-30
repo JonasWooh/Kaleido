@@ -34,7 +34,7 @@ export class SharedFlv {
   }
 
   get active(): boolean { return !this.done && !this.tap.ended }
-  get ready(): boolean { return this.saving && this.tap.ready(Date.now()) }
+  ready(picture: boolean): boolean { return this.saving && this.tap.ready(Date.now(), picture) }
 
   watch(signal: AbortSignal, release: () => void): ReadableStream<Uint8Array> {
     return this.attach(signal, release, false)

@@ -57,6 +57,7 @@ export class LiveTap {
   picture = false
   /** When the newest tag arrived. */
   lastAt = 0
+  private pictureAt?: number
   private readonly reader: FlvTagReader
   /** Every tag from the oldest kept keyframe on. */
   private log: FlvTag[] = []
@@ -80,7 +81,12 @@ export class LiveTap {
 
   get flags(): number { return this.reader.flags ?? 0 }
   /** Something to start from that is still coming in. */
-  ready(now: number): boolean { return !this.ended && this.keys.length > 0 && now - this.lastAt < TAP_FRESH_MS }
+  ready(now: number, picture = false): boolean {
+    // An encoder can continue sending audio forever after its last frame.
+    // Replaying that GOP to a restarting picture would leave it waiting for video again.
+    const at = picture ? this.pictureAt : this.lastAt
+    return !this.ended && this.keys.length > 0 && at !== undefined && now - at < TAP_FRESH_MS
+  }
 
   /** A chunk of the connection, from its first byte (the FLV header) on. */
   push(chunk: Uint8Array): void {
@@ -91,6 +97,7 @@ export class LiveTap {
 
   private add(tag: FlvTag): void {
     this.lastAt = tag.at
+    if (tag.type === TAG_VIDEO && !tag.config) this.pictureAt = tag.at
     if (tag.type === TAG_SCRIPT || tag.config) {
       const bytes = tagBytes(tag)
       if (tag.type === TAG_SCRIPT) this.script = bytes

@@ -46,7 +46,9 @@ async function run(name, context) {
   // Room 201's FLV holds sound alone and the same quality is there over HLS; room 202 has the sound-only FLV and nothing else.
   if (name === 'nopicture') return require('./player-integration.cjs')({ ...context, hlsFixture: true, roomIds: [201, 202], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
     soundOnlyFlv: id => id === 201 ? 'hls' : 'alone', research: require('./integration/nopicture.cjs') })
-  if (['stall', 'retry'].includes(name)) {
+  if (name === 'wake' || name === 'wakehls') return require('./player-integration.cjs')({ ...context,
+    hlsFixture: name === 'wakehls', roomIds: [201], research: require('./integration/wake.cjs') })
+  if (['stall', 'retry', 'video-loss'].includes(name)) {
     const recovery = require('./integration/recovery.cjs')(name)
     return require('./player-integration.cjs')({ ...context, roomIds: [201], upstreamHook: recovery.hook, research: recovery.run })
   }

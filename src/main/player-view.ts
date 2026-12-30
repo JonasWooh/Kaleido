@@ -95,6 +95,19 @@ export class PlayerViewService {
     this.checkSleep()
     return this.playbackState()
   }
+  /** A system sleep may have paused an element directly while the room was
+   * still playing. Never resume a room that the viewer or a timer paused. */
+  systemResumed(now = Date.now()): void {
+    this.checkSleep(now)
+    const player = this.dom
+    if (this.disposed || !player || player.isDestroyed()) return
+    for (const { requested, ui, roomId } of this.sessions.values()) {
+      if (requested && ui?.phase === 'playing' && ui.shift) {
+        player.send(IPC.playerCommand, { roomId, action: 'wake-replay', tape: ui.shift.tape } satisfies PlayerCommand)
+      }
+    }
+  }
+
   /** One timeout, no polling. A system resume rechecks wall time before the next timeout. */
   checkSleep(now = Date.now()): void {
     if (this.disposed || (!this.sleep && !this.sleepTimeout)) return
@@ -191,7 +204,7 @@ export class PlayerViewService {
     // The app's own windows (the main page, which also passes on the system's 播放 and 暂停 keys, and the overlay's
     // controls) share every control, including for rooms playing in another window. Nothing else is heard: a page
     // whose window is gone, say.
-    if (!uiWindows().some(win => win.webContents === sender)) return
+    if (command.action === 'wake-replay' || !uiWindows().some(win => win.webContents === sender)) return
     if (command.action === 'replace') return this.replace(session, command.nextRoom, sender)
     if (!session) {
       // A waiting tile that never had a decoder before 睡眠定时 expired. Reserve just the requested room.

@@ -125,6 +125,8 @@ export interface PlayerUiState {
 export type PlayerCommand = { roomId: number } & (
   /** `resume`: the system's 播放 key after its 暂停 key; the room's sound comes back with it, as it does in 回看. */
   { action: 'play'; resume?: boolean } |
+  /** From the main process only, after applying any sleep timer that fell due. */
+  { action: 'wake-replay'; tape: string } |
   /** A waiting wall tile asks for the playing room's slot. Handled before either room sees a command. */
   { action: 'replace'; nextRoom: number } |
   { action: 'solo'; value: boolean } |

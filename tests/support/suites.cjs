@@ -1,9 +1,9 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important', 'live-reply', 'history', 'follow', 'fit', 'hover', 'rooms', 'favorites', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'wall-quality', 'sleep', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'shiftspeed', 'seek', 'replay']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important', 'live-reply', 'history', 'follow', 'fit', 'hover', 'rooms', 'favorites', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'wall-quality', 'sleep', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'video-loss', 'wake', 'shift', 'shiftlive', 'shifthls', 'shiftspeed', 'seek', 'replay']
 // Run the design review explicitly.
 exports.onRequest = ['tour']
 
 // Offline research. Four-stream motion and the SQLite soak have separate workloads and clocks.
-exports.onRequest.push('motion', 'weak-start', 'archive-watch', 'idle-watch', 'shift-preview', 'shiftspeedhls', 'replayhls', 'replay-cost')
+exports.onRequest.push('motion', 'weak-start', 'archive-watch', 'idle-watch', 'shift-preview', 'shiftspeedhls', 'replayhls', 'replay-cost', 'wakehls')
 
 // The entry points in integration.cjs sometimes use a different name or share a helper.
 // Only background scenarios are eligible here. A unit test never selects an Electron scenario.
@@ -11,7 +11,7 @@ const helpers = [
   [/^flv-fixture$/, ['player', 'round', 'hls', 'shift', 'shifthls', 'replay']],
   [/^research\/player-round-local$/, ['round']],
   [/^integration\/hover-player$/, ['hoverplayer']],
-  [/^integration\/recovery$/, ['stall', 'retry']],
+  [/^integration\/recovery$/, ['stall', 'retry', 'video-loss']],
   [/^integration\/(payment-(safety|visibility)|reservation-setup)$/, ['payment']],
   [/^(archive|ledger|worker)-integration$/, ['storage']],
   [/^main-entry-integration$/, ['startup']],
@@ -50,6 +50,8 @@ const source = [
   [/^renderer\/src\/(LivePlayer|PlayerChrome)\.tsx$|^shared\/(player|shift-scale)\.ts$/, ['shiftspeed']],
   [/^main\/(recorder\/(capture|part|shift)|shift-playback|player-view)\.ts$/, ['shift', 'shifthls']],
   // 回到最新 from the recording's connection: the tap the capture feeds, and the proxy's start from it.
+  [/^main\/(live-tap|stream-proxy|shared-flv)\.ts$|^renderer\/src\/LivePlayer\.tsx$/, ['video-loss']],
+  [/^main\/(player-view|app-lifecycle)\.ts$|^renderer\/src\/LivePlayer\.tsx$/, ['wake']],
   [/^main\/(live-tap|live-stitch|flv-tags)\.ts$/, ['shift', 'shiftlive']],
   [/^main\/(stream-proxy|recorder\/capture)\.ts$/, ['shiftlive']],
   [/^shared\/(player|recorder)\.ts$|^renderer\/src\/(LivePlayer\.tsx|shiftPlayback\.ts)$/, ['shift', 'shifthls']],
