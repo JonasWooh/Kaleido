@@ -1,9 +1,9 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important', 'live-reply', 'history', 'follow', 'fit', 'hover', 'rooms', 'favorites', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'wall-quality', 'sleep', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'shiftspeed', 'seek']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important', 'live-reply', 'history', 'follow', 'fit', 'hover', 'rooms', 'favorites', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'wall-quality', 'sleep', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'shiftspeed', 'seek', 'replay']
 // Run the design review explicitly.
 exports.onRequest = process.platform === 'darwin' ? ['tour', 'mac-audio'] : ['tour']
 
 // Offline research. Four-stream motion and the SQLite soak have separate workloads and clocks.
-exports.onRequest.push('motion', 'weak-start', 'archive-watch', 'idle-watch', 'shift-preview', 'shiftspeedhls')
+exports.onRequest.push('motion', 'weak-start', 'archive-watch', 'idle-watch', 'shift-preview', 'shiftspeedhls', 'replayhls', 'replay-cost')
 
 // The entry points in integration.cjs sometimes use a different name or share a helper.
 // Only background scenarios are eligible here. A unit test never selects an Electron scenario.
@@ -27,6 +27,8 @@ const helpers = [
 // Each rule names one feature boundary. Overlaps are intentional, e.g. the tape reader
 // supplies preview frames as well as the two real playback formats.
 const source = [
+  [/^main\/recorder\/service\.ts$/, ['startup', 'replay']],
+  [/^main\/(recorder\/replay|shared-flv|shared-segments)\.ts$|^renderer\/src\/RecordVideoButton\.tsx$/, ['replay']],
   // Waiting for permissions and returning the keyboard on denial are checked with real wall shortcuts.
   [/^renderer\/src\/(DanmakuInput|WallSend)\.tsx$/, ['interaction', 'player']],
   [/^renderer\/src\/(DanmakuInput|RoomComposer)\.tsx$/, ['chat']],
@@ -120,7 +122,7 @@ exports.explicitSuites = file => suitesFor(file, false)
 exports.INTEGRATION_MODULES = ['index', 'archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies',
   'ledger', 'ledger-db', 'risk-planner', 'risk-worker', 'auto-send', 'sc-reservations', 'payment-consent', 'preferences-files', 'bili/revenue',
   'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'player-view', 'player-dom', 'playback', 'stream-proxy', 'popout',
-  'shift-playback', 'recorder/capture', 'recorder/shift', 'recorder/flv', 'recorder/fmp4', 'live-tap', 'player-gates']
+  'shift-playback', 'recorder/service', 'recorder/capture', 'recorder/shift', 'recorder/flv', 'recorder/fmp4', 'live-tap', 'player-gates']
 /**
  * How long one run of a scenario may take inside the integration process. The design review photographs some sixty
  * surfaces; everything else is a check and gets 45 s. 回看 (shift about 55 s) gets twice that. The player suite took
@@ -128,8 +130,10 @@ exports.INTEGRATION_MODULES = ['index', 'archive', 'archive-client', 'archive-wo
  * tests the pictures in the page with their windows (2026-12-18) it takes about 70 s, and gets 120 s.
  */
 exports.limitFor = name => name === 'archive-watch' ? 240000 + require('../research/archive-watch.cjs').options.seconds * 1000
+  : name === 'replay-cost' ? 90000 + require('../research/replay-cost.cjs').seconds * 1000
   : name === 'weak-start' ? require('../research/weak-start.cjs').budget()
   : name === 'idle-watch' ? 60000 + require('../integration/idle-watch.cjs').seconds * 1000
+  : name.startsWith('replay') ? process.env.KALEIDO_REPLAY_PAUSE === '1' ? 135000 : 90000
   : name === 'shift-preview' ? 90000
   : name.startsWith('shiftspeed') ? 90000 + require('../integration/shiftspeed.cjs').away * (name === 'shiftspeedhls' ? 5000 : 3000)
   : name === 'tour' ? 240000 : name === 'player' ? 120000 : (name === 'motion' || name === 'sleep' || name.startsWith('shift')) ? 90000 : 45000

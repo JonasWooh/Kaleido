@@ -1,4 +1,5 @@
 import { readPlaylist } from '../hls-playlist'
+import type { SharedSegments } from '../shared-segments'
 import type { LiveTap } from '../live-tap'
 import { flvHasPicture, withFlvPrefix } from '../stream-readiness'
 import { FlvRemuxer } from './flv'
@@ -43,6 +44,9 @@ export interface CaptureDeps {
    * and it is ended with the connection. It only reads them.
    */
   tap?: LiveTap
+  /** A temporary tape reserves disk space before each write. HLS fragments
+   * come from the chosen player's shared request when available. */
+  temporary?: { reserve(bytes: number): void; media?: SharedSegments }
   wait?: (ms: number, signal: AbortSignal) => Promise<void>
 }
 
@@ -145,6 +149,7 @@ async function saveFlv(urls: readonly string[], deps: CaptureDeps, signal: Abort
   const remux: FlvRemuxer = new FlvRemuxer({
     write: bytes => {
       if (!part) { part = new PartFile(deps.nextPath('flv'), now); shift = deps.shift && new ShiftPart(part.path, offset, remux.opening.flags, part) }
+      deps.temporary?.reserve(bytes.byteLength)
       part.write(bytes)
     },
     tag: () => {
@@ -159,7 +164,7 @@ async function saveFlv(urls: readonly string[], deps: CaptureDeps, signal: Abort
       return true
     },
     keyframe: (position, ms) => shift?.note(position, ms, remux.opening),
-  })
+  }, deps.temporary ? 0 : undefined)
   let lastData = now(), stalled = false, patched: PartFile | undefined, patchedAt = 0
   const watchdog = setInterval(() => { if (now() - lastData > (deps.stallMs ?? STALL_MS)) { stalled = true; link.abort.abort() } }, 1000)
   let end: CaptureEnd = 'ended', error: string | undefined
@@ -267,6 +272,7 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
   /** `bytes`, a whole segment `seconds` long, goes into the current file. */
   const add = (bytes: Uint8Array, seconds: number, keyframe: boolean | undefined): void => {
     const file = part!, at = file.taken, length = Math.round(seconds * 1000)
+    deps.temporary?.reserve(bytes.byteLength)
     file.write(bytes); file.mark()
     // A dependent prefix after a reset is still saved to disk. Keep it off the playback clock and out of
     // the playlist: nothing can decode it, and counting it puts every later seek ahead by that much.
@@ -277,7 +283,7 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
   /** A new file, its init segment and `first`, the segment it is begun for; told of once that segment is in it. */
   const begin = (first: Uint8Array, segment: MediaPlaylist['segments'][number], continuous: boolean): void => {
     const file = part = new PartFile(deps.nextPath(extension), now)
-    if (init) { file.write(init); file.mark() }
+    if (init) { deps.temporary?.reserve(init.byteLength); file.write(init); file.mark() }
     if (deps.shift) { shift = new ShiftPart(file.path, offset, 0, file); shift.kind = container; shift.init = init?.length ?? 0 }
     if (shift) { shift.zero = rebase?.taken; shift.continuous = continuous }
     add(first, segment.seconds, segment.keyframe)
@@ -286,6 +292,10 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
   }
   const download = async (uri: string, base: string): Promise<Uint8Array | undefined> => {
     const candidates = [...new Set([base, ...bases].flatMap(from => resolve(uri, from) ?? []))]
+    if (deps.temporary?.media) {
+      const part = await deps.temporary.media.read('replay', candidates, signal)
+      return part && new Uint8Array(await part.response.arrayBuffer())
+    }
     const link = await connect(candidates, deps, signal)
     if (!link) return undefined
     const timer = setTimeout(() => link.abort.abort(), deps.stallMs ?? STALL_MS)
@@ -310,8 +320,19 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
     for (;;) {
       if (signal.aborted) { end = 'stopped'; break }
       const asked = now()
-      const link = await connect(bases, deps, signal)
       let list: MediaPlaylist | undefined, base = ''
+      const shared = deps.temporary?.media?.playlist
+      if (shared && !shared.signal.aborted) {
+        const current = parseMediaPlaylist(shared.text)
+        // Wait for the player's refresh through one full target interval and
+        // one half-interval retry. While paused or replaying, take over directly.
+        if (asked - shared.at < current.target * 1500) {
+          list = current
+          bases = shared.bases
+          base = shared.base
+        }
+      }
+      const link = !list && await connect(bases, deps, signal)
       if (link) {
         const timer = setTimeout(() => link.abort.abort(), deps.stallMs ?? STALL_MS)
         try { list = parseMediaPlaylist(await readPlaylist(link.response, link.abort.signal, undefined, () => timer.refresh())); base = link.url }
@@ -341,7 +362,13 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
       if (last !== undefined && tail <= last && list.segments.length && list.segments.at(-1)?.map !== map) last = undefined
       let from = last === undefined ? 0 : Math.max(0, last + 1 - list.sequence)
       // The first file starts on a segment that begins with a keyframe, where the playlist says which do.
-      if (last === undefined) { const key = list.segments.findIndex(segment => segment.keyframe === true); if (key > 0) from = key }
+      if (last === undefined) {
+        // A temporary request is for what comes from now on, not the whole
+        // backlog already played. Start with the latest decodable group.
+        const key = deps.temporary ? list.segments.findLastIndex(segment => segment.keyframe !== false)
+          : list.segments.findIndex(segment => segment.keyframe === true)
+        if (key > 0) from = key
+      }
       for (let index = from; index < list.segments.length; index++) {
         const segment = list.segments[index], sequence = list.sequence + index
         if (segment.discontinuity || (last !== undefined && sequence !== last + 1)) finish()

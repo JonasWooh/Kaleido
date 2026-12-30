@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { clock, megabytes, savedQuality, type RecordOptions, type RecorderSnapshot, type ShiftTimeline } from '@shared/recorder'
+import { clock, megabytes, savedQuality, type RecordOptions, type RecorderSnapshot, type ReplayState, type ShiftTimeline } from '@shared/recorder'
 import { RecorderRoomViews, type RecorderRoomView } from './recorderRoom'
 import { errorMessage, toast } from './toasts'
 
@@ -53,6 +53,8 @@ function accept(next: RecorderSnapshot): void {
   for (const key of announced) if (!next.finished?.some(item => `${item.roomId}:${item.endedAt}` === key)) announced.delete(key)
   for (const roomId of [...failed.keys()]) if (!next.recordings.some(item => item.roomId === roomId)) failed.delete(roomId)
   for (const roomId of [...awaited]) if (!next.recordings.some(item => item.roomId === roomId)) awaited.delete(roomId)
+  if (next.replay?.message && next.replay.message !== snapshot?.replay?.message)
+    toast(`${next.replay.name || `直播间 ${next.replay.roomId}`} · ${next.replay.message}`, 'error')
   snapshot = next
   acceptTimelines(next.shifts ?? [])
 }
@@ -105,6 +107,10 @@ export function useRecorderRoom(roomId: number): RecorderRoomView { return useSy
 export function shiftTimeline(roomId: number): ShiftTimeline | undefined {
   return shiftCache.get(roomId)?.value
 }
+/** Only open menus subscribe to the size of the temporary buffer. */
+export function useRoomReplay(roomId: number): boolean { return useSyncExternalStore(subscribe, () => snapshot?.replay?.roomId === roomId) }
+export function useReplayState(): ReplayState | undefined { return useSyncExternalStore(subscribe, () => snapshot?.replay) }
+
 export function useShiftTape(roomId: number): string | undefined { return useSyncExternalStore(subscribe, () => shiftTimeline(roomId)?.tape) }
 export function useShiftTimeline(roomId: number): ShiftTimeline | undefined { return useSyncExternalStore(subscribe, () => shiftTimeline(roomId)) }
 /** The quality and splitting the last recording of this room was asked to use, if it stopped with an error (see `retry`). */

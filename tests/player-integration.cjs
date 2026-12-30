@@ -117,13 +117,24 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       catch (error) { return { ok: false, error: error.message } }
     })
   }
+  const recorder = research.withRecorder && load('recorder/service').createRecorderService({
+    handle: (channel, fn) => handle(channel, (_event, ...args) => fn(...args)),
+    file: join(dir, 'recorder.json'), videos: dir, ready: Promise.resolve(), streams: proxy, userAgent: 'fixture',
+    openRoom: id => rooms.get(id), chooseFolder: async () => {}, reveal: async () => {},
+    rooms: async () => rooms, playInfo: async id => ({ ...rooms.get(id), qn: 10000, qualities: [], urls: [`http://127.0.0.1:${port}/live/${id}`] }),
+    send: (name, value) => {
+      shifts = value.shifts ?? []
+      if (win && !win.isDestroyed()) { win.webContents.send(name, value); views?.publishTimelines(shifts, win) }
+    },
+  })
+  if (recorder) shift.source(recorder.shift)
   for (const [channel, fn] of Object.entries({
     'auth:status': () => ({ loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }),
     'settings:get': () => settings.get(),
     'settings:update': (_event, patch) => settings.update(patch),
     'ledger:get': () => ({ uid: 123, revision: 0, preferences: { enabled: true, monthlyReminderGold: 0 }, entries: [] }),
     'live:watch': () => [], 'display:update': () => {}, 'history:rooms': () => [],
-    'recorder:get': () => recorderSnapshot(),
+    ...(!recorder && { 'recorder:get': () => recorderSnapshot() }),
     // 回看, as player-runtime.ts: where a picture that looks back starts in the room's recording.
     'player:timelines': event => uiWindow(event.sender) ? shifts : [],
     'player:shift': (event, id, owner, at, tape) => {
@@ -170,7 +181,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     // Payments switched on for the fixture account, so the gift and SC buttons behave as they did before the lock.
     'payments:get': () => 1, 'payments:set': (_event, _uid, on) => on ? 1 : null,
     'payments:confirmations': () => ({ review: true, highValue: true }),
-    'room:leave': (_event, id) => { leaveCalls.push(id); views.closeRoom(id); playback.stopRoom(id); proxy.stop(id, true); popout.roomClosed(id) },
+    'room:leave': (_event, id) => { leaveCalls.push(id); if (recorder) void recorder.closeRoom(id); views.closeRoom(id); playback.stopRoom(id); proxy.stop(id, true); popout.roomClosed(id) },
     'room:refresh': (_event, id) => { proxy.stop(id); views.refresh(id); return rooms.get(id) },
     'player:info': (_event, id, qn, decoders, options) => {
       if (!gates.validAttempt(options) || !playback.canPlay(id, options.owner)) throw Error('播放已停止或选流参数无效')
@@ -342,7 +353,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       const context = { win, views, ui, host: ui, broadcast, rooms, playback, proxy, popout, overlay, overlayWindow: () => overlayWindow, domHost, popoutChild: () => popoutChild,
         roomConnections, sourceReads, proxyRequests, leases, faults, port, fixture, encoded, setMp4: value => { mp4 = value }, upstreamActive: () => active, checks, dir, built,
         liveReads, hls: hls && { requests: hls.requests, hosts: hlsHosts, log: hlsLog },
-        shift, liveTap: read => { tapSource = read },
+        shift, recorder, liveTap: read => { tapSource = read },
         // Every upstream connection so far, and what the page asked of the main process about rooms.
         connections: () => connections, joins: () => joins, joinFlags, wallOnlyCalls, leaveCalls }
       if (autoplay) {
@@ -354,6 +365,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     }
   } catch (error) { console.error('Player scenario failed:', error); throw error }
   finally {
+    if (recorder) await recorder.stopAll()
     views?.dispose(); popout?.dispose(); overlay?.dispose(); proxy.dispose()
     if (win && !win.isDestroyed()) win.destroy()
     protocol.unhandle('kaleido-stream')

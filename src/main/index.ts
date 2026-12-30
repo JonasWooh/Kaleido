@@ -312,7 +312,7 @@ app.whenReady().then(() => {
     },
     reveal: async (path, file) => { if (file) shell.showItemInFolder(path); else { const failure = await shell.openPath(path); if (failure) throw new Error(failure) } },
     playInfo: (roomId, qn) => getPlayInfo(roomId, qn, undefined, { hevc: true, av1: true }), rooms: roomsBaseInfo, roomsPausedUntil: roomBatchPausedUntil, userAgent: USER_AGENT,
-    pictured: roomId => playerView.showsRoom(roomId),
+    streams, pictured: roomId => playerView.showsRoom(roomId),
     // Asked only once a request or a session runs, after `rooms` below is made.
     openRoom: roomId => rooms.info(roomId),
     canonical: canonicalRoomId })
@@ -841,6 +841,7 @@ app.whenReady().then(() => {
     revenue.leave(roomId)
     playerView.closeRoom(roomId)
     playback.stopRoom(roomId)
+    void recorder.closeRoom(roomId)
     streams.stop(roomId, true)
     overlay.roomClosed(roomId)
     popout.roomClosed(roomId)

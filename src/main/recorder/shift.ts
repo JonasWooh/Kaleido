@@ -42,6 +42,9 @@ function lowerBound(positions: readonly number[], at: number): number {
 
 /** One file of a recording as it grows: where it lies on the recording's clock and where it can be played from. */
 export class ShiftPart {
+  /** Only a rolling tape removes old files while it plays. Keep the original HLS
+   * addresses, sequence numbers and decode epoch after each removal. */
+  rolling?: { serial: number; sequence: number; breaks: number; origin?: ReadonlyMap<number, bigint> }
   /** Where this file's zero lies on the recording's clock; `offset` counts from the start of its own connection. */
   base = 0
   /** Milliseconds of picture taken for it, on disk or about to be. */
@@ -138,6 +141,23 @@ export class ShiftTape {
       this.parts.push(part)
     }
   }
+  /** Assign the new file a permanent number before the prefix can be discarded. */
+  rollingJoin(quality?: string): (part: ShiftPart) => void {
+    const join = this.join(quality)
+    let serial = 0
+    return part => {
+      const previous = this.parts.at(-1)
+      join(part)
+      const continuous = follows(this.parts, this.parts.length - 1)
+      part.rolling = {
+        serial: serial++,
+        sequence: (previous?.rolling?.sequence ?? 0) + (previous?.segAt.length ?? 0),
+        breaks: (previous?.rolling?.breaks ?? 0) + (previous && !continuous ? 1 : 0),
+        origin: continuous ? previous?.rolling?.origin : part.zero,
+      }
+    }
+  }
+
   source(): ShiftSource { return { tape: this.id, parts: this.parts, ended: () => !this.growing } }
   /** As the pages are told of it: the files a picture can be started in, each from its first keyframe on disk. */
   pieces(): ShiftPiece[] {
@@ -295,15 +315,17 @@ export async function* shiftBytes(source: ShiftSource, start: ShiftStart, stoppe
         continue
       }
       if (closed) {
-        // The next file, from its first keyframe, behind its own configurations: the streamer may have changed them.
+        // A rolling tape may have shed files before this one while the decoder read it.
+        if (part.rolling) index = source.parts.indexOf(part)
         const next = following(source, index)
         if (next !== undefined) {
           // Saved another way from here on (the room's stream came over HLS): that is another player's to read, and
           // the one this was sent to asks again from there once it has played what it has.
-          if (source.parts[next].kind !== 'flv') { deps.onEnd?.(index); return }
+          const upcoming = source.parts[next]
+          if (upcoming.kind !== 'flv') { deps.onEnd?.(index); return }
           await handle.close().catch(() => {})
           handle = undefined
-          part = source.parts[next]; index = next; cursor = part.keyAt[0]
+          part = upcoming; index = next; cursor = part.keyAt[0]
           handle = await reader(part.path)
           if (stopped.aborted) return
           yield* configsAt(part, cursor, part.base + part.keyMs[0])
@@ -441,7 +463,8 @@ export function shiftPlaylist(source: ShiftSource, start: ShiftStart, elapsedMs:
   const lines: string[] = []
   // `number`: segments from the one the list began with; `steps`: places since where time starts over; both go on
   // counting past what is no longer listed.
-  let number = 0, steps = 0, first: number | undefined, firstStep = 0, longest = 1000, listed = -1, more = false, over = false
+  const initial = source.parts[start.index]
+  let number = initial.rolling ? initial.rolling.sequence + initial.segmentAt(start.at) : 0, steps = initial.rolling?.breaks ?? 0, first: number | undefined, firstStep = 0, longest = 1000, listed = -1, more = false, over = false
   outer: for (let index = start.index; index < source.parts.length; index++) {
     const part = source.parts[index]
     if (!part.playable) { if (!part.closed && !source.ended()) break; continue }
@@ -458,13 +481,14 @@ export function shiftPlaylist(source: ShiftSource, start: ShiftStart, elapsedMs:
       longest = Math.max(longest, part.segLength[item])
       if (ms >= to) { more = true; break outer }
       if (ms + part.segLength[item] > from) {
+        const key = part.rolling?.serial ?? index
         if (first === undefined) { first = number; firstStep = steps }
         if (listed !== index) {
           if (listed >= 0 && discontinuous) lines.push('#EXT-X-DISCONTINUITY')
-          if (part.init) lines.push(`#EXT-X-MAP:URI="${address(index, 0, part.init)}"`)
+          if (part.init) lines.push(`#EXT-X-MAP:URI="${address(key, 0, part.init)}"`)
           listed = index
         }
-        lines.push(`#EXTINF:${(part.segLength[item] / 1000).toFixed(3)},`, address(index, at, end))
+        lines.push(`#EXTINF:${(part.segLength[item] / 1000).toFixed(3)},`, address(key, at, end))
       }
       number++
     }
@@ -479,6 +503,7 @@ export function shiftPlaylist(source: ShiftSource, start: ShiftStart, elapsedMs:
 
 /** A piece of one of the recording's segmented files, as a playlist from `shiftPlaylist` names it. */
 export async function shiftPiece(source: ShiftSource | undefined, index: number, from: number, to: number, deps: Pick<ShiftDeps, 'open'> = {}): Promise<Response> {
+  if (source?.parts[0]?.rolling) index = source.parts.findIndex(p => p.rolling?.serial === index)
   const part = source?.parts[index]
   if (!part || part.kind === 'flv' || !Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <= from || to > part.written || to - from > MAX_PIECE) return failure(404, '这场直播没有可回看的录像')
   let handle: Pick<FileHandle, 'read' | 'close'> | undefined
@@ -489,9 +514,9 @@ export async function shiftPiece(source: ShiftSource | undefined, index: number,
     // A later file of a connection: its times as they were in the stream, counted from the connection's first file
     // (see `follows`). Whatever list names the piece, it reads the same.
     let head = index
-    while (follows(source!.parts, head)) head--
-    const zero = part.zero, origin = source!.parts[head].zero
-    if (head !== index && zero && origin && from >= part.init) advanceFragments(bytes, new Map([...zero].map(([track, lost]) => [track, lost - (origin.get(track) ?? lost)])))
+    if (!part.rolling) while (follows(source!.parts, head)) head--
+    const zero = part.zero, origin = part.rolling ? part.rolling.origin : source!.parts[head].zero
+    if (zero && origin && zero !== origin && from >= part.init) advanceFragments(bytes, new Map([...zero].map(([track, lost]) => [track, lost - (origin.get(track) ?? lost)])))
     return new Response(bytes, { status: 200, headers: { 'Content-Type': part.kind === 'ts' ? 'video/mp2t' : 'video/mp4', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } })
   } catch { return failure(404, '录像读取失败') } finally { await handle?.close().catch(() => {}) }
 }
@@ -505,7 +530,12 @@ export function answerShift(ask: ShiftAsk, source: ShiftSource | undefined, requ
   if (ask.what === 'piece') return shiftPiece(source, ask.part, ask.from, ask.to, deps)
   const start = locateShift(source.parts, ask.t)
   const owner = encodeURIComponent(ask.owner), tape = encodeURIComponent(ask.tape)
-  const list = start && shiftPlaylist(source, start, elapsed(start, ask.since, deps), (part, from, to) => `${STREAM_SCHEME}://shift/${ask.roomId}/piece?part=${part}&from=${from}&to=${to}&owner=${owner}&tape=${tape}`, deps.onEnd)
+  // The original keyframe may have rolled off. Keep the requested playhead in
+  // absolute media time even as locateShift returns a later starting file.
+  const progress = start && source.parts[start.index].rolling && start.ms > ask.t
+    ? Math.max(0, ask.t + elapsed({ ...start, ms: ask.t }, ask.since, deps) - start.ms)
+    : start ? elapsed(start, ask.since, deps) : 0
+  const list = start && shiftPlaylist(source, start, progress, (part, from, to) => `${STREAM_SCHEME}://shift/${ask.roomId}/piece?part=${part}&from=${from}&to=${to}&owner=${owner}&tape=${tape}`, deps.onEnd)
   if (!list) return failure(404, '这场直播没有可回看的录像')
   return new Response(list, { status: 200, headers: { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } })
 }

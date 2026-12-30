@@ -79,7 +79,8 @@ test('video controls, seek, capture and shared replay have different scenarios',
   expect(forChanges(['src/renderer/src/streamRetry.ts'])).toEqual(['hls', 'stall', 'retry'])
   expect(forChanges(['src/main/recorder/flv.ts'])).toEqual(['shift'])
   expect(forChanges(['src/main/recorder/fmp4.ts'])).toEqual(['shifthls'])
-  expect(forChanges(['src/main/recorder/service.ts'])).toEqual(['startup'])
+  expect(forChanges(['src/main/recorder/service.ts'])).toEqual(['startup', 'replay'])
+  for (const file of ['recorder/replay', 'shared-flv', 'shared-segments']) expect(forChanges([`src/main/${file}.ts`])).toEqual(['replay'])
   expect(forChanges(['src/renderer/src/PlayerSeek.tsx'])).toEqual(['seek'])
   expect(forChanges(['src/renderer/src/PlayerChrome.tsx'])).toEqual(['hoverplayer', 'shiftspeed', 'seek'])
   expect(forChanges(['src/renderer/src/MonitorWall.tsx'])).toEqual(['hover', 'wall', 'wall-quality', 'hoverplayer'])
@@ -116,7 +117,7 @@ test('the main entry, preload, compiled main modules and renderer logic each run
   // Every module compiled for the scenarios is chosen for its own sake, not only by the fallback below.
   for (const name of INTEGRATION_MODULES) expect(explicitSuites(`src/main/${name}.ts`), name).not.toEqual([])
   // Nothing under src/ is left without a scenario: an unlisted file at least starts the real app.
-  expect(forChanges(['src/main/recorder/service.ts'])).toEqual(['startup'])
+  expect(forChanges(['src/main/recorder/part-unlisted.ts'])).toEqual(['startup'])
   const tracked = execFileSync('git', ['ls-files', 'src'], { cwd: join(import.meta.dir, '..'), encoding: 'utf8' }).split('\n').filter(Boolean)
   expect(tracked.filter(file => !forChanges([file]).length)).toEqual([])
 })

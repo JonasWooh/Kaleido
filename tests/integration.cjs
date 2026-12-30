@@ -73,6 +73,10 @@ async function run(name, context) {
   }
   if (name === 'seek') return require('./player-integration.cjs')({ ...context, roomIds: [201], research: require('./integration/seek.cjs') })
   // 回看 of a room that only offers HLS: saved by the real capture, listed again and played by hls.js.
+  if (name === 'replay-cost') return require('./player-integration.cjs')({ ...context, ...require('./research/replay-cost.cjs').scenario() })
+  if (name === 'replay' || name === 'replayhls') return require('./player-integration.cjs')({ ...context,
+    hlsFixture: name === 'replayhls', roomIds: [201, 202], fixture: { width: 480, height: 270, bitrate: 600000, gop: 50 },
+    research: require('./integration/replay.cjs') })
   if (name === 'shifthls') return require('./player-integration.cjs')({ ...context, hlsFixture: true, roomIds: [201], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
     research: require('./integration/shifthls.cjs') })
   if (name === 'wall-quality') return require('./integration/wall-quality.cjs')(context)

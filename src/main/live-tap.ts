@@ -156,10 +156,13 @@ export class LiveTap {
   private closer(listener: TapListener): () => void { return () => { this.listeners.delete(listener) } }
 
   /** The connection is over: listeners are told, and the memory is let go. */
+  /** Temporary replay was switched off. Keep the codec headers for another start only. */
+  forget(): void { this.log = []; this.keys = []; this.bytes = 0; this.keeping = false }
+
   end(): void {
     if (this.ended) return
     this.ended = true
-    this.log = []; this.keys = []; this.bytes = 0
+    this.forget()
     // A connection mostly ends in the middle of a tag; the reader would keep views of its chunks.
     this.reader.clear()
     const listeners = [...this.listeners]

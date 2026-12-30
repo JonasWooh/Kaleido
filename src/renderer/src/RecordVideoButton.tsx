@@ -1,8 +1,53 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { AudioLines, CircleAlert, CircleCheck, FolderOpen, HardDrive, Info, LoaderCircle, RotateCcw, Square, Timer, Video } from '@icons'
-import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, recordQualityName, savedQuality, splitLabel, takesPlace, type RecordPreview, type RecorderSnapshot } from '@shared/recorder'
+import { REPLAY_SECONDS, MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, recordQualityName, savedQuality, splitLabel, takesPlace, type RecordPreview, type RecorderSnapshot, type ReplaySeconds } from '@shared/recorder'
 import { toast } from './toasts'
-import { recorderAct, retryOptions, useRecorderRoom } from './recorder'
+import { recorderAct, retryOptions, useRecorderRoom, useReplayState, useRoomReplay } from './recorder'
+import { ConfirmActions } from './ConfirmActions'
+
+function TemporaryReplay({ roomId, busy, run }: {
+  roomId: number
+  busy: boolean
+  run: (action: () => Promise<RecorderSnapshot>) => Promise<boolean>
+}) {
+  const replay = useReplayState()
+  const current = replay?.roomId === roomId ? replay : undefined
+  const hint = useId()
+  const field = useRef<HTMLSelectElement>(null)
+  const [change, setChange] = useState<{ seconds: ReplaySeconds; tape: string }>()
+  const asking = change && replay && replay.tape === change.tape
+  const apply = async (seconds: ReplaySeconds | 0): Promise<void> => {
+    if (await run(() => window.api.recorder.replay(roomId, seconds, replay?.tape)) && seconds && !current)
+      toast('缓存满 10 秒后可拖动回看', 'ok')
+    setChange(undefined)
+    field.current?.focus({ preventScroll: true })
+  }
+  const other = replay?.name || `直播间 ${replay?.roomId}`
+  return <div className="record-panel-auto record-replay">
+    <label className="record-replay-choice">
+      临时回看
+      <select aria-label="临时回看" ref={field} aria-describedby={hint} disabled={busy}
+        value={asking ? change.seconds : current?.message ? 'ended' : current?.seconds ?? 0}
+        onChange={event => {
+          const seconds = Number(event.target.value) as ReplaySeconds | 0
+          if (seconds && replay && (!current || current.message)) setChange({ seconds, tape: replay.tape })
+          else void apply(seconds)
+        }}>
+        {current?.message && <option value="ended" disabled>已停止</option>}
+        <option value={0}>{current ? '关闭并清除' : '关闭'}</option>
+        {REPLAY_SECONDS.map(n => <option key={n} value={n}>{n < 60 ? `最近 ${n} 秒` : `最近 ${n / 60} 分钟`}</option>)}
+      </select>
+    </label>
+    <p id={hint} className="hint">
+      {asking ? current ? '重新开启会清除之前的缓存。' : <>将清除「<bdi title={`${other}（房间 ${replay.roomId}）`}>{other}</bdi>」的临时回看。</> :
+        current ? current.message ?? (current.ms >= 10_000 ? '关闭直播间或开始录像后清除。' : '正在缓存，满 10 秒可回看。')
+          : '播放时保留最近一段，关闭直播间后清除。'}
+    </p>
+    {asking ? <ConfirmActions label="清除旧缓存并开启临时回看" action={current ? '重新开启' : '换到这里'}
+      onCancel={() => { setChange(undefined); field.current?.focus({ preventScroll: true }) }} onConfirm={() => void apply(change.seconds)}/>
+      : current && <span className="record-panel-meter">{clock(current.ms)} · {megabytes(current.bytes)}</span>}
+  </div>
+}
 
 const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path
 const folderOf = (path: string): string => path.replace(/[\\/][^\\/]*$/, '')
@@ -27,6 +72,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false)
+  const replayHere = useRoomReplay(roomId)
   const [qn, setQn] = useState<number>(RECORD_QUALITIES[0].qn), [splitMinutes, setSplitMinutes] = useState(0)
   // The panel opened with what a failed recording was asked to use (see `retryOptions`), and says so.
   const [kept, setKept] = useState(false)
@@ -51,17 +97,31 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
     if (!box?.matches(':popover-open') || !anchor) return
     const rect = anchor.getBoundingClientRect(), width = box.offsetWidth, height = box.scrollHeight + box.offsetHeight - box.clientHeight
     const above = Math.max(0, rect.top - 14), below = Math.max(0, innerHeight - rect.bottom - 14), up = height > below && above > below, room = up ? above : below
+    const previousHeight = box.clientHeight
     box.style.left = `${Math.max(8, Math.min(innerWidth - width - 8, rect.right - width))}px`
     box.style.top = `${Math.max(8, up ? rect.top - 6 - Math.min(height, room) : Math.min(rect.bottom + 6, innerHeight - 8))}px`
     box.style.maxHeight = `${room}px`
     box.style.transformOrigin = up ? 'bottom right' : 'top right'
     box.dataset.positioned = ''
+    // Keyboard focus can survive a zoom or a switch to a shorter screen while
+    // the action it belongs to moves below the new viewport. Respect normal
+    // scrolling and keep the question with its buttons whenever they fit.
+    const focused = document.activeElement
+    if (box.clientHeight < previousHeight && focused instanceof HTMLElement && box.contains(focused)) {
+      const group = focused.closest('.record-replay')
+      const target = group && group.clientHeight <= box.clientHeight ? group : focused
+      const outer = box.getBoundingClientRect(), inner = target.getBoundingClientRect()
+      if (inner.bottom > outer.bottom) box.scrollTop += inner.bottom - outer.bottom + 8
+      else if (inner.top < outer.top) box.scrollTop -= outer.top - inner.top + 8
+    }
   }, [])
   useLayoutEffect(() => {
     if (!open) return
     place()
+    const observer = new ResizeObserver(place)
+    for (const child of panel.current?.children ?? []) observer.observe(child)
     window.addEventListener('resize', place); window.addEventListener('scroll', place, { capture: true, passive: true })
-    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
+    return () => { observer.disconnect(); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
   }, [open, place])
   // Why the list leaves this broadcast alone, as the main process keeps it: also after the panel was closed and opened.
   // `next`: put on the list here while live and not recorded, so this broadcast is the button's (the main process
@@ -110,7 +170,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
   const stop = async (): Promise<void> => { if (await run(() => window.api.recorder.stop(roomId))) close() }
   // The automatic list, on or off at once: nothing else in the panel is changed by it, and it waits for no other button.
   const setAuto = async (on: boolean): Promise<void> => { await run(() => window.api.recorder.auto(roomId, on, true)) }
-  const title = !state ? (listed ? '录像（已开启自动录像），点击管理' : '录像设置与开始') : state.phase === 'error' ? `录像已停止：${state.message ?? ''}`
+  const title = !state ? (listed ? '录像（已开启自动录像），点击管理' : replayHere ? '临时回看与录像设置' : '录像设置与开始') : state.phase === 'error' ? `录像已停止：${state.message ?? ''}`
     : state.phase === 'waiting' ? '等待开播录像，点击查看或取消'
     : state.phase === 'recording' ? `录像中 ${clock(state.ms)} · ${megabytes(state.bytes)}，点击管理` : state.phase === 'reconnecting' ? '录像断流重连中，点击管理' : `正在连接直播流${state.message ? `（${state.message}）` : ''}，点击管理`
   const status = !state ? '' : state.phase === 'waiting' ? '等待开播' : state.phase === 'recording' ? `正在录像 ${clock(state.ms)} · ${megabytes(state.bytes)}` : state.phase === 'reconnecting' ? `直播流中断，正在重新连接${state.message ? `（${state.message}）` : ''}` : state.message ? `直播流连接失败，重试中（${state.message}）` : '正在连接直播流…'
@@ -210,7 +270,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
               </select></label>
             </div>
             {kept && <p className="hint record-panel-kept"><RotateCcw size={12} aria-hidden/>已沿用上次选择的画质和分段。</p>}
-            <p className="hint">仅本次生效，默认值在「设置 → 直播画面 → 录像」修改</p>
+            <p className="hint">仅本次生效。默认值见「设置 → 直播画面 → 录像」</p>
             <div className="record-panel-folder">
               <span>保存到</span><code title={folder}><span dir="ltr">{folder ?? '…'}</span></code>
               <button type="button" disabled={busy} aria-label="更改录像保存位置" title="所有录像共用该位置" onClick={() => void run(() => window.api.recorder.chooseFolder())}>更改…</button>
@@ -223,6 +283,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
             <button type="button" className="primary" disabled={busy || !ready || (full && !early) || (low && liveStatus === 1)} title={early ? '预约在开播时自动录制本场' : undefined} onClick={() => void start()}>{early ? <Timer size={14} aria-hidden/> : <Video size={14} aria-hidden/>}{early ? '开播后录像' : '开始录像'}</button>
           </div>
         </div>
+        {open && (!early || replayHere) && <TemporaryReplay roomId={roomId} busy={busy || !ready} run={run}/>}
         {autoSwitch}
       </>}
     </div>
