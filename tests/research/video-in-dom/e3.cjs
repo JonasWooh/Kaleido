@@ -84,6 +84,13 @@ async function layers(session, ab) {
 }
 
 module.exports = async ({ harness, report, save, option, roomIds, real, realSource, output }) => {
+  if (option('scenario') === 'mirror-recovery') {
+    assert.ok(!real && report.args.includes('--local'), 'mirror-recovery requires --local')
+    if (process.platform === 'darwin') assert.ok(report.args.includes('--unseen'), 'mirror-recovery requires --unseen on macOS')
+    return harness({ roomIds: [201], research: async context => {
+      report.recovery = await require('./mirror-recovery.cjs')(context)
+    } })
+  }
   if (option('scenario') === 'wall-quality') {
     assert.ok(!real && [4, 6].includes(Number(option('streams'))), 'wall-quality requires --local and 4 or 6 rooms')
     if (process.platform === 'darwin') assert.ok(report.args.includes('--unseen'), 'wall-quality requires --unseen on macOS')

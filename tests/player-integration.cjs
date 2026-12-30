@@ -294,11 +294,19 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     // runs forbid, tests/integration.cjs).
     win.webContents.setWindowOpenHandler(details => {
       const answer = (!faults.popoutWindow && domHost.windowOpen(details)) || { action: 'deny' }
+      if (unseen && answer.overrideBrowserWindowOptions) {
+        Object.assign(answer.overrideBrowserWindowOptions, { opacity: 0, focusable: false, hasShadow: false, show: false })
+      }
       if (offscreen && answer.overrideBrowserWindowOptions) answer.overrideBrowserWindowOptions.webPreferences = { ...answer.overrideBrowserWindowOptions.webPreferences, offscreen: true }
       return answer
     })
     win.webContents.on('did-create-window', (child, details) => {
       popoutChild = child; watch(child.webContents); child.once('closed', () => { if (popoutChild === child) popoutChild = undefined })
+      if (unseen) {
+        // adopt() shows this window. Apply the same safeguards as its opener before handing it over.
+        if (child.getOpacity() !== 0 || child.isFocusable()) { child.destroy(); throw Error('Unsafe unseen player window') }
+        child.setIgnoreMouseEvents(true)
+      }
       if (offscreen) child.showInactive = () => {}
       domHost.adopt(child, details)
     })
