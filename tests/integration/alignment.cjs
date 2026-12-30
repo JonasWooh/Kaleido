@@ -20,6 +20,9 @@ module.exports = async ({ win, ui, views, rooms, roomConnections, hls }) => {
   const bar = (id, control) => panel + ' [data-align-room="' + id + '"] ' + control
   const zoom = win.webContents.getZoomFactor()
   try {
+    // Exercise dragging with and without page zoom. Mouse input is relative
+    // to the window, while getBoundingClientRect returns CSS pixels.
+    if (hls) win.webContents.setZoomFactor(1.25)
     for (const id of [202, 203]) {
       rooms.get(id).anchorName = '同名主播' + 'ABC乙'.repeat(16)
       await ui.fill('.join-form input', String(id))
@@ -67,8 +70,10 @@ module.exports = async ({ win, ui, views, rooms, roomConnections, hls }) => {
       const t = await times()
       return t.map((v, i) => t[0] - initial[0] - (v - initial[i]))
     }
+    const scale = win.webContents.getZoomFactor()
     const point = await ui.evaluate(`(() => {const r = document.querySelector('${input}').getBoundingClientRect()
-      return {x:Math.round(r.x+r.width/10), end:Math.round(r.x+r.width*0.3), y:Math.round(r.y+r.height/2)} })()`)
+      const coordinate = value => Math.round(value * ${scale})
+      return {x:coordinate(r.x+r.width/10), end:coordinate(r.x+r.width*0.3), y:coordinate(r.y+r.height/2)} })()`)
     const move = (type, x) => win.webContents.sendInputEvent({ type, x, y: point.y, button: 'left', clickCount: 1 })
     move('mouseMove', point.x)
     move('mouseDown', point.x)
@@ -116,7 +121,7 @@ module.exports = async ({ win, ui, views, rooms, roomConnections, hls }) => {
       assert.deepEqual(hls.log, [])
     }
     if (!hls) assert.deepEqual(ids.map(id => roomConnections.get(id)), starts, 'no new connections')
-    console.log('PASS: align pictures', JSON.stringify({ kind: hls ? 'hls' : 'flv', dragged, adjusted, reset }))
+    console.log('PASS: align pictures', JSON.stringify({ kind: hls ? 'hls' : 'flv', scale, dragged, adjusted, reset }))
   } finally {
     win.webContents.setZoomFactor(zoom)
   }
