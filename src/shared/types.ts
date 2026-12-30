@@ -744,7 +744,7 @@ export interface BiliApi {
      * 回看: the keyframe of the room's recording at or before `at`, as a video decoder takes it (`ms`: where it is on
      * the recording's clock), for a small picture of that place. Nothing when there is none, or none that can be read.
      */
-    shiftFrame(roomId: number, at: number, tape: string): Promise<{ ms: number; until: number; codec: string; description: Uint8Array; data: Uint8Array } | undefined>
+    shiftFrame(roomId: number, at: number, tape: string): Promise<{ ms: number; until: number; codec: string; description?: Uint8Array; data: Uint8Array } | undefined>
     /** The main page, once per load and before it plays anything: it hosts the pictures itself. */
     declareHost(): Promise<PlayerHostState>
   }

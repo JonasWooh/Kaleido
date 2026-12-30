@@ -6,21 +6,35 @@
  * are changed, in place.
  */
 
-interface Box { type: string; start: number; body: number; end: number }
+export interface Box { type: string; start: number; body: number; end: number }
 
-function* boxes(bytes: Uint8Array, from: number, to: number): Generator<Box> {
+/** The header must be in the view. During a preview the payload may still be on disk. */
+export function boxAt(view: DataView, at: number, end: number): Box | undefined {
+  const headerEnd = Math.min(view.byteLength, end)
+  if (at + 8 > headerEnd) return
+  let size = view.getUint32(at), body = at + 8
+  if (size === 1) {
+    if (at + 16 > headerEnd) return
+    const large = view.getBigUint64(at + 8)
+    if (large > BigInt(end - at)) return
+    size = Number(large)
+    body = at + 16
+  } else if (size === 0) size = end - at
+  if (size < body - at || size > end - at) return
+  const type = String.fromCharCode(view.getUint8(at + 4), view.getUint8(at + 5), view.getUint8(at + 6), view.getUint8(at + 7))
+  return { type, start: at, body, end: at + size }
+}
+
+export function* boxes(bytes: Uint8Array, from: number, to: number): Generator<Box> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  let at = from
-  while (at + 8 <= to) {
-    let size = view.getUint32(at), body = at + 8
-    if (size === 1) { if (at + 16 > to) return; const large = view.getBigUint64(at + 8); if (large > BigInt(Number.MAX_SAFE_INTEGER)) return; size = Number(large); body = at + 16 }
-    else if (size === 0) size = to - at
-    if (size < body - at || at + size > to) return
-    yield { type: String.fromCharCode(bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]), start: at, body, end: at + size }
-    at += size
+  for (let at = from; at + 8 <= to;) {
+    const box = boxAt(view, at, to)
+    if (!box) return
+    yield box
+    at = box.end
   }
 }
-const child = (bytes: Uint8Array, parent: Box, type: string): Box | undefined => { for (const box of boxes(bytes, parent.body, parent.end)) if (box.type === type) return box; return undefined }
+export const child = (bytes: Uint8Array, parent: Box, type: string): Box | undefined => { for (const box of boxes(bytes, parent.body, parent.end)) if (box.type === type) return box; return undefined }
 
 /** Track id → time scale (units per second), from an init segment. */
 export function trackTimescales(init: Uint8Array): Map<number, number> {

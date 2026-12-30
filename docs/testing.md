@@ -106,7 +106,8 @@ bun run test:all -- --suite=shell # 类型/逻辑检查加指定场景；不等�
 | `shift` | [FLV 回看](../tests/integration/shift.cjs)。本地录制、跨文件播放、暂停后定位、下播和换场、监控室标记，以及两路同时出声时的媒体键交接、系统暂停键停止拉流和播放键连同声音恢复（暂停键之后从控制条播放又暂停过的，播放键不再恢复）。 |
 | `shiftlive` | [回到最新](../tests/integration/shiftlive.cjs)从录像连接起播。每条连接的时间戳从约 2 毫秒起，播放器自己的连接晚 1.5 秒应答：点下 0.8 秒内出画面（不经录像要等满 1.5 秒），换到自己的连接时画面里读出的帧号逐帧连续、不停顿，之后停录不影响画面。自己的连接晚 3 秒、点下 0.5 秒后停录时，画面停一阵后接上，不重连。`KALEIDO_SHIFTLIVE_DUMP=<文件>` 另存逐帧记录 |
 | `shiftspeed` | [回看倍速](../tests/integration/shiftspeed.cjs)。用 FLV 检查暂停点、倍速切换、进度条、自动和手动回直播。`shiftspeedhls` 用 HLS 做同一组检查，按需单独运行。 |
-| `shifthls` | [HLS 回看](../tests/integration/shifthls.cjs)。验证 fMP4 时间戳、连续分段、停录后播完回直播、双向跨格式播放时不跳过首文件。 |
+| `shifthls` | [HLS 回看](../tests/integration/shifthls.cjs)。验证 fMP4 时间戳、连续分段、录制中悬停预览、停录后播完回直播、双向跨格式播放时不跳过首文件。 |
+| `shift-preview` | 按需运行的[缩略图对照](../tests/research/shift-preview.cjs)。同画面比较 FLV 与 HLS 的文件读取、出图时间、连续拖动和反向命中，再测换场和文件截短。 |
 | `seek` | [进度条](../tests/integration/seek.cjs)。模拟两小时录像、断口、按住和取消、缩略图缓存、延迟响应、窄栏和矮画面；「后退 10 秒」从直播点按、暂停时连按两次、340 px 下只剩箭头。 |
 | `tour` | 不在默认场景里，只在点名时运行：设计巡检（[integration/tour.cjs](../tests/integration/tour.cjs)）。`KALEIDO_UI_SHOTS=<文件夹>` 下把主界面、输入区的常用语和表情、预约弹幕与预约 SC 的四种触发方式、独轮车、礼物与 SC、预约列表、右键菜单、用户资料、本场排行、SC 历史、顶栏各菜单、设置每一页（长页分段）、本地记录工具、账本、直播列表三种模式、粉丝牌、动态、四栏和 340 px 最窄栏各存一张 `tour-<名字>.png`，并在 `tour.txt` 里列出每张图上值得看一眼的地方：同一行的控件中线相差超过 1.5 px、按钮文字折成两行、文字被裁掉却没有省略号、顶栏超出窗口、常用语列表盖住自己的按钮。清单是提示不是结论（输入框和它下沿的按钮也会被列出），场景本身不对图片做断言。`KALEIDO_TOUR_THEME=light` 换浅色 |
 

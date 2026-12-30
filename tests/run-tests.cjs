@@ -101,7 +101,7 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
   }
   if (options.suites.length) {
     const { INTEGRATION_MODULES, integrationBudget } = require('./support/suites.cjs')
-    await run('build', 'bun', [join(__dirname, 'build-integration.ts'), ...(options.suites.some(name => ['round', 'hls', 'nopicture', 'shifthls', 'shiftspeedhls'].includes(name)) ? ['--mp4'] : []),
+    await run('build', 'bun', [join(__dirname, 'build-integration.ts'), ...(options.suites.some(name => ['round', 'hls', 'nopicture', 'shifthls', 'shift-preview', 'shiftspeedhls'].includes(name)) ? ['--mp4'] : []),
       'src/preload/index.ts', ...INTEGRATION_MODULES.map(name => `src/main/${name}.ts`)])
     const dir = resolve(mkdtempSync(join(tmpdir(), 'kaleido-check-')))
     assert.equal(dirname(dir), resolve(tmpdir())); assert(basename(dir).startsWith('kaleido-check-'))

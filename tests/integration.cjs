@@ -57,6 +57,8 @@ async function run(name, context) {
     return require('./player-integration.cjs')({ ...context, roomIds: Array.from({ length: watch.options.rooms }, (_, i) => 201 + i), research: watch.run })
   }
   if (name === 'motion') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202, 203, 204], research: require('./research/motion.cjs') })
+  if (name === 'shift-preview') return require('./player-integration.cjs')({ ...context, roomIds: [201],
+    fixture: { width: 1280, height: 720, bitrate: 2500000, gop: 75, seconds: 6 }, research: require('./research/shift-preview.cjs') })
   if (name === 'shiftspeed' || name === 'shiftspeedhls') return require('./player-integration.cjs')({ ...context,
     hlsFixture: name === 'shiftspeedhls', roomIds: [201], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
     research: require('./integration/shiftspeed.cjs').run })

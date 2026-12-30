@@ -3,7 +3,7 @@ exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important',
 exports.onRequest = ['tour']
 
 // Offline research. Four-stream motion and the SQLite soak have separate workloads and clocks.
-exports.onRequest.push('motion', 'archive-watch', 'idle-watch', 'shiftspeedhls')
+exports.onRequest.push('motion', 'archive-watch', 'idle-watch', 'shift-preview', 'shiftspeedhls')
 
 // The entry points in integration.cjs sometimes use a different name or share a helper.
 // Only background scenarios are eligible here. A unit test never selects an Electron scenario.
@@ -46,7 +46,7 @@ const source = [
   [/^main\/(stream-proxy|recorder\/capture)\.ts$/, ['shiftlive']],
   [/^shared\/(player|recorder)\.ts$|^renderer\/src\/(LivePlayer\.tsx|shiftPlayback\.ts)$/, ['shift', 'shifthls']],
   [/^main\/(recorder\/flv|playback)\.ts$|^renderer\/src\/mediaKeys\.ts$/, ['shift']],
-  [/^main\/(recorder\/fmp4|hls-playlist)\.ts$/, ['shifthls']],
+  [/^main\/(recorder\/(fmp4|preview|ts-preview)|hls-playlist)\.ts$/, ['shifthls']],
   [/^main\/recorder\/shift\.ts$|^shared\/shift-scale\.ts$/, ['seek']],
   [/^renderer\/src\/(PlayerSeek\.tsx|PlayerChrome\.tsx|recorder\.ts|seekCadence\.ts)$/, ['seek']],
   [/^main\/player-(runtime|gates)\.ts$/, ['startup']],
@@ -124,6 +124,7 @@ exports.INTEGRATION_MODULES = ['index', 'archive', 'archive-client', 'archive-wo
  */
 exports.limitFor = name => name === 'archive-watch' ? 240000 + require('../research/archive-watch.cjs').options.seconds * 1000
   : name === 'idle-watch' ? 60000 + require('../integration/idle-watch.cjs').seconds * 1000
+  : name === 'shift-preview' ? 90000
   : name.startsWith('shiftspeed') ? 90000 + require('../integration/shiftspeed.cjs').away * (name === 'shiftspeedhls' ? 5000 : 3000)
   : name === 'tour' ? 240000 : name === 'player' ? 120000 : (name === 'motion' || name === 'sleep' || name.startsWith('shift')) ? 90000 : 45000
 /** The integration process as a whole: every scenario's own limit, once per repeat, plus Electron and Vite starting. */
