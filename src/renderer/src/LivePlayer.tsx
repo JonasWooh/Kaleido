@@ -12,7 +12,7 @@ import {
 } from './latencyController'
 import { errorMessage, toast } from './toasts'
 import { canStartSmall, shiftTimeline, useShiftTape } from './recorder'
-import { claimMediaKeys, followSystemPause, onMac } from './mediaKeys'
+import { claimMediaKeys, followSystemPause, onMac, watchOutputPause } from './mediaKeys'
 import { finishReopenedRecording, watchShift, type ShiftPosition } from './shiftPlayback'
 import { atLiveEdge, livePlace, ShiftClock, SHIFT_MIN_MS } from '@shared/shift-scale'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
@@ -769,26 +769,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   useEffect(() => {
     const el = soundElement()
     if (!onMac() || !el || round || !wanted || !requested || phase !== 'playing') return
-    let timer: ReturnType<typeof setTimeout> | undefined, stopped = false
-    let since = 0, attempts = 0
-    const resume = (retry: boolean) => {
-      if (stopped || !mounted.current || !el.paused || !el.isConnected || el.ended || el.error || holding.current ||
-          phaseNow.current !== 'playing' || shiftRef.current !== undefined || followSystemPause()) return
-      void el.play().catch(() => {
-        if (!stopped && retry) timer = setTimeout(() => resume(false), 500)
-      })
-    }
-    const recover = () => {
-      if (holding.current || shiftRef.current !== undefined || followSystemPause()) return
-      // Several changes can arrive together. Allow a second interruption without retrying forever.
-      const now = Date.now()
-      if (now - since > 3000) { since = now; attempts = 0 }
-      if (attempts >= 3) return
-      clearTimeout(timer)
-      timer = setTimeout(() => { attempts++; resume(true) }, 100)
-    }
-    el.addEventListener('pause', recover)
-    return () => { stopped = true; clearTimeout(timer); el.removeEventListener('pause', recover) }
+    return watchOutputPause(el, () => mounted.current && phaseNow.current === 'playing' &&
+      !holding.current && shiftRef.current === undefined && !followSystemPause())
   }, [phase, wanted, requested, round, hls, audioOnly, roomId])
   useEffect(() => {
     const el = soundElement()

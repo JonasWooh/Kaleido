@@ -16,12 +16,15 @@ module.exports = async ({ ui, views, roomConnections }) => {
     for (const d of devices) {
       if (!d.deviceId || d.deviceId==='default') continue
       const keys=names.filter(([name])=>d.label===name || d.label.startsWith(name+' ('))
-      if (keys.length===1 && ['usb','bluetooth','builtin'].includes(keys[0][1])) testOutputs.push([keys[0][1],d.deviceId])
+      if (keys.length===1 && ['usb','bluetooth','builtin','displayport'].includes(keys[0][1])) testOutputs.push([keys[0][1],d.deviceId])
     }
+    // The empty id returns these elements to the current system route.
+    // It is not another physical device.
+    testOutputs.push(['default',''])
     return testOutputs.map(([type],i)=>({type,i}))
   })()`)
   console.log('Mac audio routes visible to the test page:', steps.map(s => s.type))
-  assert.ok(steps.length > 1, 'at least two accessible devices are needed for the hardware check')
+  assert.ok(steps.filter(s => s.type !== 'default').length > 1, 'at least two accessible devices are needed for the hardware check')
 
   await ui.fill('.join-form input', '202')
   await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
@@ -31,6 +34,8 @@ module.exports = async ({ ui, views, roomConnections }) => {
   await ui.evaluate(`(()=>{
     window.testVideos=[201,202].map(id=>document.querySelector('.player-source[data-room-id="'+id+'"] video'))
     window.soundEvents=[]
+    window.secondaryStarts=0
+    testVideos[1].addEventListener('play',()=>{window.secondaryStarts++})
     for(const [i,video] of testVideos.entries()) video.addEventListener('volumechange',()=>soundEvents.push([i,video.muted]))
   })()`)
   await ui.wait('testVideos.every(v=>v && v.currentTime > 0) && !testVideos[0].muted && testVideos[1].muted')
@@ -46,7 +51,7 @@ module.exports = async ({ ui, views, roomConnections }) => {
       await until(() => !views.canStream(202) && views.uiState(202)?.phase === 'paused', 'manual pause')
       await ui.wait('testVideos[1].paused')
     }
-    await ui.evaluate('window.soundEvents=[];void 0')
+    await ui.evaluate('window.secondaryStarts=0;window.soundEvents=[];void 0')
     for (const { type, i } of steps) {
       const result = await ui.evaluate(`(async()=>{
         const id=testOutputs[${i}][1], start=performance.now()
@@ -60,6 +65,7 @@ module.exports = async ({ ui, views, roomConnections }) => {
       if (!secondPaused) await ui.wait(`testVideos[1].currentTime > ${result.time[1]} + 0.35 && !testVideos[1].paused`)
       assert.equal(await ui.evaluate('testVideos[1].paused'), secondPaused)
       assert.equal(views.canStream(202), !secondPaused)
+      if (secondPaused) assert.equal(await ui.evaluate('window.secondaryStarts'), 0, 'no brief start on the paused room')
       assert.deepEqual(await ui.evaluate('testVideos.map(v=>v.muted)'), [state !== 'playing', true])
       assert.equal(await ui.evaluate('soundEvents.some(([i,muted])=>!muted && (i===1 || '+String(state !== 'playing')+'))'), false)
       if (state === 'muted') {
@@ -72,7 +78,6 @@ module.exports = async ({ ui, views, roomConnections }) => {
       console.log('Mac audio', state, type, 'setSinkId', result.ms + ' ms', 'no new connection or unwanted unmute')
     }
   }
-  await ui.evaluate('Promise.all(testVideos.map(v=>v.setSinkId(""))).then(()=>true)')
   views.toggleMuteAll()
   await ui.wait('!testVideos[0].muted && testVideos[1].paused && testVideos[1].muted')
   assert.deepEqual(count(), started)

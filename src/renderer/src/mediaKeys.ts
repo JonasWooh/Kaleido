@@ -9,6 +9,43 @@ export function saveSystemPause(value: boolean): void {
   if (onMac() && value !== followSystemPause()) localStorage.setItem(STORAGE_KEYS.systemPause, String(value))
 }
 
+type Output = Pick<HTMLMediaElement, 'paused' | 'isConnected' | 'ended' | 'error' | 'seeking' | 'currentTime' | 'play'> & EventTarget
+
+/** A direct pause can interrupt a live decoder on a Mac output change.
+ * Count consecutive interruptions without playback, not devices switched per second.
+ * Only listen for time updates while waiting for a recovery to prove itself. */
+export function watchOutputPause(el: Output, shouldPlay: () => boolean): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let generation = 0, attempts = 0, position = 0
+  const advanced = () => {
+    if (el.paused || el.seeking || el.currentTime <= position) return
+    attempts = 0
+    el.removeEventListener('timeupdate', advanced)
+  }
+  const recover = () => {
+    const current = ++generation
+    clearTimeout(timer)
+    if (!el.paused || !shouldPlay() || attempts >= 3) return
+    const resume = (retry: boolean) => {
+      if (!el.paused || !el.isConnected || el.ended || el.error || !shouldPlay()) return
+      if (retry) attempts++
+      position = el.currentTime
+      el.addEventListener('timeupdate', advanced)
+      void el.play().catch(() => {
+        if (current === generation && retry) timer = setTimeout(() => resume(false), 500)
+      })
+    }
+    timer = setTimeout(() => resume(true), 100)
+  }
+  el.addEventListener('pause', recover)
+  return () => {
+    generation++
+    clearTimeout(timer)
+    el.removeEventListener('pause', recover)
+    el.removeEventListener('timeupdate', advanced)
+  }
+}
+
 /** MediaSession belongs to the document. A room may stop or change its title while another room is in front. */
 type Session = Pick<MediaSession, 'metadata' | 'setActionHandler'>
 export interface MediaKeyRoom {

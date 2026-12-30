@@ -1,5 +1,5 @@
-import { expect, test } from 'bun:test'
-import { claimMediaKeys } from '../src/renderer/src/mediaKeys'
+import { expect, jest, test } from 'bun:test'
+import { claimMediaKeys, watchOutputPause } from '../src/renderer/src/mediaKeys'
 
 function controls() {
   const handlers = new Map<string, MediaSessionActionHandler>()
@@ -100,4 +100,99 @@ test('the 暂停 key with nothing heard keeps what the last one stopped', () => 
   pause()
   play()
   expect(log).toEqual(['pause a', 'play a'])
+})
+
+class Output extends EventTarget {
+  paused = false
+  isConnected = true
+  ended = false
+  error = null
+  seeking = false
+  currentTime = 0
+  starts = 0
+  play = async (): Promise<void> => { this.starts++; this.paused = false }
+  interrupt(): void { this.paused = true; this.dispatchEvent(new Event('pause')) }
+  advance(): void { this.currentTime += 0.25; this.dispatchEvent(new Event('timeupdate')) }
+}
+
+test('a recovered live stream can survive more than three Mac interruptions in three seconds', () => {
+  jest.useFakeTimers()
+  const el = new Output()
+  const stop = watchOutputPause(el, () => true)
+  try {
+    for (let i = 1; i <= 6; i++) {
+      el.interrupt()
+      jest.advanceTimersByTime(100)
+      expect(el.starts).toBe(i)
+      jest.advanceTimersByTime(250)
+      el.advance()
+    }
+  } finally { stop(); jest.useRealTimers() }
+})
+
+test('repeated direct pauses without playback stop retrying even when play resolves', () => {
+  jest.useFakeTimers()
+  const el = new Output()
+  const stop = watchOutputPause(el, () => true)
+  try {
+    for (let i = 0; i < 8; i++) {
+      el.interrupt()
+      el.dispatchEvent(new Event('timeupdate'))
+      jest.advanceTimersByTime(1000)
+      el.dispatchEvent(new Event('timeupdate'))
+    }
+    expect(el.starts).toBe(3)
+    el.paused = false
+    el.advance()
+    el.interrupt()
+    jest.advanceTimersByTime(100)
+    expect(el.starts).toBe(4)
+  } finally { stop(); jest.useRealTimers() }
+})
+
+test('a superseded play failure, a change of intent or disposal cannot restart the room', async () => {
+  jest.useFakeTimers()
+  const el = new Output()
+  let allowed = true, reject!: () => void
+  el.play = () => new Promise((_resolve, fail) => { el.starts++; reject = () => fail(new Error('interrupted')) })
+  const stop = watchOutputPause(el, () => allowed)
+  try {
+    el.interrupt()
+    jest.advanceTimersByTime(100)
+    el.interrupt()
+    reject()
+    await Promise.resolve()
+    allowed = false
+    jest.advanceTimersByTime(100)
+    allowed = true
+    jest.advanceTimersByTime(600)
+    expect(el.starts).toBe(1)
+    el.interrupt()
+    stop()
+    jest.advanceTimersByTime(1000)
+    expect(el.starts).toBe(1)
+  } finally { stop(); jest.useRealTimers() }
+})
+
+test('a rejected Mac restart retries once and still obeys a manual pause', async () => {
+  jest.useFakeTimers()
+  const el = new Output()
+  let allowed = true
+  el.play = async () => { el.starts++; throw new Error('audio output unavailable') }
+  const stop = watchOutputPause(el, () => allowed)
+  try {
+    el.interrupt()
+    jest.advanceTimersByTime(100)
+    await Promise.resolve()
+    jest.advanceTimersByTime(500)
+    await Promise.resolve()
+    jest.advanceTimersByTime(5000)
+    expect(el.starts).toBe(2)
+    el.interrupt()
+    jest.advanceTimersByTime(100)
+    await Promise.resolve()
+    allowed = false
+    jest.advanceTimersByTime(500)
+    expect(el.starts).toBe(3)
+  } finally { stop(); jest.useRealTimers() }
 })
