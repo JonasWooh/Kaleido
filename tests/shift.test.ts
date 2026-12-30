@@ -139,7 +139,7 @@ test('a recording is sent again from an earlier keyframe: one clock across its f
     // (the frame without the tag around it, and the stream's configuration as the decoder's).
     const still = await shiftFrame(shown, 2500)
     expect(still).toMatchObject({ ms: 2000, until: 3000, codec: 'avc1.640028' })
-    expect([...still!.description]).toEqual([1, 0x64, 0, 0x28, 0xff])
+    expect([...still!.description!]).toEqual([1, 0x64, 0, 0x28, 0xff])
     expect([still!.data.length, still!.data[0]]).toEqual([40, (3_600_000 + 2000) & 255])
     expect(await shiftFrame(shown, 3995)).toMatchObject({ ms: 3000, until: 4000 })
     expect(await shiftFrame(shown, 99_000)).toMatchObject({ ms: 9000, until: 9980 })

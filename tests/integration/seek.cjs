@@ -86,7 +86,7 @@ module.exports = async ({ win, ui, views, encoded, dir, built, shift }) => {
   await move({ x: 30, y: 30 })
   await ui.frames()
 
-  // An HLS-only recording offers no previews. The first left arrow still asks for five seconds.
+  // A recording with no preview available. The first left arrow still asks for five seconds.
   const sent = [], send = views.command.bind(views)
   let observeOnly = true
   views.command = (sender, command) => {

@@ -3,6 +3,8 @@ import { open, type FileHandle } from 'node:fs/promises'
 import { SHIFT_GAP_MS, type ShiftPiece } from '../../shared/recorder'
 import { STREAM_SCHEME } from '../../shared/player'
 import { advanceFragments } from './fmp4'
+import { transportPicture } from './ts-preview'
+import { MAX_FRAME, MAX_METADATA, previewCodec, fragmentPicture, initVideo, type Picture, type ReadBytes } from './preview'
 
 /**
  * 回看: looking back in a broadcast that is, or was, being recorded. The recorder's FLV files are whole up
@@ -27,7 +29,18 @@ const MAX_TAG = 32 << 20
 /** How long to wait for a growing file, and between the pieces of a paced answer. */
 const TAIL_MS = 100
 
-/** One FLV file of a recording as it grows: where it lies on the recording's clock and where it can be played from. */
+/** File positions increase even when a time stamp repeats. */
+function lowerBound(positions: readonly number[], at: number): number {
+  let low = 0, high = positions.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (positions[middle] < at) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
+/** One file of a recording as it grows: where it lies on the recording's clock and where it can be played from. */
 export class ShiftPart {
   /** Where this file's zero lies on the recording's clock; `offset` counts from the start of its own connection. */
   base = 0
@@ -75,11 +88,10 @@ export class ShiftPart {
   /** Bytes on disk: always the end of a whole tag. */
   get written(): number { return this.disk.written }
   /** Keyframes whose tags are on disk. */
-  get keys(): number {
-    let low = 0, high = this.keyAt.length
-    const written = this.written
-    while (low < high) { const middle = (low + high) >> 1; if (this.keyAt[middle] < written) low = middle + 1; else high = middle }
-    return low
+  get keys(): number { return lowerBound(this.keyAt, this.written) }
+  segmentAt(position: number): number {
+    const index = lowerBound(this.segAt, position)
+    return this.segAt[index] === position ? index : -1
   }
   /** The same entry test is used for the timeline, the first seek and a file-to-file handoff. */
   get playable(): boolean { return this.keyAt.length > 0 && this.keyAt[0] < this.written && this.ms > this.keyMs[0] }
@@ -135,7 +147,7 @@ export class ShiftTape {
       gap = part.gap ?? gap
       if (!part.playable) continue
       const from = part.base + part.keyMs[0], to = part.base + part.ms
-      out.push({ from, to, end: part.endAt, ...(part.kind === 'flv' ? { preview: true } : {}), ...(gap && out.length ? { gap } : {}), ...(part.quality ? { quality: part.quality } : {}) })
+      out.push({ from, to, end: part.endAt, preview: part.kind !== 'fmp4' || (part.init > 0 && part.init <= MAX_METADATA), ...(gap && out.length ? { gap } : {}), ...(part.quality ? { quality: part.quality } : {}) })
       gap = undefined
     }
     return out
@@ -305,29 +317,13 @@ export async function* shiftBytes(source: ShiftSource, start: ShiftStart, stoppe
 }
 
 /** One picture of a recording as a decoder takes it: a keyframe, what the decoder is set up with, and where on the recording's clock it is. */
-export interface ShiftFrame { ms: number; until: number; codec: string; description: Uint8Array; data: Uint8Array }
-/** A keyframe larger than this is not read for a preview (a 4K one is a few MB). */
-const MAX_FRAME = 8 << 20
-const hex = (value: number): string => value.toString(16).padStart(2, '0')
-
-/** `hvc1.1.6.L120.90`: the name of an H.265 stream's profile, tier and level, from its configuration record (ISO 14496-15, E.3). */
-function hevcCodec(record: Uint8Array): string | undefined {
-  if (record.length < 13) return undefined
-  const space = ['', 'A', 'B', 'C'][record[1] >> 6], tier = record[1] & 0x20 ? 'H' : 'L', profile = record[1] & 0x1f
-  // The compatibility flags are written with their bits in the other order.
-  let flags = ((record[2] << 24) | (record[3] << 16) | (record[4] << 8) | record[5]) >>> 0, reversed = 0
-  for (let bit = 0; bit < 32; bit++) { reversed = ((reversed << 1) | (flags & 1)) >>> 0; flags >>>= 1 }
-  const constraints = [...record.subarray(6, 12)]
-  while (constraints.length && !constraints[constraints.length - 1]) constraints.pop()
-  return [`hvc1.${space}${profile}`, reversed.toString(16), `${tier}${record[12]}`, ...constraints.map(byte => byte.toString(16))].join('.')
-}
-
+export interface ShiftFrame extends Picture { ms: number; until: number }
 /**
  * A video configuration tag and a keyframe's tag (both whole) as a decoder's setup and one frame for it. H.264 and
  * H.265, in the classic form of the tag (codec 7 and Bilibili's 12) and the enhanced one (`avc1`, `hvc1`); anything
  * else gives nothing.
  */
-export function shiftFrameOf(config: Uint8Array, key: Uint8Array): Omit<ShiftFrame, 'ms' | 'until'> | undefined {
+export function shiftFrameOf(config: Uint8Array, key: Uint8Array): (Picture & { description: Uint8Array }) | undefined {
   const setup = config.subarray(11, config.length - 4), frame = key.subarray(11, key.length - 4)
   if (setup.length < 9 || frame.length < 9) return undefined
   let kind: 'avc' | 'hevc' | undefined, from = 5
@@ -339,7 +335,7 @@ export function shiftFrameOf(config: Uint8Array, key: Uint8Array): Omit<ShiftFra
     if (packet === 1) from = 8
   } else kind = (frame[0] & 0x0f) === 7 ? 'avc' : (frame[0] & 0x0f) === 12 ? 'hevc' : undefined
   const description = setup.slice(5), data = frame.slice(from)
-  const codec = kind === 'avc' ? `avc1.${hex(description[1])}${hex(description[2])}${hex(description[3])}` : kind === 'hevc' ? hevcCodec(description) : undefined
+  const codec = kind && previewCodec(kind, description)
   return codec && data.length ? { codec, description, data } : undefined
 }
 
@@ -347,25 +343,48 @@ export function shiftFrameOf(config: Uint8Array, key: Uint8Array): Omit<ShiftFra
 export async function shiftFrame(source: ShiftSource, t: number, deps: Pick<ShiftDeps, 'open'> = {}): Promise<ShiftFrame | undefined> {
   const start = locateShift(source.parts, t)
   if (!start) return undefined
-  // (Of a segmented file nothing is shown: its pictures lie inside its segments, which nothing here takes apart.)
-  const part = source.parts[start.index], config = (part.configs.findLast(item => item.from <= start.at) ?? part.configs[0])?.video
-  if (!config || part.kind !== 'flv') return undefined
+  const part = source.parts[start.index], committed = part.written
   let handle: Pick<FileHandle, 'read' | 'close'> | undefined
   try {
     handle = await (deps.open ?? ((path: string) => open(path, 'r')))(part.path)
-    const head = new Uint8Array(11)
-    if ((await handle.read(head, 0, 11, start.at)).bytesRead < 11) return undefined
-    const size = tagSize(head, 0)
-    if (size > MAX_FRAME || start.at + size > part.written) return undefined
-    const tag = new Uint8Array(size)
-    tag.set(head)
-    if ((await handle.read(tag, head.length, size - head.length, start.at + head.length)).bytesRead < size - head.length) return undefined
-    const frame = shiftFrameOf(config, tag)
-    const next = part.keyAt.indexOf(start.at) + 1
+    const file = handle
+    const readInto = async (at: number, bytes: Uint8Array): Promise<Uint8Array> => {
+      const size = bytes.length
+      if (size <= 0 || at < 0 || at + size > committed) throw new RangeError('录像片段不完整')
+      for (let filled = 0; filled < size;) {
+        const { bytesRead } = await file.read(bytes, filled, size - filled, at + filled)
+        if (!bytesRead) throw new Error('录像读取失败')
+        filled += bytesRead
+      }
+      return bytes
+    }
+    const read: ReadBytes = (at, size) => readInto(at, new Uint8Array(size))
+    let frame: Picture | undefined
+    if (part.kind === 'flv') {
+      const config = (part.configs.findLast(item => item.from <= start.at) ?? part.configs[0])?.video
+      if (!config) return
+      const head = await read(start.at, 11), size = tagSize(head, 0)
+      if (size > MAX_FRAME || start.at + size > committed) return
+      const tag = new Uint8Array(size)
+      tag.set(head)
+      await readInto(start.at + head.length, tag.subarray(head.length))
+      frame = shiftFrameOf(config, tag)
+    } else {
+      const segment = part.segmentAt(start.at), size = part.segSize[segment]
+      if (!size || start.at < part.init || start.at + size > committed) return
+      const within: ReadBytes = (at, count) => read(start.at + at, count)
+      if (part.kind === 'ts') frame = await transportPicture(size, within)
+      else if (part.init > 0 && part.init <= MAX_METADATA) {
+        const video = initVideo(await read(0, part.init))
+        if (video) frame = await fragmentPicture(video, size, within)
+      }
+    }
+    if (!frame) return
+    const next = lowerBound(part.keyAt, start.at) + 1
     const after = part.closed && next >= part.keys ? following(source, start.index) : undefined
     const until = after !== undefined ? source.parts[after].base + source.parts[after].keyMs[0]
       : part.base + (part.keyMs[next] ?? part.ms)
-    return frame && { ms: start.ms, until, ...frame }
+    return { ms: start.ms, until, ...frame }
   } catch { return undefined } finally { await handle?.close().catch(() => {}) }
 }
 
@@ -431,7 +450,7 @@ export function shiftPlaylist(source: ShiftSource, start: ShiftStart, elapsedMs:
     if (discontinuous) steps++
     const closed = part.closed, written = part.written
     // After a gap or a new init segment, keep dependent pictures on disk but start the playlist at a keyframe.
-    const entry = part.segAt.indexOf(index === start.index ? start.at : part.keyAt[0])
+    const entry = part.segmentAt(index === start.index ? start.at : part.keyAt[0])
     if (entry < 0) continue
     for (let item = entry; item < part.segAt.length; item++) {
       const at = part.segAt[item], end = at + part.segSize[item], ms = part.base + part.segMs[item]

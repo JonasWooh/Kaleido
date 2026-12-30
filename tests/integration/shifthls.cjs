@@ -5,6 +5,7 @@
 const assert = require('node:assert/strict')
 const { join } = require('node:path')
 const { readFileSync, statSync } = require('node:fs')
+const shot = require('../support/shots.cjs')
 const { until } = require('../support/ui.cjs')
 
 module.exports = async ({ win, ui, host, views, port, dir, built, shift }) => {
@@ -80,12 +81,15 @@ module.exports = async ({ win, ui, host, views, port, dir, built, shift }) => {
       mouse('mouseMove', aside); await sleep(150)
       const bar = await box(track)
       await until(async () => Math.abs(await thumbX() - bar.width) < 0.5, 'the thumb is at the right end')
-      // Under the pointer it says where that is. There is no small picture: this recording's frames lie inside its segments.
+      // The hover reads the last independent segment already saved. It must not start playback.
       mouse('mouseMove', await pointAt(9000)); await sleep(400)
       const said = await tip()
       assert.ok(said && /^\u22120:(0[89]|10)$/.test(said[0]) && /^\d\d:\d\d:\d\d$/.test(said[1]), `nine seconds back, and when that was: ${JSON.stringify(said)}`)
-      assert.equal(await ui.evaluate(`document.querySelector(${JSON.stringify(`${seek} .live-player-seek-tip canvas`)}).hidden`), true)
-      assert.equal(shift.frames.length, 0, 'no request for a frame of a segmented recording')
+      await ui.wait(`!document.querySelector('${seek}-tip canvas').hidden`)
+      const still = shift.frames.at(-1)
+      assert.ok(still?.bytes && still.ms <= still.at && still.at - still.ms < 4000)
+      assert.equal(shift.asked.length, askedBefore)
+      if (process.env.KALEIDO_UI_SHOTS) await shot(ui, 'hls-preview')
 
       // A press nine seconds back: the picture is what was saved, from there, played by the player for HLS from a list
       // of pieces of the files.

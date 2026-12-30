@@ -62,7 +62,7 @@ function liveHls(fixture, MP4) {
     if (n !== undefined && Number(n) <= last) { requests.segments++; res.writeHead(200, { 'Content-Type': 'video/iso.segment' }); res.end(segment(Number(n))); return }
     res.writeHead(404); res.end()
   }
-  return { serve, requests }
+  return { serve, requests, init, segment }
 }
 
 /** Code to run in a secure-context page (WebCodecs); resolves with base64 payloads. */
@@ -165,4 +165,4 @@ function liveFlv(fixture, { picture = true, connectionClock = false } = {}) {
   }
 }
 
-module.exports = { generate, generateMp4, liveFlv, liveHls }
+module.exports = { generate, generateMp4, liveFlv, liveHls, tag }
