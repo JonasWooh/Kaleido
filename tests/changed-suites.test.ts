@@ -76,6 +76,7 @@ test('video controls, seek, capture and shared replay have different scenarios',
   // 回到最新 from the recording's connection: the tap, the start from it, and the tags both read.
   for (const file of ['live-tap', 'live-stitch', 'flv-tags']) expect(forChanges([`src/main/${file}.ts`])).toEqual(['shift', 'shiftlive'])
   expect(forChanges(['src/main/stream-proxy.ts'])).toEqual(['hls', 'shiftlive'])
+  expect(forChanges(['src/renderer/src/streamRetry.ts'])).toEqual(['hls', 'stall', 'retry'])
   expect(forChanges(['src/main/recorder/flv.ts'])).toEqual(['shift'])
   expect(forChanges(['src/main/recorder/fmp4.ts'])).toEqual(['shifthls'])
   expect(forChanges(['src/main/recorder/service.ts'])).toEqual(['startup'])

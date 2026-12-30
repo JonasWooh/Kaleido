@@ -3,7 +3,7 @@ exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important',
 exports.onRequest = process.platform === 'darwin' ? ['tour', 'mac-audio'] : ['tour']
 
 // Offline research. Four-stream motion and the SQLite soak have separate workloads and clocks.
-exports.onRequest.push('motion', 'archive-watch', 'idle-watch', 'shift-preview', 'shiftspeedhls')
+exports.onRequest.push('motion', 'weak-start', 'archive-watch', 'idle-watch', 'shift-preview', 'shiftspeedhls')
 
 // The entry points in integration.cjs sometimes use a different name or share a helper.
 // Only background scenarios are eligible here. A unit test never selects an Electron scenario.
@@ -40,6 +40,7 @@ const source = [
   [/^renderer\/src\/(SuperChatBoard|PlayerVolume)\.tsx$/, ['interaction']],
   [/^renderer\/src\/onboarding\.ts$/, ['shell']],
   [/^main\/(bili\/stream|stream-proxy)\.ts$|^renderer\/src\/streamRetry\.ts$/, ['hls']],
+  [/^renderer\/src\/streamRetry\.ts$/, ['stall', 'retry']],
   [/^renderer\/src\/(LivePlayer|PlayerChrome)\.tsx$|^shared\/(player|shift-scale)\.ts$/, ['shiftspeed']],
   [/^main\/(recorder\/(capture|part|shift)|shift-playback|player-view)\.ts$/, ['shift', 'shifthls']],
   // 回到最新 from the recording's connection: the tap the capture feeds, and the proxy's start from it.
@@ -124,6 +125,7 @@ exports.INTEGRATION_MODULES = ['index', 'archive', 'archive-client', 'archive-wo
  * tests the pictures in the page with their windows (2026-12-18) it takes about 70 s, and gets 120 s.
  */
 exports.limitFor = name => name === 'archive-watch' ? 240000 + require('../research/archive-watch.cjs').options.seconds * 1000
+  : name === 'weak-start' ? require('../research/weak-start.cjs').budget()
   : name === 'idle-watch' ? 60000 + require('../integration/idle-watch.cjs').seconds * 1000
   : name === 'shift-preview' ? 90000
   : name.startsWith('shiftspeed') ? 90000 + require('../integration/shiftspeed.cjs').away * (name === 'shiftspeedhls' ? 5000 : 3000)

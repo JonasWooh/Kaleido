@@ -14,6 +14,8 @@ export const STABLE_PLAY_MS = 10_000
 /** No new data for this long while the playhead has used up what there was: the connection is dead, though nobody said so. */
 export const STARVED_MS = 8000
 
+export type FailureReason = 'media' | 'empty-live' | 'expired'
+
 export interface RetryStep {
   /** Milliseconds until the next automatic try; undefined when there are no more. */
   wait?: number
@@ -41,7 +43,13 @@ export class StreamRetries {
   /** A stalled recording gets just one retry. */
   retryOnce(): boolean { return this.failures++ === 0 }
 
-  next(reason: 'media' | 'empty-live', random = Math.random()): RetryStep {
+  next(reason: FailureReason, random = Math.random()): RetryStep {
+    // Refresh once without the usual initial wait. Spend that same try so
+    // repeated expiry or another failure cannot start an unbounded loop.
+    if (reason === 'expired' && this.failures === 0) {
+      this.failures++
+      return { wait: 0, gaveUp: false }
+    }
     const step = retryStep(this.failures, random)
     if (step.wait === undefined) return step
     // Keep 1 s and 3 s. Shorten the third wait and show the retry button as usual after it.
@@ -71,7 +79,7 @@ export type FailurePlan =
   | { kind: 'codec'; message: string }
   | { kind: 'retry'; phase: 'loading' | 'error'; message: string; wait?: number; online: 'none' | 'sooner' | 'restart' }
 
-export function planFailure(retries: StreamRetries, text: string, reason: 'media' | 'empty-live', codec: string, random = Math.random()): FailurePlan {
+export function planFailure(retries: StreamRetries, text: string, reason: FailureReason, codec: string, random = Math.random()): FailurePlan {
   if (reason === 'media' && codec !== 'auto') return { kind: 'codec', message: '所选编码起播失败，正在恢复自动选择' }
   const { wait, gaveUp } = retries.next(reason, random)
   return { kind: 'retry', phase: gaveUp ? 'error' : 'loading', message: gaveUp && wait !== undefined ? `${text}，稍后自动重试` : text, wait,

@@ -1,4 +1,4 @@
-import { NO_PICTURE_STATUS, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, type PlayerUiState, type ShiftRate, streamUrl, shiftUrl, shiftListUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
+import { EXPIRED_STREAM_STATUS, NO_PICTURE_STATUS, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, type PlayerUiState, type ShiftRate, streamUrl, shiftUrl, shiftListUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
 import { sleepLevel } from '@shared/sleep'
 import type { LiveStatus } from '@shared/types'
 import type Mpegts from 'mpegts.js'
@@ -19,7 +19,7 @@ import { openingQuality } from './playerQuality'
 import { awaitPlaybackStart } from './playbackStart'
 import { playRound, ROUND_START_TIMEOUT_MS } from './roundPlayback'
 import { probeAttempt, probeInstance, probeTick } from './playerProbe'
-import { onlineRetryDelay, planFailure, STABLE_PLAY_MS, starved, StreamRetries } from './streamRetry'
+import { type FailureReason, onlineRetryDelay, planFailure, STABLE_PLAY_MS, starved, StreamRetries } from './streamRetry'
 import { enhancementBarText, showsProcessed } from './enhancementPolicy'
 import { type LatencyMode, playerLatency, useSharedPreference } from './playerPreferences'
 import { acceptPlayerUi, resumeFromKey, startsInSmallTile } from './playerRegistry'
@@ -401,13 +401,15 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     setPhase('loading'); setMessage(undefined)
     // 回看: where the picture was seen before this connection says nothing of where it is on this one.
     if (shift !== undefined) setShiftSeen(undefined)
-    const fail = (text: string, reason: 'media' | 'empty-live' = 'media'): void => {
+    const fail = (text: string, reason: FailureReason = 'media'): void => {
       if (disposed || failed) return
       failed = true
       if (reason === 'media') void window.api.player.signal(roomId, owner, 'media-error').catch(() => {})
       const plan = planFailure(retries.current, text, reason, codec)
       if (plan.kind === 'codec') { setMessage(plan.message); setCodec('auto'); return }
       clearTimeout(stableTimer)
+      // Keep the connection label stable when a fresh URL is requested immediately.
+      if (plan.wait === 0) { retry(); return }
       setMessage(plan.message)
       setPhase(plan.phase)
       if (plan.wait !== undefined) retryTimer = setTimeout(retry, plan.wait)
@@ -597,6 +599,10 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
         player.on(mpegts.Events.ERROR, (type: string, detail: string, more?: { code?: number }) => {
           if (player) teardown(player)
           player = undefined
+          if (type === mpegts.ErrorTypes.NETWORK_ERROR && more?.code === EXPIRED_STREAM_STATUS) {
+            fail('播放地址已过期', 'expired')
+            return
+          }
           // The stream holds sound alone (the main process looked): asking again at once gets the same quality over HLS,
           // or the word to play the sound. Not a failed connection, so nothing is counted and nothing is said.
           const noPicture = type === mpegts.ErrorTypes.NETWORK_ERROR && more?.code === NO_PICTURE_STATUS

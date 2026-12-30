@@ -52,6 +52,7 @@ async function run(name, context) {
   }
   // 回看: a room recorded with the real capture while its picture plays, looked back into from the picture's own bar.
   if (name === 'sleep') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202, 203], research: require('./integration/sleep.cjs') })
+  if (name === 'weak-start') return require('./research/weak-start.cjs').run(context)
   if (name === 'archive-watch') {
     const watch = require('./research/archive-watch.cjs')
     return require('./player-integration.cjs')({ ...context, roomIds: Array.from({ length: watch.options.rooms }, (_, i) => 201 + i), research: watch.run })

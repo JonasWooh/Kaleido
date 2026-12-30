@@ -1,5 +1,5 @@
 import type { StreamAttemptOptions, StreamDiagnostics, StreamDiagnosticEvent, StreamInfoResult, VideoDecoders } from '../shared/player'
-import { DEFAULT_PLAYING_LIMIT, NO_EXTRA_DECODERS, NO_PICTURE_STATUS, STREAM_SCHEME, validDecoders } from '../shared/player'
+import { DEFAULT_PLAYING_LIMIT, EXPIRED_STREAM_STATUS, NO_EXTRA_DECODERS, NO_PICTURE_STATUS, STREAM_SCHEME, validDecoders } from '../shared/player'
 import { EmptyLiveStreamError, StreamUnplayableError, type StreamSource } from './bili/stream'
 import { isPlaylistType, readPlaylist, rewritePlaylist } from './hls-playlist'
 import { stitchLive } from './live-stitch'
@@ -143,6 +143,32 @@ interface HlsSession {
 /** Checks a host's response before it may win the race; throws to reject that host. */
 type Ready = (response: Response, signal: AbortSignal) => Promise<Response>
 /** The winning response, the address it was asked at, and where it ended up after redirects. */
+function signedUntil(url: string): number | undefined {
+  try {
+    const values = new URL(url).searchParams.getAll('expires')
+    if (values.length !== 1 || !/^\d+$/.test(values[0])) return undefined
+    const ms = Number(values[0]) * 1000
+    return Number.isSafeInteger(ms) && ms > 0 ? ms : undefined
+  } catch { return undefined }
+}
+
+/** The short info cache cannot extend the lifetime of a signed FLV URL.
+ * Keep the normal TTL when even one candidate could still be valid. */
+function expiredSet(source: StreamSource, now: number): boolean {
+  return source.liveStatus === 1 && source.format === undefined && source.urls.length > 0 &&
+    source.urls.every(url => {
+      const until = signedUntil(url)
+      return until !== undefined && until <= now
+    })
+}
+
+interface RaceOptions {
+  range?: string | null
+  staggerMs?: number
+  deferLast?: boolean
+  onForbidden?: (url: string) => void
+}
+
 interface Won { response: Response; url: string; final: string }
 
 /**
@@ -309,14 +335,11 @@ export class StreamProxy {
   /** A live address every host of which is signed until well past now (see `SIGNED_MARGIN_MS`). */
   private signedAhead(source: StreamSource): boolean {
     if (source.liveStatus !== 1 || source.format === 'mp4' || !source.urls.length) return false
-    let until = Infinity
-    for (const url of source.urls) {
-      let expires: number
-      try { expires = Number(new URL(url).searchParams.get('expires')) } catch { return false }
-      if (!Number.isSafeInteger(expires) || expires <= 0) return false
-      until = Math.min(until, expires * 1000)
-    }
-    return this.now() < until - SIGNED_MARGIN_MS
+    const cutoff = this.now() + SIGNED_MARGIN_MS
+    return source.urls.every(url => {
+      const until = signedUntil(url)
+      return until !== undefined && until > cutoff
+    })
   }
 
   /** `other` when it is the same live stream as `source` (format, quality and codec), with addresses to try. */
@@ -361,12 +384,12 @@ export class StreamProxy {
       connect: async signal => {
         // A newer address than the one the player was given, if `info` has looked one up behind it.
         const latest = sameStream(this.cache.get(key)?.source) ?? source
-        won = await this.race(order(latest.urls), signal, ready, null, this.staggerMs)
+        won = await this.race(order(latest.urls), signal, ready)
         if (!won && !signal.aborted) {
           // The address may have run out while the picture was looked back into: asked for again, once.
           this.forgetSource(key, latest)
           const fresh = sameStream(await this.source(roomId, qn, false, profile).catch(() => undefined))
-          if (fresh && !signal.aborted) won = await this.race(order(fresh.urls), signal, ready, null, this.staggerMs)
+          if (fresh && !signal.aborted) won = await this.race(order(fresh.urls), signal, ready)
           if (fresh && !won && !signal.aborted) this.forgetSource(key, fresh)
         }
         if (!won?.response.body) { if (!signal.aborted) this.record(roomId, owner, 'failed'); return undefined }
@@ -458,7 +481,17 @@ export class StreamProxy {
     // to be sound alone start as ever.
     const picky = source.format === undefined && source.liveStatus === 1 && prepared?.picture && !prepared.soundOnly ? prepared : undefined
     const ready: Ready = source.format === 'mp4' ? mp4Ready(range) : (res, signal) => this.deps.readiness === 'headers' ? Promise.resolve(res) : withFlvPrefix(res, signal, picky !== undefined)
-    let won = await this.race(source.urls, entry.abort.signal, ready, range, this.staggerMs, prepared?.deferLast)
+    // A 403 alone can be specific to a single host. Only report an expired
+    // stream if every URL was explicitly refused past its signed deadline.
+    let expired = 0
+    const onForbidden = (url: string): void => {
+      const until = signedUntil(url)
+      if (until !== undefined && until <= this.now()) expired++
+    }
+    const checkExpiry = source.format === undefined && source.liveStatus === 1 && !prepared?.reused
+    let won = await this.race(source.urls, entry.abort.signal, ready, {
+      range, deferLast: prepared?.deferLast, onForbidden: checkExpiry ? onForbidden : undefined,
+    })
     if (!won && prepared?.reused && source.format === undefined && !entry.abort.signal.aborted) {
       // The address answered at once may have run out, or be tied to a network this computer has left: asked for
       // again, once, within this request.
@@ -466,7 +499,7 @@ export class StreamProxy {
       const fresh = this.sameStream(source, await this.source(roomId, qn, false, profile).catch(() => undefined))
       if (fresh && fresh !== source && !entry.abort.signal.aborted && this.sourceEpochs.get(roomId) === epoch) {
         source = cacheSource = fresh
-        won = await this.race(source.urls, entry.abort.signal, ready, range, this.staggerMs)
+        won = await this.race(source.urls, entry.abort.signal, ready)
       }
     }
     const res = won?.response
@@ -493,6 +526,7 @@ export class StreamProxy {
     if (!entry.abort.signal.aborted) {
       this.forgetSource(key, cacheSource)
       this.record(roomId, owner, 'failed')
+      if (expired > 0 && expired === source.urls.length) return failure(EXPIRED_STREAM_STATUS, '播放地址已过期')
     }
     return failure(502, entry.abort.signal.aborted ? '直播流已停止' : '所有线路都连接失败，请稍后重试')
   }
@@ -515,12 +549,12 @@ export class StreamProxy {
     const { abort, release } = linked(session.entry.abort.signal, request.signal)
     try {
       const initial = session.first === undefined
-      let won = await this.race(session.bases, abort.signal, playlistReady, null, initial ? this.staggerMs : this.hlsStaggerMs, initial && session.deferLast)
+      let won = await this.race(session.bases, abort.signal, playlistReady, { staggerMs: initial ? this.staggerMs : this.hlsStaggerMs, deferLast: initial && session.deferLast })
       // Every host refused: the signed address may have run out during the session. A new one, asked for within the
       // session, keeps the player going without a reconnect; segment ids go by path, so hls.js sees nothing change.
       if (!won && !abort.signal.aborted) {
         this.forgetSource(session.key, session.cacheSource)
-        if (await this.refreshHls(session, abort.signal)) won = await this.race(session.bases, abort.signal, playlistReady, null, this.staggerMs, initial && session.deferLast)
+        if (await this.refreshHls(session, abort.signal)) won = await this.race(session.bases, abort.signal, playlistReady, { deferLast: initial && session.deferLast })
       }
       if (!won) {
         const stopped = session.entry.abort.signal.aborted || request.signal.aborted
@@ -576,7 +610,7 @@ export class StreamProxy {
     const { abort, release } = linked(session.entry.abort.signal, request.signal)
     // Bilibili's segment names are relative and every host serves them, so another host can stand in for a failing one.
     const urls = [...new Set([item.base, ...session.bases].flatMap(base => resolveMedia(item.uri, base)))]
-    const won = await this.race(urls, abort.signal, mediaReady(range), range, this.hlsStaggerMs)
+    const won = await this.race(urls, abort.signal, mediaReady(range), { range, staggerMs: this.hlsStaggerMs })
     if (!won?.response.body) {
       release()
       return failure(502, abort.signal.aborted ? '直播流已停止' : '直播分段读取失败')
@@ -682,7 +716,8 @@ export class StreamProxy {
    * Each attempt has its own connect timeout, cleared once headers arrive: the fetch signal also governs the body, so a
    * timeout left running would cut a healthy live stream (it once did, every 10 s).
    */
-  private race(urls: readonly string[], stopped: AbortSignal, ready: Ready, range: string | null = null, staggerMs = this.staggerMs, deferLast = false): Promise<Won | undefined> {
+  private race(urls: readonly string[], stopped: AbortSignal, ready: Ready, options: RaceOptions = {}): Promise<Won | undefined> {
+    const { range, staggerMs = this.staggerMs, deferLast } = options
     return new Promise((resolve) => {
       const attempts: AbortController[] = []
       let next = 0
@@ -722,6 +757,7 @@ export class StreamProxy {
           'User-Agent': this.deps.userAgent, Referer: 'https://live.bilibili.com/', Origin: 'https://live.bilibili.com', Accept: '*/*', ...(range ? { Range: range } : {}) } })
           .then(async (res) => {
             clearTimeout(connect)
+            if (!done && res.status === 403) options.onForbidden?.(url)
             if (done || !res.ok || !res.body) { void res.body?.cancel().catch(() => {}); failed(); return }
             const response = await ready(res, attempt.signal)
             if (done) { void response.body?.cancel().catch(() => {}); failed(); return }
@@ -745,7 +781,10 @@ export class StreamProxy {
     const key = this.key(roomId, qn, profile)
     const hit = this.cache.get(key)
     // Each round-play reconnect asks for the current item/position; subsequent range requests reuse that item.
-    if (hit && this.now() - hit.at < CACHE_MS && (!fresh || hit.source.format !== 'mp4')) return { source: hit.source, reused: false }
+    const now = this.now()
+    if (hit && now - hit.at < CACHE_MS && (!fresh || hit.source.format !== 'mp4') && !expiredSet(hit.source, now)) {
+      return { source: hit.source, reused: false }
+    }
     if (hit && staleOk?.(hit.source)) { void this.lookup(roomId, qn, profile, key).catch(() => {}); return { source: hit.source, reused: true } }
     return { source: await this.lookup(roomId, qn, profile, key), reused: false }
   }

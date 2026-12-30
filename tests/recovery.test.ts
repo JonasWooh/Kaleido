@@ -19,6 +19,20 @@ test('a picture retries quickly three times, then slowly for about ten minutes, 
   expect(onlineRetryDelay(1)).toBe(2500)
 })
 
+test('expiry can advance just the first ordinary try, including with a codec chosen by hand', () => {
+  const retries = new StreamRetries()
+  expect(planFailure(retries, '播放地址已过期', 'expired', 'avc')).toMatchObject({ kind: 'retry', wait: 0, online: 'none' })
+  for (let n = 1; n <= QUICK_RETRY_MS.length + SLOW_RETRIES; n++) {
+    expect(retries.next('expired', 0.5)).toEqual(retryStep(n, 0.5))
+  }
+  retries.reset()
+  expect(retries.next('media').wait).toBe(QUICK_RETRY_MS[0])
+  expect(retries.next('expired').wait).toBe(QUICK_RETRY_MS[1])
+  retries.reset()
+  expect(retries.next('expired').wait).toBe(0)
+  expect(retries.next('media').wait).toBe(QUICK_RETRY_MS[1])
+})
+
 test('an empty live list gets 18 spread-out waits, then the limited slow retries and a manual restart', () => {
   const retries = new StreamRetries()
   expect(retries.next('empty-live')).toEqual({ wait: 1000, gaveUp: false })

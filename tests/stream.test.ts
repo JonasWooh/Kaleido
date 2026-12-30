@@ -12,7 +12,7 @@ import { EmptyLiveStreamError, NoStreamAddressError, StreamOfflineError, StreamU
 import type { biliData } from '../src/main/bili/http'
 import { rewritePlaylist } from '../src/main/hls-playlist'
 import { MAX_STREAMS, StreamProxy } from '../src/main/stream-proxy'
-import { streamUrl, type VideoDecoders } from '../src/shared/player'
+import { EXPIRED_STREAM_STATUS, streamUrl, type VideoDecoders } from '../src/shared/player'
 import type { StreamAttemptOptions, StreamCodec } from '../src/shared/player'
 import { LiveTap, TAP_FRESH_MS } from '../src/main/live-tap'
 import { Broadcast, TAG_AUDIO, TAG_VIDEO, concat, flvHeaderBytes, readFrames, type Connection } from './support/flv-broadcast'
@@ -322,6 +322,38 @@ function endless(onCancel: () => void): Response {
 }
 
 describe('StreamProxy', () => {
+  test('only a whole set of expired, explicitly refused FLV addresses reports expiry', async () => {
+    const address = 'https://a/stream?expires=999'
+    const open = async (second: string, status = 403) => {
+      let reads = 0
+      const service = new StreamProxy({ userAgent: 'UA', now: () => 1000000,
+        playInfo: async () => ({ roomId: 5, liveStatus: 1, qn: 1, codec: 'avc', qualities: [],
+          urls: ++reads === 1 ? [address, second] : ['https://fresh/stream'] }),
+        fetch: async url => url.includes('fresh') || url === second && status === 200
+          ? new Response(flv) : new Response(null, { status: url === address ? 403 : status }) })
+      try {
+        const response = await service.handle(new Request(streamUrl(5, 1, 1)))
+        await response.arrayBuffer()
+        expect(reads).toBe(1)
+        if (response.status === EXPIRED_STREAM_STATUS) {
+          const again = await service.handle(new Request(streamUrl(5, 1, 2)))
+          expect(again.status).toBe(200)
+          await again.arrayBuffer()
+          expect(reads).toBe(2)
+        }
+        return response.status
+      } finally { service.dispose() }
+    }
+    const other = 'https://b/stream?expires=1000'
+    expect(await open(other)).toBe(EXPIRED_STREAM_STATUS)
+    for (const seconds of ['1001', '0', '-1', '1.5', '1000&expires=1000', '9e2', '', 'NaN']) {
+      expect(await open('https://b/stream?expires=' + seconds), seconds).toBe(502)
+    }
+    expect(await open('https://b/stream')).toBe(502)
+    for (const status of [401, 404, 410, 429, 500]) expect(await open(other, status)).toBe(502)
+    expect(await open(other, 200)).toBe(200)
+  })
+
   test('falls back to the next host and sends the CDN headers', async () => {
     const p = proxy({ 'https://a/x': () => new Response('no', { status: 403 }), 'https://b/x': () => new Response(flv) })
     const res = await p.service.handle(new Request(streamUrl(5, 10000, 1)))
@@ -338,6 +370,27 @@ describe('StreamProxy', () => {
     expect((await p.service.handle(new Request(streamUrl(5, 10000, 1)))).status).toBe(502)
     await p.service.handle(new Request(streamUrl(5, 10000, 2)))
     expect(p.lookups()).toBe(2)
+  })
+
+  test('the short info cache gives up an expired set, sharing the fresh lookup without discarding a usable alternative', async () => {
+    for (const [extra, reads] of [['?expires=1002', 2], ['?expires=1005', 1], ['?expires=invalid', 1], ['', 1]] as const) {
+      let clock = 1000000, calls = 0
+      const service = new StreamProxy({ userAgent: 'UA', now: () => clock, fetch: async () => new Response(flv),
+        playInfo: async () => {
+          calls++
+          return { roomId: 5, liveStatus: 1, qn: 1, qualities: [],
+            urls: ['https://a/live?expires=1001', 'https://b/live' + extra] }
+        } })
+      try {
+        await service.info(5, 1)
+        clock += 1500
+        await service.info(5, 1)
+        expect(calls).toBe(1)
+        clock += 500
+        await Promise.all([service.info(5, 1), service.info(5, 1)])
+        expect(calls, extra).toBe(reads)
+      } finally { service.dispose() }
+    }
   })
 
   test('info is cached briefly so the stream request does not look up again', async () => {
