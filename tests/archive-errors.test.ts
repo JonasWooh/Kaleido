@@ -53,3 +53,11 @@ test('a failing disk sends one notice at once, then at most one per window, the 
   report(full)
   expect(sent).toHaveLength(4)
 })
+
+test('export failures name the chosen location and distinguish SQLite from the output disk', () => {
+  for (const [code, message] of [
+    ['ENOSPC', '磁盘已满'], ['EDQUOT', '磁盘已满'], ['ENOENT', '请重新选择保存目录'],
+    ['EROFS', '保存目录无法写入'], ['EBUSY', '目标文件被占用'], ['EISDIR', '请选择文件名'], ['ENAMETOOLONG', '保存路径太长'],
+  ]) expect(archiveProblem({ code }, 'export')).toBe(message)
+  expect(archiveProblem(sqlite(14, 'unable to open database file'), 'export')).toBe('记录目录不可用')
+})

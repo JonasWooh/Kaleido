@@ -1,4 +1,5 @@
 import { parentPort, workerData } from 'node:worker_threads'
+import { ExportGate } from './archive-export'
 import { ArchiveStore } from './archive'
 import { backgroundSteps } from './background-steps'
 
@@ -81,7 +82,9 @@ parentPort!.on('message', async ({ id, method, args, signal }) => {
         break
       }
       case 'exportFile': {
-        const task = exportsDone.then(() => store.exportFile(args[0], args[1]))
+        const task = exportsDone.then(() => store.exportFile(args[0], args[1], args[2] && {
+          gate: new ExportGate(args[2]), progress: progress => parentPort!.postMessage({ id, progress })
+        }))
         exportsDone = task.then(() => {}, () => {})
         data = await task
         break

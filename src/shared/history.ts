@@ -32,6 +32,21 @@ export interface HistoryContext { events: ChatEvent[]; hitId: string; before: nu
 export type ExportFormat = 'csv' | 'jsonl' | 'txt'
 export interface HistoryExportOptions { roomId: number; format: ExportFormat; kinds: HistoryKind[]; from?: number; to?: number; includeUid: boolean }
 
+export interface HistoryExportProgress {
+  /** Rows read from the snapshot, including those skipped by the filters. */
+  scanned: number
+  /** Rows written to the temporary file. */
+  count: number
+  /** Unknown while upgrading a library whose totals are still being built. */
+  total?: number
+}
+
+export type HistoryExportState = { id: number; options: HistoryExportOptions } & (
+  | { phase: 'choosing' | 'writing' | 'cancelling'; progress?: HistoryExportProgress }
+  | { phase: 'saved'; count: number; path: string }
+  | { phase: 'cancelled' }
+)
+
 export interface HistoryStatsPayer { name: string; uid: number; gold: number }
 export interface HistorySession {
   startedAt: number
@@ -154,7 +169,9 @@ export function validExportOptions(value: unknown): value is HistoryExportOption
   const v = value as HistoryExportOptions
   return !!v && Number.isSafeInteger(v.roomId) && v.roomId > 0 && ['csv', 'jsonl', 'txt'].includes(v.format) && typeof v.includeUid === 'boolean' &&
     Array.isArray(v.kinds) && v.kinds.length > 0 && v.kinds.every(kind => HISTORY_KINDS.includes(kind)) &&
-    (v.from === undefined || Number.isFinite(v.from)) && (v.to === undefined || Number.isFinite(v.to))
+    (v.from === undefined || (Number.isFinite(v.from) && Number.isFinite(new Date(v.from).getTime()))) &&
+    (v.to === undefined || (Number.isFinite(v.to) && Number.isFinite(new Date(v.to).getTime()))) &&
+    (v.from === undefined || v.to === undefined || v.from <= v.to)
 }
 
 // Numeric UIDs and anonymous names occupy separate key spaces.

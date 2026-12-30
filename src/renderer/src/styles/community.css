@@ -284,6 +284,12 @@ button.rank-name:hover { color: var(--accent); }
 .history-search input::placeholder { color: var(--text-3); }
 .history-search input:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .history-search button, .history-tools .modal-actions button { display: inline-flex; flex: none; align-items: center; gap: 4px; }
+.history-export-options { min-width: 0; margin: 0; padding: 0; border: 0; }
+.history-export-running { scroll-margin-block: 14px; align-items: center; gap: 16px; }
+.history-export-progress { flex: 1; min-width: 0; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.history-export-progress > div { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; }
+.history-export-result { scroll-margin-block: 12px; }
+.history-export-result > span { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .history-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 8px; }
 .history-tools .community-more[aria-disabled=true] { opacity: 0.55; cursor: default; }
 .history-hits { margin: 10px 0 0; padding: 0; list-style: none; }

@@ -1,4 +1,4 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important', 'live-reply', 'history', 'follow', 'fit', 'hover', 'rooms', 'recordspace', 'favorites', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'wall-quality', 'sleep', 'alignment', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'video-loss', 'wake', 'shift', 'shiftlive', 'shifthls', 'shiftspeed', 'seek', 'replay', 'recordings']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important', 'live-reply', 'history', 'history-export', 'follow', 'fit', 'hover', 'rooms', 'recordspace', 'favorites', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'wall-quality', 'sleep', 'alignment', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'video-loss', 'wake', 'shift', 'shiftlive', 'shifthls', 'shiftspeed', 'seek', 'replay', 'recordings']
 // Run the design review explicitly.
 exports.onRequest = ['tour']
 
@@ -28,6 +28,8 @@ const helpers = [
 // Each rule names one feature boundary. Overlaps are intentional, e.g. the tape reader
 // supplies preview frames as well as the two real playback formats.
 const source = [
+  [/^main\/archive-export\.ts$/, ['storage', 'history-export']],
+  [/^main\/(archive|archive-client|archive-worker|data-ipc)\.ts$|^renderer\/src\/HistoryToolsPanel\.tsx$|^shared\/history\.ts$/, ['history-export']],
   [/^main\/recorder\/(recorder|space|service)\.ts$|^shared\/recorder\.ts$|^renderer\/src\/(recorder(Room)?\.ts|(RecordVideoButton|RecorderSettings)\.tsx)$/, ['recordspace']],
   [/^main\/recorder\/service\.ts$/, ['startup', 'replay', 'recordings']],
   [/^main\/(recordings-worker|recording-library|recorder\/(recorder|media|transport-index)|player-view)\.ts$|^shared\/recordingLibrary\.ts$|^renderer\/src\/(Recording(Panel|Player)\.tsx|styles\/recordings\.css)$/, ['recordings']],
@@ -126,7 +128,7 @@ function suitesFor(file, fallback = true) {
 }
 exports.explicitSuites = file => suitesFor(file, false)
 /** The main-process modules tests/run-tests.cjs compiles for the scenarios, besides the preload. */
-exports.INTEGRATION_MODULES = ['index', 'archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies',
+exports.INTEGRATION_MODULES = ['index', 'archive', 'archive-client', 'archive-worker', 'archive-export', 'buffered-archive', 'settings', 'bili/cookies',
   'ledger', 'ledger-db', 'risk-planner', 'risk-worker', 'auto-send', 'sc-reservations', 'payment-consent', 'preferences-files', 'bili/revenue',
   'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'player-view', 'player-dom', 'playback', 'stream-proxy', 'popout',
   'shift-playback', 'recording-library', 'recordings-worker', 'recorder/service', 'recorder/capture', 'recorder/shift', 'recorder/flv', 'recorder/fmp4', 'live-tap', 'player-gates']

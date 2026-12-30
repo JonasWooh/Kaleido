@@ -1,4 +1,4 @@
-import { HISTORY_KINDS, type ExportFormat, type HistoryContext, type HistoryKind, type HistorySearchHit, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '@shared/history'
+import { HISTORY_KINDS, type ExportFormat, type HistoryExportState, type HistoryContext, type HistoryKind, type HistorySearchHit, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '@shared/history'
 import { Yen } from './Yen'
 import { yuan } from '@shared/money'
 import type { ArchivedRoom, ChatEvent } from '@shared/types'
@@ -50,16 +50,17 @@ type SearchDirection = 'first' | 'older' | 'newer'
 
 const roomLabel = (room: ArchivedRoom): string => `${room.name || `直播间 ${room.roomId}`} · ${room.count.toLocaleString('zh-CN')} 条`
 
-function RoomSelect({ rooms, value, onChange, allowAll }: { rooms: ArchivedRoom[]; value: number; onChange: (roomId: number) => void; allowAll?: boolean }) {
+const RoomSelect = memo(function RoomSelect({ rooms, value, onChange, allowAll }: { rooms: ArchivedRoom[]; value: number; onChange: (roomId: number) => void; allowAll?: boolean }) {
   const selected = rooms.find(room => room.roomId === value)
   // A long name ends in … in a narrow panel; the title has all of it.
   return <label className="revenue-field">直播间
     <select aria-label="选择直播间" title={selected ? roomLabel(selected) : undefined} value={value} onChange={event => onChange(Number(event.target.value))}>
       {allowAll && <option value={0}>全部直播间</option>}
+      {!allowAll && !selected && <option value={0}>请选择直播间</option>}
       {rooms.map(room => <option key={room.roomId} value={room.roomId}>{roomLabel(room)}</option>)}
     </select>
   </label>
-}
+})
 
 function SearchTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId: number) => void }) {
   const [text, setText] = useState(''), [roomId, setRoomId] = useState(0)
@@ -233,34 +234,120 @@ function StatsTab({ rooms, onShown }: { rooms: ArchivedRoom[]; onShown: (roomId:
   </>
 }
 
+const exportTime = (time?: number): string => {
+  if (time === undefined) return ''
+  const date = new Date(time)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${String(date.getFullYear()).padStart(4, '0')}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+const rows = (n: number): string => n.toLocaleString('zh-CN')
+
 function ExportTab({ rooms }: { rooms: ArchivedRoom[] }) {
   const [roomId, setRoomId] = useState(rooms[0]?.roomId ?? 0), [format, setFormat] = useState<ExportFormat>('csv')
   const [kinds, setKinds] = useState<HistoryKind[]>(['danmaku', 'superchat'])
   const [from, setFrom] = useState(''), [to, setTo] = useState(''), [includeUid, setIncludeUid] = useState(true)
-  const [busy, setBusy] = useState(false), [done, setDone] = useState<string>()
+  const [job, setJob] = useState<HistoryExportState | null>()
+  const [requesting, setRequesting] = useState(false)
+  const actions = useRef<HTMLDivElement>(null)
+  const outcome = useRef<HTMLParagraphElement>(null)
+  const running = job?.phase === 'writing' || job?.phase === 'cancelling'
+  const busy = requesting || job === undefined || job?.phase === 'choosing' || running
+  const stopping = job?.phase === 'cancelling'
+  const progress = running ? job.progress : undefined
+  const begin = timeValue(from), end = timeValue(to)
+  const badRange = begin !== undefined && end !== undefined && begin > end
+
+  useEffect(() => {
+    let open = true, pushed = false, last = 0
+    const receive = (next: HistoryExportState | null) => {
+      if (!open) return
+      // A reopened panel shows the options that are actually running. Don't
+      // reset the controls for each progress update.
+      if (next && next.id !== last) {
+        const { options } = next
+        last = next.id
+        setRoomId(options.roomId); setFormat(options.format)
+        setKinds(options.kinds); setIncludeUid(options.includeUid)
+        setFrom(exportTime(options.from)); setTo(exportTime(options.to))
+      }
+      setJob(next)
+    }
+    const off = window.api.history.onExportChanged(value => { pushed = true; receive(value) })
+    void window.api.history.exportState().then(value => { if (!pushed) receive(value) }).catch(error => {
+      if (open && !pushed) { receive(null); toast(errorMessage(error)) }
+    })
+    return () => { open = false; off() }
+  }, [])
+  // The floating panel has a scrolling body. Keep the progress and Cancel
+  // together on zoom and resize, without pulling the scrollbar on every push.
+  useLayoutEffect(() => {
+    const line = actions.current, body = line?.closest('.history-tools')
+    if (!running || !line || !body) return
+    const reveal = () => line.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(body); observer.observe(line)
+    return () => observer.disconnect()
+  }, [running])
+  const wasRunning = useRef(false)
+  useLayoutEffect(() => {
+    if (wasRunning.current && !running) outcome.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    wasRunning.current = running
+  }, [running])
   const run = async () => {
-    setBusy(true); setDone(undefined)
+    if (busy || badRange) return
+    setRequesting(true)
     try {
-      const saved = await window.api.history.exportFile({ roomId, format, kinds, includeUid, ...(timeValue(from) !== undefined ? { from: timeValue(from) } : {}), ...(timeValue(to) !== undefined ? { to: timeValue(to) } : {}) })
-      if (saved) setDone(`已导出 ${saved.count.toLocaleString('zh-CN')} 条：${saved.path}`)
+      await window.api.history.exportFile({ roomId, format, kinds, includeUid, from: begin, to: end })
     } catch (err) { toast(`导出失败：${errorMessage(err)}`) }
-    finally { setBusy(false) }
+    finally { setRequesting(false) }
   }
+  const cancel = async () => {
+    if (job?.phase !== 'writing') return
+    try { await window.api.history.cancelExport(job.id) }
+    catch (err) { toast(errorMessage(err)) }
+  }
+  const found = useMemo(() => rooms.some(room => room.roomId === roomId), [rooms, roomId])
+  const saved = job?.phase === 'saved' ? job : null
+  if (!rooms.length && !running && !saved) return <p className="hint">暂无本地记录。可在直播间标题栏或「工具」菜单中开启保存。</p>
   return <>
-    <RoomSelect rooms={rooms} value={roomId} onChange={setRoomId}/>
-    <label className="revenue-field">格式<select aria-label="导出格式" value={format} onChange={event => setFormat(event.target.value as ExportFormat)}>
-      <option value="csv">CSV（表格）</option><option value="txt">TXT（纯文本）</option><option value="jsonl">JSONL（逐行）</option>
-    </select></label>
-    <fieldset className="history-kinds"><legend>内容</legend>{HISTORY_KINDS.map(kind => <label key={kind} className="settings-toggle"><input type="checkbox" aria-label={`导出${KIND_LABEL[kind]}`} checked={kinds.includes(kind)}
-      onChange={event => setKinds(event.target.checked ? [...kinds, kind] : kinds.filter(item => item !== kind))}/>{KIND_LABEL[kind]}</label>)}</fieldset>
-    <div className="history-filters">
-      <label className="revenue-field">开始时间<input type="datetime-local" aria-label="开始时间" value={from} onChange={event => setFrom(event.target.value)}/></label>
-      <label className="revenue-field">结束时间<input type="datetime-local" aria-label="结束时间" value={to} onChange={event => setTo(event.target.value)}/></label>
-    </div>
-    <label className="settings-toggle"><input type="checkbox" aria-label="导出包含 UID" checked={includeUid} onChange={event => setIncludeUid(event.target.checked)}/>包含用户 UID</label>
+    <fieldset className="history-export-options" aria-label="导出设置" disabled={busy}
+      onChange={() => { if (!busy && job) setJob(null) }}>
+      {running && !found ? <p className="hint">正在导出直播间 {roomId} 的记录</p>
+        : <RoomSelect rooms={rooms} value={found ? roomId : 0} onChange={setRoomId}/>}
+      <label className="revenue-field">格式<select aria-label="导出格式" value={format} onChange={event => setFormat(event.target.value as ExportFormat)}>
+        <option value="csv">CSV（表格）</option><option value="txt">TXT（纯文本）</option><option value="jsonl">JSONL（逐行）</option>
+      </select></label>
+      <fieldset className="history-kinds"><legend>内容</legend>{HISTORY_KINDS.map(kind => <label key={kind} className="settings-toggle"><input type="checkbox" aria-label={`导出${KIND_LABEL[kind]}`} checked={kinds.includes(kind)}
+        onChange={event => setKinds(event.target.checked ? [...kinds, kind] : kinds.filter(item => item !== kind))}/>{KIND_LABEL[kind]}</label>)}</fieldset>
+      <div className="history-filters">
+        <label className="revenue-field">开始时间<input type="datetime-local" aria-label="开始时间" value={from} onChange={event => setFrom(event.target.value)}/></label>
+        <label className="revenue-field">结束时间<input type="datetime-local" aria-label="结束时间" value={to} onChange={event => setTo(event.target.value)}/></label>
+      </div>
+      <label className="settings-toggle"><input type="checkbox" aria-label="导出包含 UID" checked={includeUid} onChange={event => setIncludeUid(event.target.checked)}/>包含用户 UID</label>
+    </fieldset>
     <p className="hint">导出文件包含其他观众的昵称和发言，分享前请留意。</p>
-    <div className="modal-actions"><button type="button" className="primary" disabled={busy || !roomId || !kinds.length} onClick={() => void run()}>{busy ? <LoaderCircle size={14} className="spin"/> : <Download size={14}/>}{busy ? '导出中…' : '选择位置并导出'}</button></div>
-    {done && <p className="hint" role="status">{done}</p>}
+    {badRange && <p className="error" role="alert">结束时间不能早于开始时间</p>}
+    <div className={`modal-actions${running ? ' history-export-running' : ''}`} ref={actions}>
+      {running && <div className="history-export-progress">
+        {progress ? <>
+          <div>
+            <span>已检查 {rows(progress.scanned)} 条</span>
+            <span>已写入 {rows(progress.count)} 条</span>
+          </div>
+          {!!progress.total && <progress className="about-progress" aria-label="记录检查进度" value={progress.scanned} max={progress.total}/>}
+        </> : <span role="status">正在准备导出…</span>}
+      </div>}
+      {running
+        ? <button type="button" disabled={stopping} onClick={() => void cancel()}>{stopping ? '正在取消…' : '取消导出'}</button>
+        : <button type="button" className="primary" disabled={busy || !found || !kinds.length || badRange} onClick={() => void run()}>
+          {requesting ? <LoaderCircle size={14} className="spin"/> : <Download size={14}/>}导出文件…
+        </button>}
+    </div>
+    {saved && <p ref={outcome} className="hint history-export-result" role="status">已导出 {rows(saved.count)} 条
+      <span className="selectable" title={saved.path}>{saved.path}</span>
+    </p>}
+    {job?.phase === 'cancelled' && <p ref={outcome} className="hint" role="status">已取消导出</p>}
   </>
 }
 
@@ -308,13 +395,13 @@ export function HistoryToolsPanel({ onClose }: { onClose: () => void }) {
     if (column?.width) actions.current?.avoid(column)
     else if (tries > 0) stepAside(roomId, tries - 1)
   }) }
-  return <FloatingPanel className="history-tools" title="本地记录工具" subtitle="搜索、统计、导出和清理本机保存的记录" titleId={titleId} storageKey="historyTools.position" actions={actions} onClose={onClose}>
+  return <FloatingPanel className="history-tools" minVisible={208} title="本地记录工具" subtitle="搜索、统计、导出和清理本机保存的记录" titleId={titleId} storageKey="historyTools.position" actions={actions} onClose={onClose}>
     <div className="revenue-tabs" role="tablist" aria-label="工具">
       {([['search', '搜索'], ['stats', '单场统计'], ['export', '导出'], ['manage', '管理']] as const).map(([id, label]) => <button type="button" role="tab" key={id} aria-selected={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {!rooms && !error && <p className="hint" role="status">读取中…</p>}
-    {rooms && !rooms.length && <p className="hint">暂无本地记录。可在直播间标题栏或「工具」菜单中开启保存。</p>}
-    {rooms && rooms.length > 0 && <div ref={page}>{tab === 'search' ? <SearchTab rooms={rooms} onShown={roomId => stepAside(roomId)}/> : tab === 'stats' ? <StatsTab rooms={rooms} onShown={roomId => stepAside(roomId)}/> : tab === 'export' ? <ExportTab rooms={rooms}/> : <ManageTab rooms={rooms} onChanged={readRooms}/>}</div>}
+    {rooms && !rooms.length && tab !== 'export' && <p className="hint">暂无本地记录。可在直播间标题栏或「工具」菜单中开启保存。</p>}
+    {rooms && (rooms.length > 0 || tab === 'export') && <div ref={page}>{tab === 'search' ? <SearchTab rooms={rooms} onShown={roomId => stepAside(roomId)}/> : tab === 'stats' ? <StatsTab rooms={rooms} onShown={roomId => stepAside(roomId)}/> : tab === 'export' ? <ExportTab rooms={rooms}/> : <ManageTab rooms={rooms} onChanged={readRooms}/>}</div>}
   </FloatingPanel>
 }

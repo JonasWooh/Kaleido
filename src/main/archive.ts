@@ -5,6 +5,7 @@ import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import { setImmediate as yieldToWorker } from 'node:timers/promises'
 import type { ArchivedRoom, ChatEvent, HistoryPage, HistoryQuery, RoomEventBatch } from '@shared/types'
 import { exportHeader, exportLine, ftsQuery, historyKind, indexedFields, SessionBuilder, type HistoryContext, type HistoryExportOptions, type HistorySearchHit, type HistorySearchQuery, type HistorySearchResult, type HistorySession } from '../shared/history'
+import type { ExportControl } from './archive-export'
 import { MAX_HISTORY_WINDOW_IDS } from '../shared/messageMemory'
 
 /** writeSync can make partial progress, even in the middle of a multi-byte character. */
@@ -40,6 +41,7 @@ const MAX_SEARCH_SPAN = 1_000_000
 const SEARCH_BUDGET_MS = 250
 const EVENT_TIME = "CASE WHEN json_valid(payload) THEN COALESCE(json_extract(payload, '$.ts'), 0) ELSE 0 END"
 const EXPORT_CHUNK = 2000
+const EXPORT_PROGRESS_MS = 150
 const SESSION_CACHE_ROOMS = 8
 const LATEST_ROOM_SEQUENCE = 'SELECT MAX(seq) AS seq FROM events WHERE room = ?'
 
@@ -333,9 +335,10 @@ export class ArchiveStore {
   }
 
   /** Writes to a temporary file first, so a failure never leaves a half-written export under the chosen name. */
-  async exportFile(options: HistoryExportOptions, path: string): Promise<number> {
+  async exportFile(options: HistoryExportOptions, path: string, control?: ExportControl): Promise<number> {
     this.checkRoom(options.roomId)
-    this.checkStopping()
+    const check = (): void => { this.checkStopping(); control?.gate.check() }
+    check()
     const temporary = `${path}.${randomUUID()}.part`, kinds = new Set<string>(options.kinds)
     const fd = openSync(temporary, 'wx')
     let count = 0, closed = false
@@ -344,14 +347,26 @@ export class ArchiveStore {
       this.database()
       // The cursor owns one WAL snapshot while the primary connection services queued reads, writes and clears.
       reader = new DatabaseSync(this.file, { readOnly: true })
-      let chunk = exportHeader(options), scanned = 0
+      // The room total belongs to this same snapshot. Reading it is constant
+      // work even when a date or kind filter matches only a handful of rows.
+      reader.exec('BEGIN')
+      const total = control && Number(reader.prepare('SELECT cursor FROM totals_backfill WHERE id = 1').get()?.cursor) === 0
+        ? Number(reader.prepare('SELECT count FROM room_totals WHERE room = ?').get(options.roomId)?.count ?? 0)
+        : undefined
+      let chunk = exportHeader(options), scanned = 0, lastReport = performance.now()
       for (const row of reader.prepare('SELECT payload FROM events WHERE room = ? ORDER BY seq').iterate(options.roomId)) {
-        if (++scanned === EXPORT_CHUNK) {
+        if (scanned && scanned % EXPORT_CHUNK === 0) {
+          check()
           if (chunk) writeExportChunk(fd, chunk)
-          chunk = ''; scanned = 0
+          chunk = ''
+          if (control && performance.now() - lastReport >= EXPORT_PROGRESS_MS) {
+            control.progress({ scanned, count, total })
+            lastReport = performance.now()
+          }
           await yieldToWorker()
-          this.checkStopping()
+          check()
         }
+        scanned++
         let event: ChatEvent
         try { event = JSON.parse(String(row.payload)) as ChatEvent } catch { continue }
         const kind = historyKind(event)
@@ -361,14 +376,17 @@ export class ArchiveStore {
         if (!line) continue
         chunk += line; count++
       }
-      if (chunk) writeExportChunk(fd, chunk)
-      closeSync(fd); closed = true
+      check()
       if (!count) throw new Error('没有符合条件的记录')
+      if (chunk) writeExportChunk(fd, chunk)
+      // Do not retry close on a descriptor that may have been released.
+      closed = true; closeSync(fd)
+      control?.gate.commit()
       renameSync(temporary, path)
       return count
     } catch (error) {
-      if (!closed) closeSync(fd)
-      rmSync(temporary, { force: true })
+      try { if (!closed) closeSync(fd) }
+      finally { rmSync(temporary, { force: true }) }
       throw error
     } finally { reader?.close() }
   }

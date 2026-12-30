@@ -5,7 +5,9 @@ import { writeFile } from 'node:fs/promises'
 import { IPC } from '../shared/ipc'
 import { appVersion } from './version'
 import type { HistoryQuery } from '@shared/types'
-import { validExportOptions, type HistoryExportOptions, type HistorySearchQuery } from '../shared/history'
+import { archiveProblem } from './archive-errors'
+import { ExportGate, EXPORT_CANCELLED } from './archive-export'
+import { validExportOptions, type HistoryExportOptions, type HistoryExportState, type HistorySearchQuery } from '../shared/history'
 import { dayKey, filterLedger, ledgerCsv, normalizeLedgerFilter } from '../shared/ledger'
 import { sanitizePreferences } from '../shared/preferences'
 import { validHistoryKeepDays } from '../shared/settings'
@@ -80,14 +82,55 @@ export function registerHistoryIpc({ handle, mainWindow: getMainWindow, archive,
     if (temporary()) return null
     return archiveClient.expiredCount(days, Object.keys(ownLimits?.() ?? {}).map(Number))
   })
+  // One save dialog / export at a time. Revisiting the tab or reloading
+  // the page can inspect the same job, including its outcome. Nothing is
+  // persisted. Only the main process ever sees the cancellation gate.
+  let serial = 0, gate: ExportGate | undefined
+  let current: HistoryExportState | null = null
+  const publish = (next: HistoryExportState | null): void => {
+    current = next
+    const window = getMainWindow()
+    if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send(IPC.historyExportChanged, next)
+  }
+  handle(IPC.historyExportState, () => current)
+  handle(IPC.historyExportCancel, (id: number) => {
+    if (current?.phase !== 'writing' || current.id !== id || !gate?.cancel()) return false
+    publish({ ...current, phase: 'cancelling' })
+    return true
+  })
   handle(IPC.historyExport, async (options: HistoryExportOptions) => {
     if (!validExportOptions(options)) throw new Error('无效的导出设置')
-    const dialogOptions = { title: '导出本地记录', filters: [{ name: options.format.toUpperCase(), extensions: [options.format] }],
-      defaultPath: join(app.getPath('documents'), `Kaleido-${options.roomId}-${dayKey(Date.now())}.${options.format}`) }
-    const picked = await pickSavePath(getMainWindow(), dialogOptions)
-    if (picked.canceled || !picked.filePath) return null
-    const store = await savedHistory()
-    return { path: picked.filePath, count: await store.exportFile(options, picked.filePath) }
+    if (gate) throw new Error('已有记录正在导出')
+    const job = { id: ++serial, options }
+    const pending = gate = new ExportGate()
+    try {
+      publish({ ...job, phase: 'choosing' })
+      const dialogOptions = { title: '导出本地记录', filters: [{ name: options.format.toUpperCase(), extensions: [options.format] }],
+        defaultPath: join(app.getPath('documents'), `Kaleido-${options.roomId}-${dayKey(Date.now())}.${options.format}`) }
+      const picked = await pickSavePath(getMainWindow(), dialogOptions)
+      if (picked.canceled || !picked.filePath) { publish(null); return null }
+      publish({ ...job, phase: 'writing' })
+      const store = await savedHistory()
+      pending.check()
+      const count = await store.exportFile(options, picked.filePath, {
+        gate: pending,
+        progress: progress => {
+          if (current?.id === job.id && current.phase === 'writing') publish({ ...current, progress })
+        },
+      })
+      const saved = { path: picked.filePath, count }
+      publish({ ...job, ...saved, phase: 'saved' })
+      return saved
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === EXPORT_CANCELLED) {
+        publish({ ...job, phase: 'cancelled' })
+        return null
+      }
+      publish(null)
+      const reason = archiveProblem(error, 'export')
+      if (reason) throw new Error(reason, { cause: error })
+      throw error
+    } finally { gate = undefined }
   })
 }
 

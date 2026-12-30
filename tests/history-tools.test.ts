@@ -43,7 +43,7 @@ test('exports neutralize spreadsheet formulas and can leave out uids', () => {
 test('export options are validated before anything is written', () => {
   const good = { roomId: 1, format: 'csv', kinds: ['danmaku'], includeUid: true }
   expect(validExportOptions(good)).toBe(true)
-  for (const bad of [null, { ...good, roomId: 0 }, { ...good, format: 'exe' }, { ...good, kinds: [] }, { ...good, kinds: ['system'] }, { ...good, includeUid: 'yes' }, { ...good, from: 'x' }]) expect(validExportOptions(bad)).toBe(false)
+  for (const bad of [null, { ...good, roomId: 0 }, { ...good, format: 'exe' }, { ...good, kinds: [] }, { ...good, kinds: ['system'] }, { ...good, includeUid: 'yes' }, { ...good, from: 'x' }, { ...good, from: 2, to: 1 }, { ...good, to: 1e100 }]) expect(validExportOptions(bad)).toBe(false)
 })
 
 test('sessions split on the live marker and on long silence, and add up money by what was paid', () => {
