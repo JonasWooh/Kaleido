@@ -17,12 +17,12 @@ const rooms = param('ROOMS', 1, 1, 8)
 const pages = param('PAGES', 10, 1, 100)
 const options = exports.options = {
   rooms, pages, seed: param('SEED', 1000000, pages * 50, 5000000), interval: param('INTERVAL', 300, 5, 3600),
-  seconds: param('SECONDS', 60, 1, 86400), rate: param('RATE', 8, 1, 100), recordings: param('RECORDINGS', 0, 0, rooms)
+  seconds: param('SECONDS', 60, 1, 86400), rate: param('RATE', 8, 1, 100), recordings: param('RECORDINGS', 0, 0, rooms),
+  splitMinutes: param('SPLIT_MINUTES', 30, 1, 720)
 }
-exports.run = async ({ win, ui, built, dir, port, views, upstreamActive, roomConnections, broadcast, rooms: opened }) => {
+exports.run = async ({ win, ui, built, dir, library, views, upstreamActive, roomConnections, broadcast, rooms: opened }) => {
   const { app, ipcMain } = require('electron')
   const load = name => require(join(built, 'main', name + '.js'))
-  const { captureFlv } = load('recorder/capture')
   const file = join(dir, 'soak.sqlite')
   const client = new (load('archive-client').ArchiveClient)(file, join(built, 'main/archive-worker.js'))
   const failures = []
@@ -41,13 +41,67 @@ exports.run = async ({ win, ui, built, dir, port, views, upstreamActive, roomCon
         text: '回放 ' + serial + (serial % 257 ? ' 这段很有意思' : ' 小众片段') }
     }) }
   }
-  const stop = new AbortController(), bytes = new Map(), closing = [], recording = []
+  const writers = ids.slice(0, options.recordings)
+  const record = code => ui.evaluate(`window.api.recorder.${code}`)
+  const bytes = new Map()
+  const catalog = join(dir, 'recordings.sqlite')
+  const size = path => statSync(path, { throwIfNoEntry: false })?.size ?? 0
+  async function checkFiles() {
+    const last = await record('get()')
+    assert.equal(last.recordings.length, 0)
+    assert(!last.space)
+    assert.equal(last.finished.length, writers.length)
+    const { items, issue } = await library.list({ text: '' })
+    assert(!issue, issue)
+    assert.equal(items.length, writers.length)
+    const results = []
+    for (const roomId of writers) {
+      const saved = last.finished.find(r => r.roomId === roomId)
+      const entry = items.find(r => r.roomId === roomId)
+      assert(saved && entry)
+      assert.equal(entry.phase, 'saved')
+      assert.equal(entry.gaps, 0)
+      assert.equal(entry.files, saved.files)
+      assert.equal(entry.bytes, saved.bytes)
+      let count = 0, actual = 0
+      for (;;) {
+        const { files, more } = await library.details(entry.id, count)
+        assert(files.length)
+        for (const part of files) {
+          assert.equal(part.number, ++count)
+          assert.equal(part.state, 'ready')
+          assert(!part.gap)
+          const length = size(join(part.folder, part.filename))
+          assert(length > 0)
+          assert.equal(length, part.bytes)
+          actual += length
+        }
+        if (!more) break
+      }
+      assert.equal(count, saved.files)
+      assert.equal(actual, saved.bytes)
+      assert(actual >= bytes.get(roomId))
+      bytes.set(roomId, actual)
+      results.push({ roomId, count, actual, duration: saved.ms })
+    }
+    return results
+  }
   const debuggerApi = win.webContents.debugger
   debuggerApi.attach('1.3')
   const cdp = name => debuggerApi.sendCommand(name)
-  const size = path => statSync(path, { throwIfNoEntry: false })?.size ?? 0
   let writing, workerMs, before, started, closed = false
-  const sample = async (stage, data) => {
+  const sample = async (stage, data = {}) => {
+    if (writers.length && stage !== 'stopped' && stage !== 'drained') {
+      const snap = await record('get()')
+      assert.deepEqual(new Set(snap.recordings.map(r => r.roomId)), new Set(writers))
+      for (const r of snap.recordings) {
+        assert.equal(r.phase, 'recording')
+        assert(r.bytes >= (bytes.get(r.roomId) ?? 0))
+        bytes.set(r.roomId, r.bytes)
+      }
+      data.parts = snap.recordings.map(r => [r.roomId, r.files])
+      data.space = snap.space?.map(s => ({ rooms: s.rooms, rate: s.rate, remainingMs: s.remainingMs, warning: s.warning }))
+    }
     const heap = (await cdp('Runtime.getHeapUsage')).usedSize
     await cdp('HeapProfiler.collectGarbage')
     const { usedSize, embedderHeapUsedSize } = await cdp('Runtime.getHeapUsage')
@@ -59,7 +113,7 @@ exports.run = async ({ win, ui, built, dir, port, views, upstreamActive, roomCon
       assert.equal(videos.length, ids.length)
       assert(videos.every(([, frames]) => frames > 0))
     }
-    if (stage === 'stopped') {
+    if (stage === 'stopped' || stage === 'drained') {
       assert.equal(videos.length, 0)
       assert.equal(hits, 0)
       assert.equal(upstreamActive(), 0)
@@ -76,7 +130,7 @@ exports.run = async ({ win, ui, built, dir, port, views, upstreamActive, roomCon
     }
     const processes = app.getAppMetrics().map(m => [m.type, m.memory.workingSetSize, m.cpu.percentCPUUsage])
     log({ stage, elapsed: performance.now() - started, total, videos, hits, handles, active: upstreamActive(), connections: [...roomConnections], bytes: [...bytes],
-      db: size(file), wal: size(file + '-wal'), heap, usedSize, embedderHeapUsedSize, Nodes, Documents, JSEventListeners, main: process.memoryUsage(), processes, ...data })
+      db: size(file), wal: size(file + '-wal'), catalogWal: size(catalog + '-wal'), heap, usedSize, embedderHeapUsedSize, Nodes, Documents, JSEventListeners, main: process.memoryUsage(), processes, ...data })
   }
   const search = async (pictures = false) => {
     await ui.click('.tools-trigger')
@@ -147,11 +201,16 @@ exports.run = async ({ win, ui, built, dir, port, views, upstreamActive, roomCon
       await client.append(batches)
     }
     archive.configure(30)
-    for (const id of ids.slice(0, options.recordings)) recording.push(captureFlv(['http://127.0.0.1:' + port + '/live/' + id], {
-      fetch, userAgent: 'fixture', splitMs: 0, nextPath: ext => join(dir, 'recording-' + id + '.' + ext),
-      progress: sample => bytes.set(id, sample.bytes), closing: done => closing.push(done)
-    }, stop.signal))
-    await until(() => bytes.size === options.recordings, 'recording')
+    // Use the recorder service and the same library and volume accounting as a viewer.
+    // Alternate timed splits and one uninterrupted file on the same volume.
+    for (const [index, id] of writers.entries()) {
+      const splitMinutes = index % 2 ? 0 : options.splitMinutes
+      await record(`start(${id}, { splitMinutes: ${splitMinutes} })`)
+    }
+    if (writers.length) await until(async () => {
+      const { recordings } = await record('get()')
+      return recordings.length === writers.length && recordings.every(r => r.phase === 'recording' && r.bytes > 0)
+    }, 'recording')
     started = performance.now()
     await sample('start')
     writing = setInterval(() => {
@@ -173,24 +232,33 @@ exports.run = async ({ win, ui, built, dir, port, views, upstreamActive, roomCon
     await sample('saved', { stored })
     for (const id of ids) await ui.click('.room-slot[data-room-id="' + id + '"] [aria-label=关闭直播间]')
     await until(() => upstreamActive() === options.recordings, 'players closed')
-    stop.abort()
-    const ended = await Promise.all(recording)
-    await Promise.all(closing)
-    assert(ended.every(result => result.end === 'stopped'))
+    for (const id of writers) await record(`stop(${id})`)
+    const files = writers.length ? await checkFiles() : []
     await until(() => upstreamActive() === 0, 'recording stopped')
     await archive.close()
     closed = true
+    const stopTime = performance.now()
     await delay(3000)
-    await sample('stopped')
+    if (writers.length) {
+      await sample('drained', { files })
+      // The recording library closes its worker one minute after the last
+      // catalog query. Leave the app alive and observe the actual SQLite close.
+      assert(size(catalog + '-shm') > 0)
+      await until(async () => {
+        await delay(500)
+        return !statSync(catalog + '-shm', { throwIfNoEntry: false })
+      }, 'catalog idle', 75_000)
+      assert.equal(size(catalog + '-wal'), 0)
+    }
+    await sample('stopped', { files, releaseMs: performance.now() - stopTime })
     assert.equal(failures.length, 0, String(failures[0]))
   } finally {
     clearInterval(writing)
     ipcMain.removeHandler('history:rooms')
     ipcMain.removeHandler('history:search')
-    stop.abort()
-    await Promise.allSettled(recording)
-    await Promise.allSettled(closing)
     if (!closed) await archive.close()
     debuggerApi.detach()
   }
 }
+
+exports.run.withRecorder = options.recordings > 0
