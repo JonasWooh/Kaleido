@@ -27,7 +27,10 @@ const helpers = [
 // Each rule names one feature boundary. Overlaps are intentional, e.g. the tape reader
 // supplies preview frames as well as the two real playback formats.
 const source = [
-  [/^renderer\/src\/(liveReply|ImportantPanel|MessageActions|MessageMenu|DanmakuInput|drafts|sendEcho)\.tsx?$|^main\/(bili\/danmaku|room-replies)\.ts$/, ['live-reply']],
+  // Waiting for permissions and returning the keyboard on denial are checked with real wall shortcuts.
+  [/^renderer\/src\/(DanmakuInput|WallSend)\.tsx$/, ['interaction', 'player']],
+  [/^renderer\/src\/(DanmakuInput|RoomComposer)\.tsx$/, ['chat']],
+  [/^renderer\/src\/(liveReply|ImportantPanel|MessageActions|MessageMenu|DanmakuInput|WallSend|drafts|sendEcho)\.tsx?$|^main\/(bili\/danmaku|room-replies)\.ts$/, ['live-reply']],
   [/^renderer\/src\/(ImportantPanel|importantMessages|highlightAlerts|useRooms)\.tsx?$|^shared\/display\.ts$/, ['important']],
   [/^renderer\/src\/(SleepTimerForm|PlaybackMenu)\.tsx$|^shared\/sleep\.ts$/, ['sleep']],
   [/^renderer\/src\/(MonitorWall|PlayerSurface(InDom)?|LivePlayer|wallPreferences|playerRegistry|playerQuality|recorder)\.tsx?$|^shared\/wallLayout\.ts$/, ['wall-quality']],
