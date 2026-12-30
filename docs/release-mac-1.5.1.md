@@ -27,3 +27,19 @@ Mac 默认让直播在音频设备切换时继续播放，摘下耳机可能从�
 ## 发布记录
 
 本版在 `macos-port` 独立发布，沿用基于 Windows `main` 1.4.3 的 Mac 1.5.0 分支，同步了 Windows 1.5.1 的界面调整。运行时指纹 `77ec3cb26e3761e3` 与 Mac 1.5.0 相同。
+
+[发布标签 mac-v1.5.1](https://github.com/JonasWooh/Kaleido/releases/tag/mac-v1.5.1) 指向 `11857fb`。本次上传了 2.39 MiB（2,505,278 字节）的应用内更新包、416 字节的签名清单和校验文件。解压后归档共 8,367,446 字节，SHA-256 为 `9ad84b3313de7d65f36f467740fa7b49b371eddac3bb1f1902e1883aed35353b`。
+
+## SHA-256
+
+~~~text
+b2ca9df882a96701884001db9a63e1f247d6d3553dbd6cca6c903079004801ba  Kaleido-1.5.1-code.asar.gz
+3399836a740c1455ff0304f73f6c551e9a7362c6b96c0291547d43db67158834  Kaleido-1.5.1-update-mac.json
+~~~
+
+## 检查与边界
+
+- 在 Apple 芯片 Mac 上，`ba2e1de` 通过 `bun run release check --mac`，包括类型检查、1,307 项逻辑测试和 42 组后台场景，跳过 4 项 Windows 专用测试。监控室场景检查了退出时恢复原有列宽。版本提交只更新版本号、文档和入口图。
+- `bun run release smoke --mac` 通过。GitHub 三个附件的大小与 SHA-256 均与本地一致。`bun run release verify 1.5.1 --mac` 验证了签名、压缩包和归档的 SHA-256。Mac 1.5.0 同指纹安装可直接更新，不同指纹只显示发布页，1.5.1 不重复提示。Windows 发布后复查，GitHub 最新发布和 Windows 客户端的检查结果均为 `v1.5.1`。
+- 使用本机 Electron 和独立资料目录模拟升级，由已验签的 Mac 1.5.0 启动入口加载从 GitHub 下载的 1.5.1。页面加载、两个后台进程和退出保存正常，活动版本为 1.5.1，试运行标记已清除。
+- 未在已安装的 Mac 应用中点选更新，未在 Intel Mac 上实测，也未运行前台桌面测试或长时间直播测试。
