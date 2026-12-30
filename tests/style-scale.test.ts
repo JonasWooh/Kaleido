@@ -26,7 +26,7 @@ const SPACING = new Set([0, 1, 2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 36, 4
 const DERIVED: Record<string, string> = {
   '.join-form|padding': 'a 38 px pill around a 30 px button: (38 - 2 - 30) / 2',
   '.account-chip|padding': 'a 38 px pill around a 30 px avatar',
-  ".picture-danmaku-options input[type='range']::-webkit-slider-thumb|margin-top": 'a 14 px thumb centred on a 4 px track',
+  ".playback-slider::-webkit-slider-thumb|margin-top": 'a 14 px thumb centred on a 4 px track',
 }
 
 test('padding, margin and gap use the spacing scale', () => {

@@ -6,7 +6,11 @@ import type { RoomInfo } from '../shared/types'
 import type { ShiftTimeline } from '../shared/recorder'
 import { FADE_MS, validSleep, type SleepTimer } from '../shared/sleep'
 import { PlaybackPolicy } from './playback'
-import { canEnhancePlayer, SHIFT_RATES } from '../shared/player'
+import { ALIGN_STEP_MS, MAX_ALIGNMENT_MS, canEnhancePlayer, SHIFT_RATES } from '../shared/player'
+
+function livePicture(ui?: PlayerUiState): boolean {
+  return ui?.phase === 'playing' && !ui.shift && !ui.round && !ui.audioOnly && !ui.soundOnly
+}
 
 interface Surface extends PlayerSurfaceSpec { window: UiWindow }
 interface Session {
@@ -22,6 +26,7 @@ interface Session {
  */
 export class PlayerViewService {
   private disposed = false
+  private referenceRoom?: number
   private sessions = new Map<number, Session>()
   private surfaces = new Map<string, Surface>()
   private clients = new Set<number>()
@@ -71,10 +76,13 @@ export class PlayerViewService {
   playbackState(): PlaybackState {
     const policy = this.policy.snapshot()
     return { ...(this.sleep ? { sleep: { ...this.sleep } } : {}),
+      ...(this.referenceRoom !== undefined ? { referenceRoom: this.referenceRoom } : {}),
       ...(this.sleepPaused.size ? { sleepPaused: [...this.sleepPaused] } : {}),
       mode: policy.mode, limit: this.policy.limit, canRestoreSound: this.policy.canRestoreSound, soloRoom: this.policy.soloRoom, revision: this.revision, rooms: [...this.sessions.values()].map(s => ({
       roomId: s.roomId, title: this.deps.room(s.roomId)?.anchorName || `直播间 ${s.roomId}`,
       playing: policy.playing.includes(s.roomId), listening: policy.listening.includes(s.roomId),
+      ...(s.requested && livePicture(s.ui) ? { canAlign: true } : {}),
+      ...(s.value.delayMs ? { delayMs: s.value.delayMs } : {}),
       ...(s.ui?.shift ? { replaying: true } : {}),
     })) }
   }
@@ -149,7 +157,8 @@ export class PlayerViewService {
   report(sender: WebContents, state: PlayerUiState): void {
     const session = this.sessions.get(state?.roomId)
     if (this.disposed || !session || sender !== this.dom) return
-    const changedSource = Boolean(session.ui?.shift) !== Boolean(state.shift)
+    const changedSource = Boolean(session.ui?.shift) !== Boolean(state.shift) || livePicture(session.ui) !== livePicture(state)
+    const ended = (state.phase === 'offline' || state.round) && this.forgetAlignment(session)
     session.ui = state
     if (session.replacement) {
       if (state.phase === 'playing') this.endReplacement(session)
@@ -157,7 +166,7 @@ export class PlayerViewService {
         if (this.endReplacement(session, true)) { this.destroySession(session.roomId); return }
       }
     }
-    if (changedSource) this.publishPlayback()
+    if (ended || changedSource) this.publishPlayback()
     // The page that plays it has told its own controls already (playerRegistry.ts `acceptPlayerUi`).
     for (const win of uiWindows()) if (!win.isDestroyed() && win.webContents !== this.dom) win.webContents.send(IPC.playerUiChanged, state)
   }
@@ -196,6 +205,41 @@ export class PlayerViewService {
     return restored
   }
 
+  private setDelay(session: Session, ms: number): void {
+    if ((session.value.delayMs ?? 0) === ms) return
+    session.value = { ...session.value, delayMs: ms || undefined }
+    this.publish(session)
+  }
+  /** A calibration belongs to one viewing session. Losing the reference also removes its offsets. */
+  private forgetAlignment(session: Session): boolean {
+    if (session.roomId === this.referenceRoom) {
+      this.referenceRoom = undefined
+      for (const room of this.sessions.values()) this.setDelay(room, 0)
+    } else if (session.value.delayMs) this.setDelay(session, 0)
+    else return false
+    return true
+  }
+  private align(session: Session, { reference, value }: Extract<PlayerCommand, { action: 'align' }>): void {
+    // A stale control must not edit offsets relative to a different picture.
+    if (reference !== (this.referenceRoom ?? null)) throw Error('基准画面已更换，请重新选择')
+    if (value === 'reset') {
+      if (session.roomId !== reference) return
+      this.forgetAlignment(session)
+    } else {
+      if (!session.requested || !livePicture(session.ui)) throw Error('请先播放直播画面')
+      if (value === 'reference') {
+        if (![...this.sessions.values()].some(s => s !== session && s.requested && livePicture(s.ui))) throw Error('需要同时播放两路直播画面')
+        this.referenceRoom = session.roomId
+        this.setDelay(session, 0)
+      } else {
+        const base = reference !== null && this.sessions.get(reference)
+        if (!base || base === session || !base.requested || !livePicture(base.ui)) throw Error('请先选择正在播放的基准画面')
+        if (!Number.isInteger(value) || value < 0 || value > MAX_ALIGNMENT_MS || value % ALIGN_STEP_MS) throw Error('延后时间无效')
+        this.setDelay(session, value)
+      }
+    }
+    this.publishPlayback()
+  }
   command(sender: WebContents, command: PlayerCommand): void | Promise<void> {
     if (this.disposed || !command || typeof command !== 'object') return
     const session = this.sessions.get(command.roomId)
@@ -226,6 +270,7 @@ export class PlayerViewService {
       return
     }
     // The 播放 key brings back only a room it stopped; one already playing is not started again.
+    if (command.action === 'align') return this.align(session, command)
     const resume = command.action === 'play' && command.resume === true
     if (resume && (session.requested || this.sleepPaused.has(command.roomId))) return
     if (!['play', 'pause', 'mute', 'solo', 'catchup', 'audio', 'volume', 'quality', 'latency', 'enhancement', 'interpolation', 'compare', 'switch-line', 'codec', 'shift', 'shift-rate'].includes(command.action)) return
@@ -341,6 +386,7 @@ export class PlayerViewService {
       this.destroySession(roomId)
       return
     }
+    if (this.deps.room(roomId)?.liveStatus === 0) this.forgetAlignment(session)
     this.reconcile()
     this.publishPlayback()
   }
@@ -407,6 +453,7 @@ export class PlayerViewService {
     clearTimeout(s.detachTimer)
     if (s.replacement) this.endReplacement(s, !this.disposed && !s.value.surfaceId)
     this.sessions.delete(roomId); this.policy.pause(roomId)
+    if (roomId === this.referenceRoom) this.forgetAlignment(s)
     s.value = { roomId, variant: 'column', revision: this.revision, listening: false }
     this.publish(s); this.applyPolicy()
   }

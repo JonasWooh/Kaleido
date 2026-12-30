@@ -117,3 +117,62 @@ export function decide(state: LatencyState, targets: LatencyTargets, buffer: num
   if (buffer < Math.max(target * 0.4, targets.swing ? target - targets.swing / 2 : 0)) return { rate: SLOW, target }
   return { rate: 1, target }
 }
+
+/** The regular controller sees only the headroom *beyond* the viewer's offset.
+ * Keep its warm-up, stall cushion and segment timing; never chase the offset. */
+export function calibratedDecision(state: LatencyState, targets: LatencyTargets, continuous: number, now: number, lead: number, offset: number): LatencyDecision {
+  const result = decide(state, targets, continuous - offset, now, lead - offset)
+  if (offset) {
+    result.target += offset
+    if (result.jumpTo !== undefined) result.jumpTo += offset
+  }
+  return result
+}
+
+export const LATENCY_TICK_MS = 250
+export type LiveAdjustment = { seek: number } | { waitMs: number } | { rate: number }
+
+/**
+ * Change one stream by a relative duration. Its clock need not agree with
+ * any other camera's. Keep the original running playhead until the change
+ * settles: a seek takes time too, which otherwise adds up on every click.
+ * Once settled the regular latency controller takes over again.
+ */
+export class AlignmentClock {
+  offset = 0
+  private origin?: { time: number; when: number }
+
+  cancel(): void { this.origin = undefined }
+
+  move(offset: number, ranges: TimeRanges, time: number, now: number, targetBuffer = START_BUFFER): LiveAdjustment | undefined {
+    const changed = this.offset !== offset
+    if (!changed && !this.origin) return
+    for (let i = ranges.length - 1; i >= 0; i--) {
+      const start = ranges.start(i), end = ranges.end(i)
+      if (time < start || time >= end) continue
+      this.origin ??= { time: time + this.offset, when: now }
+      this.offset = offset
+      const target = this.origin.time + (now - this.origin.when) / 1000 - offset
+      const remaining = target - time
+      // No buffered past yet. Hold this decoder only, for the missing time.
+      if (changed && target < start) return { waitMs: -remaining * 1000 }
+      const reserve = Math.min(START_BUFFER, targetBuffer)
+      if (remaining > 0 && end - target < reserve) {
+        // A network stall consumed part of the delay. Do not seek off the
+        // end of the buffer while undoing it.
+        this.cancel()
+        if (changed && end - reserve > time) return { seek: end - reserve }
+        return
+      }
+      // Large steps take a single seek. Settle the residual (including
+      // decoder preroll) using the same speed limits as normal playback.
+      // If it can be corrected in one controller interval, avoid a seek.
+      const oneTick = (remaining > 0 ? FAST - 1 : 1 - SLOW) * LATENCY_TICK_MS / 1000
+      if (changed && Math.abs(remaining) > oneTick) return { seek: target }
+      // Within 5 ms (a twentieth of a step) stop adjusting the rate.
+      if (Math.abs(remaining) <= 0.005) { this.cancel(); return }
+      return { rate: Math.min(FAST, Math.max(SLOW, 1 + remaining * 1000 / LATENCY_TICK_MS)) }
+    }
+    this.cancel()
+  }
+}

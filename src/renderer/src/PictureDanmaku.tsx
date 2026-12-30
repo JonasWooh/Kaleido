@@ -83,7 +83,7 @@ export function PictureDanmakuControls() {
   const still = useSyncExternalStore(subscribeMotion, reducedMotion)
   const slider = (label: string, key: 'fontSize' | 'opacity' | 'coverage', min: number, max: number, unit: string, title?: string) =>
     <label title={title}><span>{label}</span>
-      <input type="range" aria-label={label} min={min} max={max} value={value[key]} style={{ '--fill': `${(value[key] - min) / (max - min) * 100}%` } as CSSProperties}
+      <input className="playback-slider" type="range" aria-label={label} min={min} max={max} value={value[key]} style={{ '--fill': `${(value[key] - min) / (max - min) * 100}%` } as CSSProperties}
         onChange={event => update({ [key]: Number(event.target.value) })}/>
       <output>{value[key]}<small>{unit}</small></output></label>
   // The sliders only show while the layer is on: off (the default) the menu stays three rows tall.
