@@ -122,7 +122,7 @@ describe('quiet surfaces', () => {
       '--bubble-light-width': 'ChatItem.tsx', '--bubble-light-background': 'ChatItem.tsx',
       '--self-bubble-bg': 'RoomColumn.tsx', '--self-bubble-fg': 'RoomColumn.tsx', '--chat-font': 'RoomColumn.tsx', '--picker-room': 'DanmakuInput.tsx',
       '--panel-max-height': 'FloatingPanel.tsx',
-      '--medal-accent': 'CommunityPanel.tsx', '--tail': 'FollowEgg.tsx', '--toast-life': 'toasts.tsx',
+      '--medal-accent': 'CommunityPanel.tsx', '--tail': 'FollowEgg.tsx', '--toast-life': 'toasts.tsx', '--notice-limit': 'toastPosition.ts',
       '--chip-ratio': 'SuperChatBoard.tsx', '--chip-fill': 'SuperChatBoard.tsx', '--chip-rest': 'SuperChatBoard.tsx', '--chip-duration': 'SuperChatBoard.tsx', '--chip-delay': 'SuperChatBoard.tsx',
       '--ov-bg': 'OverlayApp.tsx', '--ov-font': 'OverlayApp.tsx', '--ov-fade': 'OverlayApp.tsx', '--ov-start': 'OverlayApp.tsx',
       '--fill': 'PictureDanmaku.tsx', '--picture-danmaku-start': 'PictureDanmaku.tsx', '--picture-danmaku-opacity': 'PictureDanmaku.tsx',
