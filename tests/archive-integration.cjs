@@ -8,7 +8,7 @@ const event = (id, roomId = 1) => ({ kind: 'system', roomId, id: `e${id}`, ts: 1
 
 module.exports = async ({ dir, built }) => {
 const { CookieJar } = require(join(built, 'main/bili/cookies.js'))
-const { ArchiveStore, writeExportChunk } = require(join(built, 'main/archive.js'))
+const { ArchiveStore, writeExportChunk, SEQUENCE_SPAN } = require(join(built, 'main/archive.js'))
 const { SettingsStore } = require(join(built, 'main/settings.js'))
 const { ArchiveClient } = require(join(built, 'main/archive-client.js'))
 const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(built, 'main/buffered-archive.js'))
@@ -273,6 +273,20 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     const tidyFile = join(dir, 'tidy.sqlite'), tidy = new ArchiveStore(tidyFile)
     for (let at = 0; at < 30_000; at += 500) tidy.append([{ roomId: 50, events: Array.from({ length: 500 }, (_, i) => aged(`t${at + i}`, 50, at + i, `整理索引的弹幕 第${(at + i) % 211}句`)) }])
     const peek = action => { const reader = new Sqlite(tidyFile, { readOnly: true }); try { return action(reader) } finally { reader.close() } }
+    // The regular check for whether to tidy must not walk through a
+    // multi-million-row library or treat gaps like consecutive records.
+    const plan = peek(db => db.prepare('EXPLAIN QUERY PLAN ' + SEQUENCE_SPAN).all())
+    assert(!plan.some(row => /^SCAN events\b/.test(row.detail)), JSON.stringify(plan))
+    const sparse = new Sqlite(':memory:')
+    try {
+      sparse.exec('CREATE TABLE events(seq INTEGER PRIMARY KEY)')
+      const span = sparse.prepare(SEQUENCE_SPAN)
+      assert.equal(span.get().n, 0)
+      sparse.exec('INSERT INTO events VALUES (400000001)')
+      assert.equal(span.get().n, 1)
+      sparse.exec('INSERT INTO events VALUES (900000000)')
+      assert.equal(span.get().n, 500000000)
+    } finally { sparse.close() }
     const indexBytes = () => peek(db => Number(db.prepare('SELECT SUM(length(block)) AS n FROM events_fts_data').get().n))
     const debt = () => peek(db => Number(db.prepare('SELECT removed FROM index_debt WHERE id = 1').get().removed))
     const cleanUp = () => peek(db => Number(db.prepare("SELECT v FROM events_fts_config WHERE k = 'deletemerge'").get().v))
