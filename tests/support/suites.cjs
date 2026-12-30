@@ -1,4 +1,4 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important', 'live-reply', 'history', 'history-export', 'follow', 'fit', 'hover', 'rooms', 'recordspace', 'favorites', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'wall-quality', 'sleep', 'alignment', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'video-loss', 'wake', 'shift', 'shiftlive', 'shifthls', 'shiftspeed', 'seek', 'replay', 'recordings']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important', 'live-reply', 'history', 'history-export', 'follow', 'fit', 'hover', 'rooms', 'recordspace', 'toasts', 'favorites', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'wall-quality', 'sleep', 'alignment', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'video-loss', 'wake', 'shift', 'shiftlive', 'shifthls', 'shiftspeed', 'seek', 'replay', 'recordings']
 // Run the design review explicitly.
 exports.onRequest = ['tour']
 
@@ -30,6 +30,8 @@ const helpers = [
 const source = [
   [/^main\/archive-export\.ts$/, ['storage', 'history-export']],
   [/^main\/(archive|archive-client|archive-worker|data-ipc)\.ts$|^renderer\/src\/HistoryToolsPanel\.tsx$|^shared\/history\.ts$/, ['history-export']],
+  [/^renderer\/src\/(toasts\.tsx|toastPosition\.ts)$/, ['recordspace', 'toasts', 'dynamics']],
+  [/^renderer\/src\/styles\/(app-shell|activity)\.css$/, ['toasts']],
   [/^main\/recorder\/(recorder|space|service)\.ts$|^shared\/recorder\.ts$|^renderer\/src\/(recorder(Room)?\.ts|(RecordVideoButton|RecorderSettings)\.tsx)$/, ['recordspace']],
   [/^main\/recorder\/service\.ts$/, ['startup', 'replay', 'recordings']],
   [/^main\/(recordings-worker|recording-library|recorder\/(recorder|media|transport-index)|player-view)\.ts$|^shared\/recordingLibrary\.ts$|^renderer\/src\/(Recording(Panel|Player)\.tsx|styles\/recordings\.css)$/, ['recordings']],

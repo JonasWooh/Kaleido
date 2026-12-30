@@ -162,6 +162,17 @@
   .settings-nav [role='tab'] { min-height: var(--tab-height); padding-block: 2px; scroll-snap-align: start; }
 }
 @media (max-height: 360px) {
+  /* At 720 × 480 and 200% keep the message viewport below both the
+     room strip and the header. Do not shrink the buttons. */
+  .room-strip { padding-block: 2px; }
+  .rooms { padding-block: 4px; }
+  .room-header { padding-block: 6px 4px; }
+  .room-avatar { width: 36px; height: 36px; }
+  .room-name { line-height: 20px; }
+  .room-sub { line-height: 16px; }
+  .room-meta { margin-top: 6px; }
+  .room-avatar .live-badge { bottom: -4px; }
+  .room-fold-bar { padding-block: 0; }
   .modal.settings-modal { max-height: calc(100vh - 32px); }
   .settings-heading { padding: 4px 16px; }
   .settings-matches { top: 38px; right: 16px; }

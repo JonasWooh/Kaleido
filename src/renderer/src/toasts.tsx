@@ -1,6 +1,7 @@
 import { CircleAlert, CircleCheck, Info, X } from '@icons'
-import { type CSSProperties, useEffect, useState } from 'react'
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { DEFAULT_LIVE_REMINDERS, type LiveReminderPosition } from '@shared/live'
+import { watchToastPosition } from './toastPosition'
 import { fitToasts } from './toastLimits'
 
 export type ToastTone = 'error' | 'info' | 'ok'
@@ -74,28 +75,40 @@ const ICONS = { error: CircleAlert, info: Info, ok: CircleCheck }
 export function Toaster({ livePosition = DEFAULT_LIVE_REMINDERS.position }: { livePosition?: LiveReminderPosition }) {
   const [list, setList] = useState(toasts)
   useEffect(() => { listeners.add(setList); setList(toasts); return () => { listeners.delete(setList) } }, [])
+  const region = useRef<HTMLDivElement>(null)
+  const avoidComposer = list.some(item => !atReminderCorner(item.kind))
+  const visible = list.length > 0
+  useLayoutEffect(() => {
+    if (region.current) return watchToastPosition(region.current, avoidComposer)
+  }, [visible, avoidComposer])
+  if (!visible) return null
   // Combine notices at a shared corner so independent stacks cannot cover each other.
   const positions: LiveReminderPosition[] = livePosition === 'bottom-right' ? ['bottom-right'] : ['bottom-right', livePosition]
-  return <>{positions.map(position => {
+  return <div ref={region} className="toast-region" data-app-notice={avoidComposer || undefined}>{positions.map(position => {
     const items = list.filter(item => (atReminderCorner(item.kind) ? livePosition : 'bottom-right') === position)
     if (!items.length) return null
     return <div key={position} className="toast-stack" data-position={position} aria-label="通知">
-      {items.map((item) => {
-        const Icon = ICONS[item.tone]
-        return (
-          <div key={item.id} className={`toast toast-${item.tone} ${item.leaving ? 'is-leaving' : ''}`} role={item.tone === 'error' ? 'alert' : 'status'}
-            style={{ '--toast-life': `${item.duration}ms` } as CSSProperties}
-            onPointerEnter={() => holdToast(item.id, 'hover', true)} onPointerLeave={() => holdToast(item.id, 'hover', false)}
-            onFocus={() => holdToast(item.id, 'focus', true)} onBlur={event => {
-              if (!event.currentTarget.contains(event.relatedTarget)) holdToast(item.id, 'focus', false)
-            }}>
-            <i className="toast-life" aria-hidden/>
-            <Icon size={16} aria-hidden />
-            <span>{item.text}{item.action && <button type="button" className="toast-action" onClick={() => { item.action?.run(); dismissToast(item.id) }}>{item.action.label}</button>}</span>
-            <button type="button" className="icon-btn" aria-label="关闭通知" onClick={() => dismissToast(item.id)}><X size={14} /></button>
-          </div>
-        )
-      })}
+      <div className="toast-list">
+        {items.map((item) => {
+          const Icon = ICONS[item.tone]
+          return (
+            <div key={item.id} className={`toast toast-${item.tone} ${item.leaving ? 'is-leaving' : ''}`} role={item.tone === 'error' ? 'alert' : 'status'}
+              style={{ '--toast-life': `${item.duration}ms` } as CSSProperties}
+              onPointerEnter={() => holdToast(item.id, 'hover', true)} onPointerLeave={() => holdToast(item.id, 'hover', false)}
+              onFocus={event => {
+                holdToast(item.id, 'focus', true)
+                if (event.target.matches(':focus-visible')) event.currentTarget.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+              }} onBlur={event => {
+                if (!event.currentTarget.contains(event.relatedTarget)) holdToast(item.id, 'focus', false)
+              }}>
+              <i className="toast-life" aria-hidden/>
+              <Icon size={16} aria-hidden />
+              <span><span className="toast-text">{item.text}</span>{item.action && <button type="button" className="toast-action" onClick={() => { item.action?.run(); dismissToast(item.id) }}>{item.action.label}</button>}</span>
+              <button type="button" className="icon-btn" aria-label="关闭通知" onClick={() => dismissToast(item.id)}><X size={14} /></button>
+            </div>
+          )
+        })}
+      </div>
     </div>
-  })}</>
+  })}</div>
 }
