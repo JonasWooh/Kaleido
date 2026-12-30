@@ -93,9 +93,9 @@ exports.run = async ({ win, ui, join, data }) => {
     const settings = '.settings-recorder'
     await ui.evaluate(`document.querySelector('${settings}').scrollIntoView({block:"start"})`)
     await ui.settled(settings)
-    const text = await ui.evaluate('[...document.querySelectorAll(".settings-recorder .recorder-space")].map(el=>el.innerText)')
-    assert.match(text[0], /20 分钟.*2\.0 MB\/s/)
-    assert.match(text[1], /1 天 2 小时.*194 KB\/s/)
+    const text = await ui.evaluate('[...document.querySelectorAll(".settings-recorder .recorder-space")].map(el=>el.innerText.split("\\n"))')
+    assert.deepEqual(text[0].slice(0, 2), ['还可录约 20 分钟', '剩余 3.34 GB · 2.0 MB/s'])
+    assert.deepEqual(text[1].slice(0, 2), ['还可录约 1 天 2 小时', '剩余 18.63 GB · 194 KB/s'])
     assert(await ui.evaluate('document.querySelector(".settings-recorder").scrollWidth<=document.querySelector(".settings-recorder").clientWidth+1'))
     await photos('volumes')
     assert.equal(await ui.evaluate(notices + '.length'), 0)
@@ -115,7 +115,23 @@ exports.run = async ({ win, ui, join, data }) => {
     await ui.evaluate(`document.querySelector('${settings} .recorder-space').scrollIntoView({block:"start"})`)
     await ui.settled(settings)
     assert(await ui.evaluate('document.querySelector(".settings-recorder").scrollWidth<=document.querySelector(".settings-recorder").clientWidth+1'), 'eight long estimates at 200%')
+    const inView = async selector => {
+      await ui.frames()
+      assert(await ui.evaluate(`(()=>{const el=document.querySelector('.settings-modal ${selector}')
+        const r=el.getBoundingClientRect(), b=el.closest('.settings-body, .settings-nav, .settings-modal').getBoundingClientRect()
+        return r.top>=b.top-1 && r.bottom<=b.bottom+1 && el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))})()`), selector)
+    }
+    await inView('.recorder-space')
+    await inView('[aria-selected=true]')
+    await inView('.modal-actions button:last-child')
     await photos('eight')
+    await ui.evaluate('document.querySelector(".settings-nav [aria-selected=true]").focus()')
+    for (const [code, tab] of [['End', 'about'], ['Right', 'appearance'], ['Left', 'about'], ['Home', 'appearance']]) {
+      key(code)
+      await ui.wait(`document.activeElement.matches("[data-settings-tab=${tab}][aria-selected=true]")`)
+      await inView('[aria-selected=true]')
+    }
+    await photos('first-category')
     assert(!data.recorder.calls.some(([action]) => action === 'stop'))
   } finally { win.webContents.setZoomFactor(original) }
   console.log('PASS: same-volume warning before opening a room, deduplication, escalation, unreadable disk, 8 recordings on two volumes at 125%, keyboard and eight volumes at 200%')
