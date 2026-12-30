@@ -6,9 +6,9 @@
 
 在一个窗口里同时看多个 B 站直播间
 
-[**下载 Windows 版**](https://github.com/JonasWooh/Kaleido/releases/tag/v1.5.0) · [国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.5.0) · [更新记录](https://github.com/JonasWooh/Kaleido/releases)
+[**下载 Windows 版**](https://github.com/JonasWooh/Kaleido/releases/tag/v1.5.1) · [国内镜像](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.5.1) · [更新记录](https://github.com/JonasWooh/Kaleido/releases)
 
-<img src="https://img.shields.io/badge/version-1.5.0-e5497d?style=flat-square" alt="版本 1.5.0">
+<img src="https://img.shields.io/badge/version-1.5.1-e5497d?style=flat-square" alt="版本 1.5.1">
 
 </div>
 
@@ -20,12 +20,12 @@
 
 ## 下载与安装
 
-当前版本 `1.5.0`，支持 Windows x64。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/v1.5.0) · [国内更新说明](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.5.0)
+当前版本 `1.5.1`，支持 Windows x64。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/v1.5.1) · [国内更新说明](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.5.1)
 
 | 版本 | GitHub | 国内镜像 | 使用方式 |
 | --- | --- | --- | --- |
-| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.5.0/Kaleido-1.5.0-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.5.0/Kaleido-1.5.0-win-x64-Setup.exe) | 运行安装程序，从快捷方式打开 |
-| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.5.0/Kaleido-1.5.0-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.5.0/Kaleido-1.5.0-win-x64.zip) | 完整解压后运行 `Kaleido.exe` |
+| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.5.1/Kaleido-1.5.1-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.5.1/Kaleido-1.5.1-win-x64-Setup.exe) | 运行安装程序，从快捷方式打开 |
+| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.5.1/Kaleido-1.5.1-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.5.1/Kaleido-1.5.1-win-x64.zip) | 完整解压后运行 `Kaleido.exe` |
 
 - 已安装 `1.2.0` 或更新版本，可在「设置 → 关于」依次点「检查更新」「下载并更新」「立即重启」。
 - `1.1.0` 及更早版本需手动升级。`1.2.11` 及更早版本只能从 GitHub 检查更新，无法连接时也可手动升级。先退出 Kaleido，再用上表的安装版覆盖安装，或将 ZIP 完整解压到新目录。
@@ -44,6 +44,8 @@ Windows「已安装的应用」和 `Kaleido.exe` 的文件属性里显示的是�
 1. 在顶部输入直播间号或链接，按 `Enter` 打开；继续输入，可以并排加入更多直播间。
 2. 需要看画面时，点直播间标题栏右侧的「显示直播画面」；只想刷弹幕的话，保持关闭即可。
 3. 如需发弹幕、送礼物或查看 B 站关注列表，用哔哩哔哩 App 扫码登录。
+
+找不到入口时，在「设置」右上角搜索功能名，例如「睡眠定时」或「保存刚才一分钟」。[查看新版入口图](docs/images/feature-entry-1.5.1.png)
 
 ## 功能
 
@@ -89,10 +91,11 @@ Windows「已安装的应用」和 `Kaleido.exe` 的文件属性里显示的是�
 
 ### 录像与回看
 
-- 点标题栏的摄像机图标开始录像，可选画质和分段方式；不开画面也能录，最多同时录 8 个直播间。
+- 点房间标题栏的「录像」，选好画质和分段方式后点「开始录像」。不开画面也能录，最多同时录 8 个直播间。
+- 只想留下最近一段，在播放画面的房间点「回看」并选择保留时长。再点「回看」可保存最近一分钟。录像和片段都能在「工具 → 本地录像」里找到。
 - 「开播后录像」只录下一场，「开播自动录像」会录下之后的每一场。重开软件后继续等待开播，软件关闭期间不会录制。
 - **实时回看**：同一场直播累计录满 10 秒后，向左拖动画面上的进度条，或点播放键旁的「↺10」后退 10 秒，就能回看，点「回到最新」返回直播。回看时弹幕列表仍显示实时消息。
-- **弹幕记录**：在标题栏开启后，可在「工具 → 搜索与统计」检索历史弹幕、查看单场统计，或导出为 CSV、TXT、JSONL；点「高能时刻」里的时间段，能直接读到当时的弹幕。
+- 点标题栏的「存弹幕」后，可在「工具 → 搜索与统计」检索历史弹幕、查看单场统计，或导出为 CSV、TXT、JSONL；点「高能时刻」里的时间段，能直接读到当时的弹幕。
 
 ### 送礼与 SC
 
@@ -152,9 +155,9 @@ Windows「已安装的应用」和 `Kaleido.exe` 的文件属性里显示的是�
 
 ## Mac 版
 
-Mac 版在这个分支单独开发和发布，不并回 `main`。Mac 当前版本 `1.5.0`，需 macOS 13 及以上。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/mac-v1.5.0)
+Mac 版在这个分支单独开发和发布，不并回 `main`。Mac 当前版本 `1.5.1`，需 macOS 13 及以上。[查看本次更新](https://github.com/JonasWooh/Kaleido/releases/tag/mac-v1.5.1)
 
-已安装 Mac 1.3.4 至 1.4.3 正式版的用户，在「设置 → 关于」点「检查更新」「下载并更新」「立即重启」。首次安装请先下载下表的 [Mac 1.4.3 安装包](https://github.com/JonasWooh/Kaleido/releases/tag/mac-v1.4.3)，打开后按同样步骤更新到 1.5.0。
+已安装 Mac 1.3.4 至 1.5.0 正式版的用户，在「设置 → 关于」点「检查更新」「下载并更新」「立即重启」。首次安装请先下载下表的 [Mac 1.4.3 安装包](https://github.com/JonasWooh/Kaleido/releases/tag/mac-v1.4.3)，打开后按同样步骤更新到 1.5.1。
 
 | 芯片 | DMG | ZIP |
 | --- | --- | --- |
@@ -164,7 +167,7 @@ Mac 版在这个分支单独开发和发布，不并回 `main`。Mac 当前版�
 安装包是 ad-hoc 签名、未公证，首次打开要到「系统设置 → 隐私与安全性」选「仍要打开」。也可以从源码运行（见下一节）。
 
 - **切换音频设备**　默认让直播继续播放。需要使用系统暂停键时，可在「设置 → 直播画面」开启「直播响应系统暂停键」。摘下耳机时声音可能切到扬声器。
-- **代码基于 `main` 的 `1.4.3`**，新增分主播提醒、全局静音快捷键、睡眠定时、弹幕回复、临时回看和本地录像管理。详见 [Mac 1.5.0 发行记录](docs/release-mac-1.5.0.md)。Mac 版通过 GitHub 检查更新。Windows 专用的电源节流选项和国内镜像仅用于 Windows 版。
+- **代码基于 `main` 的 `1.4.3`**，已同步 Windows 1.5.1 的功能入口和设置搜索。详见 [Mac 1.5.1 发行记录](docs/release-mac-1.5.1.md)。Mac 版通过 GitHub 检查更新。Windows 专用的电源节流选项和国内镜像仅用于 Windows 版。
 - **Mac 上的不同做法**：菜单栏和系统快捷键、录像时不让 Mac 睡眠、按 macOS 图标网格画的图标，以及针对 Apple 芯片和 macOS 做的性能调整，见 [Mac 性能记录](docs/dev-macos-performance-2026-12-18.md) 和 [macOS 同步记录](docs/dev-macos-sync-2026-12-12.md)。
 - **更新**：Mac 的发布用 `mac-v<版本>` 标签，不占 GitHub 的「最新发布」；装过一次 DMG 之后在「设置 → 关于」里更新。做法见 [Mac 发布线](docs/dev-macos-release-line-2026-12-13.md)。
 - **登录**：登录信息用当前用户的钥匙串加密。从更名前的版本（LapChat Nexus）升级后要重新扫码登录一次，其余数据会自动搬过来。
