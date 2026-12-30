@@ -11,6 +11,10 @@ app.setPath('userData', dir); app.setPath('sessionData', dir)
 // KALEIDO_TEST_GPU=1 leaves the graphics card on, for the branches of the player suite that only run when 超分 and 补帧
 // really do (the windows stay unshown either way). Off by default: the checks must not depend on the machine's card.
 if (process.env.KALEIDO_TEST_GPU !== '1') app.disableHardwareAcceleration()
+// The offscreen fixtures specify exact viewport sizes and vary page zoom separately.
+// At 125% Windows display scaling a 720 DIP request can round to 722 DIP (361 CSS px at 2x).
+// Keep the physical pixel grid fixed for these fixtures. Desktop runs use the monitor's scale.
+if (process.platform === 'win32' && !suites.includes('desktop')) app.commandLine.appendSwitch('force-device-scale-factor', '1')
 app.commandLine.appendSwitch('mute-audio'); app.on('window-all-closed', () => {})
 process.env.NODE_ENV = 'development'
 protocol.registerSchemesAsPrivileged([{ scheme: 'kaleido-stream', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }])
