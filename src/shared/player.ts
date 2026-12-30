@@ -46,6 +46,8 @@ export const validPlaybackLimit = (value: unknown): value is number | null => va
 export const ALIGN_STEP_MS = 100
 export const MAX_ALIGNMENT_MS = 10_000
 export interface PlaybackState {
+  /** Local video is outside room admission. Only the current element may regain sound. */
+  recording?: { id: string; status: 'sound' | 'quiet' | 'held' | 'stop' }
   referenceRoom?: number
   sleep?: import('./sleep').SleepTimer
   /** Rooms open when the timer stopped all pictures. Their places do not automatically refill on the wall. */

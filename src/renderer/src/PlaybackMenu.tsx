@@ -60,8 +60,9 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
     view.addEventListener('resize', place)
     return () => { resize.disconnect(); view.removeEventListener('resize', place) }
   }, [open])
-  const audible = state.rooms.filter(r => r.listening)
-  const label = audible.length > 1 ? `${audible.length} 路声音` : audible[0]?.title ?? '静音'
+  const audible = state.rooms.filter(r => r.listening).map(r => r.title)
+  if (state.recording?.status === 'sound') audible.push('本地录像')
+  const label = audible.length > 1 ? `${audible.length} 路声音` : audible[0] ?? '静音'
   /** 单画面 keeps one picture (the one heard last) and stops the rest, which do not come back with 多画面. */
   const stopping = Math.max(0, playing - 1)
   const unavailable = (mode: PlaybackMode): boolean => wall && mode === 'single'
@@ -146,7 +147,8 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
         {state.rooms.filter(r => r.playing).map(room => <button type="button" className="playback-source" key={room.roomId} data-listen-room={room.roomId} title={`${room.roomId} · ${room.title}`} aria-pressed={room.listening} onClick={() => playerCommand(room.roomId, 'mute')}>
           {room.listening ? <Volume2 size={16}/> : <VolumeX size={16}/>}<span>{room.title}</span>{room.listening && <span className="sound-bars" aria-hidden><i/><i/><i/></span>}
         </button>)}
-        {!state.rooms.some(r => r.playing) && <p>打开画面后可选择声音</p>}
+        {state.recording && <p>本地录像 · {state.recording.status === 'sound' ? '收听中' : '静音'}</p>}
+        {!state.recording && !state.rooms.some(r => r.playing) && <p>打开画面后可选择声音</p>}
       </div>
       </>}
     </div>

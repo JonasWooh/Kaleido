@@ -36,6 +36,7 @@ import { CommunityService, communityGateway } from './bili/community'
 import { USER_AGENT, initHttp } from './bili/http'
 import { getPlayInfo } from './bili/stream'
 import { roomBatchPausedUntil } from './bili/room-base'
+import { RecordingLibrary } from './recording-library'
 import { createRecorderService } from './recorder/service'
 import { getRoomLotteries } from './bili/lottery'
 import { canonicalRoomId, getRecentDanmaku, parseRoomInput, resolveRoom, roomsBaseInfo } from './bili/room'
@@ -203,7 +204,7 @@ app.whenReady().then(() => {
   })
   initHttp(jar)
   const { playerView, playback, streams } = createPlayerRuntime({ handle, sessionReady, settings,
-    room: id => rooms.info(id), openRooms: () => rooms.openRooms(), shift: (id, tape) => recorder.shift(id, tape),
+    room: id => rooms.info(id), openRooms: () => rooms.openRooms(), shift: (id, tape) => recorder.shift(id, tape), media: request => recorder.media(request),
     timelines: () => recorder.shifts(), broadcast: (roomId, liveTime) => recorder.broadcast(roomId, liveTime), liveTap: roomId => recorder.liveTap(roomId) })
   const auth = new AuthService(jar)
   const sender = new DanmakuSender(auth, jar, roomId => rooms.info(roomId)?.anchorUid)
@@ -294,6 +295,7 @@ app.whenReady().then(() => {
       const picked = await pickFile(mainWindow, options)
       return picked.canceled ? undefined : picked.filePaths[0]
     },
+    library: new RecordingLibrary(join(app.getPath('userData'), 'recordings.sqlite')),
     reveal: async (path, file) => { if (file) shell.showItemInFolder(path); else { const failure = await shell.openPath(path); if (failure) throw new Error(failure) } },
     playInfo: (roomId, qn) => getPlayInfo(roomId, qn, undefined, { hevc: true, av1: true }), rooms: roomsBaseInfo, roomsPausedUntil: roomBatchPausedUntil, userAgent: USER_AGENT,
     streams, pictured: roomId => playerView.showsRoom(roomId),

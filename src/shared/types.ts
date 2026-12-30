@@ -2,6 +2,7 @@ import type { DisplayPreferences } from './community'
 import type { RiskDictionary, TextPlan } from './textPlan'
 import type { CommunityUser, FollowingList, FollowingPage, InteractionNotice, MedalPage, RankKind, RoomRank, RoomStates, SessionRank } from './community'
 import type { LotteryState } from './lottery'
+import type { RecordingDetails, RecordingPage, RecordingQuery, RecordingScan } from './recordingLibrary'
 import type { RecordOptions, RecordPreview, RecorderSnapshot, ReplaySeconds, SavedClip, ShiftTimeline } from './recorder'
 import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
 import type { FavoriteRoom } from './community'
@@ -582,6 +583,10 @@ export interface BiliApi {
      * refused: it is left `waiting`, and its next broadcast is recorded once with these options.
      */
     start(roomId: number, options?: RecordOptions): Promise<RecorderSnapshot>
+    recordings(query: RecordingQuery): Promise<RecordingPage>
+    recordingFiles(id: string, after: number): Promise<RecordingDetails>
+    recordingReveal(id: string): Promise<void>
+    findRecordings(): Promise<RecordingScan>
     saveClip(roomId: number, tape: string): Promise<SavedClip>
     replay(roomId: number, seconds: ReplaySeconds | 0, expected?: string): Promise<RecorderSnapshot>
     /** Stops a recording, ends a room's wait for its next broadcast, or dismisses the note about one that failed. */
@@ -720,6 +725,7 @@ export interface BiliApi {
     playbackState(): Promise<PlaybackState>
     setMode(mode: PlaybackMode): Promise<PlaybackState>
     setLimit(limit: number | null): Promise<PlaybackState>
+    recording(id: string, status: 'sound' | 'quiet' | 'paused'): Promise<void>
     muteAll(restore?: boolean): Promise<void>
     sleep(request: import('./sleep').SleepRequest | null, current: number | null): Promise<PlaybackState>
     onPlaybackChanged(listener: (state: PlaybackState) => void): () => void

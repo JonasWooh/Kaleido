@@ -95,6 +95,7 @@ export function canStartSmall(roomId: number): boolean {
   return !!snapshot && !snapshot.recordings.some(item => item.roomId === roomId && item.phase !== 'error')
 }
 
+export function useRecordingRevision(): number { return useSyncExternalStore(subscribe, () => snapshot?.libraryRevision ?? 0) }
 export function useRecorder(): RecorderSnapshot | undefined { return useSyncExternalStore(subscribe, () => snapshot) }
 const roomViews = new RecorderRoomViews()
 /** One room's part of the state, drawn again only when that part changed (see `RecorderRoomViews`). */

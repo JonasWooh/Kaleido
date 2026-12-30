@@ -9,6 +9,7 @@ import { PartFile } from '../src/main/recorder/part'
 import { captureFlv, captureHls, parseMediaPlaylist, type CaptureDeps } from '../src/main/recorder/capture'
 import { clipRange, writeClip } from '../src/main/recorder/clip'
 import { locateShift, shiftPiece, shiftPlaylist, type ShiftPart } from '../src/main/recorder/shift'
+import type { RecordingChange } from '../src/main/recording-library'
 import { Recorder, MIN_FREE_BYTES, type RecorderDeps } from '../src/main/recorder/recorder'
 import { RecorderStore, createRecorderService, writableFolder, type FolderIo } from '../src/main/recorder/service'
 import { IPC } from '../src/shared/ipc'
@@ -688,6 +689,8 @@ test('recording by hand: one broadcast, reconnecting while the room is live, ove
   const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-manual-'))
   try {
     const w = world(dir)
+    const changes: RecordingChange[] = []
+    w.deps.library = { record: change => changes.push(change) }
     // Offline: not refused. The room waits for its next broadcast, and nothing is written.
     w.recorder.start(1)
     await until(() => w.state(1)?.phase === 'waiting', 'an offline room waits')
@@ -713,6 +716,12 @@ test('recording by hand: one broadcast, reconnecting while the room is live, ove
     w.live.set(1, 0)
     stream.end()
     await until(() => !w.state(1), 'over')
+    const opened = changes.filter(update => update.type === 'open')
+    expect(opened.map(update => update.gap)).toEqual([false, true])
+    expect(opened[0].show).toEqual(opened[1].show)
+    expect(changes.filter(update => update.type === 'closed').map(update => update.saved.bytes))
+      .toEqual(opened.map(update => readFileSync(update.path).byteLength))
+    expect(changes.at(-1)).toMatchObject({ type: 'finish', showId: opened[0].show.id })
     const files = w.files(1)
     expect(files.length).toBe(2)
     expect(files.every(name => /^\d{8}-\d{6}(-\d+)?\.flv$/.test(name))).toBe(true)
@@ -879,6 +888,8 @@ test('a running recording: its own disk is the one watched, and a new folder or 
     await w.recorder.stop(1)
     // Splitting switched on and the folder changed while the stream runs: both hold from the next file of the same connection.
     w.freeOf.clear(); w.folder = first
+    const changes: RecordingChange[] = []
+    w.deps.library = { record: change => changes.push(change) }
     w.live.set(2, 1)
     w.recorder.start(2)
     const long = await w.feedOf(2)
@@ -892,6 +903,10 @@ test('a running recording: its own disk is the one watched, and a new folder or 
     await until(() => (w.state(2)?.files ?? 0) >= 2, 'split without a new connection')
     expect(w.feeds.get(2)!.length).toBe(1)
     await w.recorder.stopAll()
+    const opened = changes.filter(update => update.type === 'open')
+    expect(opened.length).toBeGreaterThan(1)
+    expect(new Set(opened.map(part => part.show.id)).size).toBe(1)
+    expect(opened.every(part => !part.gap)).toBe(true)
     expect(readdirSync(join(first, '主播2_2')).length).toBe(1)
     expect(readdirSync(join(second, '主播2_2')).length).toBeGreaterThanOrEqual(1)
   } finally { await rm(dir, { recursive: true, force: true }) }

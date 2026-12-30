@@ -86,6 +86,14 @@ module.exports = async ({ win, ui, views, roomConnections, upstreamActive, recor
       await ui.evaluate("document.documentElement.dataset.theme='dark'; void 0")
     }
     const bytes = readFileSync(path)
+    const clips = await ui.evaluate('window.api.recorder.recordings({text:"201"})')
+    assert.equal(clips.items.length, saved.length)
+    assert.equal(clips.items[0].kind, 'clip')
+    assert.equal(clips.items[0].bytes, bytes.length)
+    assert.equal(clips.items[0].phase, 'saved')
+    const details = await ui.evaluate(`window.api.recorder.recordingFiles("${clips.items[0].id}",0)`)
+    assert.equal(details.files[0].state, 'ready')
+    assert.equal(details.files[0].filename, require('node:path').basename(path))
     let ms
     if (hls) {
       const times = require(join(built,'main/recorder/fmp4.js')).fragmentTimes(bytes)

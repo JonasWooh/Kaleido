@@ -31,9 +31,9 @@ export interface CaptureDeps {
    * (`opened`) once its first picture or sound is in it, never before: one that gets only the stream's header is removed
    * on closing, and nothing is said about it at all.
    */
-  progress: (state: { path: string; bytes: number; ms: number; opened?: boolean; closed?: PartFile }) => void
+  progress: (state: { path: string; bytes: number; ms: number; opened?: boolean; continuous?: boolean; closed?: PartFile }) => void
   /** Files being closed in the background (after a split); their failures surface when the session ends. */
-  closing: (done: Promise<void>, path: string) => void
+  closing: (done: Promise<void>, path: string, kept?: { file: PartFile; ms: number; shift?: ShiftPart }) => void
   /**
    * 回看: told of each file that is kept, when its first picture or sound is in it, with what is needed to play it
    * again from an earlier place while it grows (see shift.ts): an FLV file's keyframes, a segmented file's segments.
@@ -144,7 +144,7 @@ async function saveFlv(urls: readonly string[], deps: CaptureDeps, signal: Abort
     shift = undefined
     // Closed for a reader only when its last bytes are on disk: until then it would stop short of the end.
     if (told) { told.ms = length; const closed = (): void => { told.closed = true }; done.then(closed, closed) }
-    deps.closing(done, file.path)
+    deps.closing(done, file.path, kept ? { file, ms: length } : undefined)
   }
   const remux: FlvRemuxer = new FlvRemuxer({
     write: bytes => {
@@ -265,7 +265,7 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
     const done = part.close([], 1), told = shift
     // Closed for a reader only when its last bytes are on disk, as in `captureFlv`.
     if (told) { const closed = (): void => { told.closed = true }; done.then(closed, closed) }
-    deps.closing(done, part.path)
+    deps.closing(done, part.path, { file: part, ms: partMs, shift: told })
     offset += told?.ms ?? partMs
     part = undefined; partMs = 0; shift = undefined
   }
@@ -287,7 +287,7 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
     if (deps.shift) { shift = new ShiftPart(file.path, offset, 0, file); shift.kind = container; shift.init = init?.length ?? 0 }
     if (shift) { shift.zero = rebase?.taken; shift.scales = rebase?.scales; shift.continuous = continuous }
     add(first, segment.seconds, segment.keyframe)
-    deps.progress({ path: file.path, bytes: file.taken, ms: 0, opened: true })
+    deps.progress({ path: file.path, bytes: file.taken, ms: 0, opened: true, continuous })
     if (shift) deps.shift!(shift)
   }
   const download = async (uri: string, base: string): Promise<Uint8Array | undefined> => {

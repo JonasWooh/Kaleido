@@ -155,6 +155,7 @@ export interface LiveCheckFailure { resumeAt?: number }
 /** Below this much free where the files go nothing is recorded: a full system disk does worse than end a recording. */
 export const MIN_RECORD_FREE_BYTES = 1 << 30
 export interface RecorderSnapshot {
+  libraryRevision?: number
   replay?: ReplayState
   waitingSaveError?: string
   settings: RecorderSettings

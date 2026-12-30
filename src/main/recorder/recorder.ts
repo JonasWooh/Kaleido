@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto'
+import type { RecordingLibrary } from '../recording-library'
+import { transportIndex } from './transport-index'
 import { join } from 'node:path'
 import { NoStreamAddressError, StreamOfflineError, StreamUnplayableError, UnsupportedStreamError, type StreamSource } from '../bili/stream'
 import type { RoomBase } from '../bili/room'
@@ -74,13 +77,16 @@ export interface RecorderDeps {
    * is not open. Names a recording's folder when no status read answers, and tells whether anything still hears of a
    * room (see `kept`).
    */
-  openRoom?: (roomId: number) => { anchorName: string; liveStatus?: number } | undefined
+  openRoom?: (roomId: number) => { anchorName: string; liveStatus?: number; title?: string } | undefined
+  library?: Pick<RecordingLibrary, 'record'>
   now?: () => number
   wait?: (ms: number, signal: AbortSignal) => Promise<void>
   stallMs?: number
 }
 
 interface Session {
+  id: string
+  title?: string
   state: RecordingState
   abort: AbortController
   done: Promise<void>
@@ -152,7 +158,7 @@ export class Recorder {
    * What status reads and pushes last said of rooms on the list or waiting, and when: names the rows of rooms not
    * recorded, and the folder of a recording without another read. Rooms neither listed nor waiting are dropped.
    */
-  private readonly seen = new Map<number, { name: string; namedAt: number; live?: number; look: number }>()
+  private readonly seen = new Map<number, { name: string; namedAt: number; title?: string; live?: number; look: number }>()
   /** Looks at the automatic list begun so far: what was seen is dated by it, the clock can stand still between two. */
   private looks = 0
   /** The last look at the automatic list failed (refused, or no network): since which look, and until when it is refused. */
@@ -251,11 +257,13 @@ export class Recorder {
     return this.lookFailed.resumeAt !== undefined ? { resumeAt: this.lookFailed.resumeAt } : {}
   }
   /** Notes what a read or a push said of a room; true when a row would read differently. */
-  private saw(roomId: number, name: string | undefined, live: number | undefined): boolean {
+  private saw(roomId: number, name: string | undefined, live: number | undefined, title?: string): boolean {
     const before = this.seen.get(roomId), now = this.now(), look = this.looks
-    if (!before) { this.seen.set(roomId, { name: name ?? '', namedAt: name ? now : 0, ...(live !== undefined ? { live } : {}), look }); return !!name || live !== undefined }
+    if (!before) { this.seen.set(roomId, { name: name ?? '', title: live === 1 ? title : undefined, namedAt: name ? now : 0, ...(live !== undefined ? { live } : {}), look }); return !!name || live !== undefined }
     const changed = (!!name && name !== before.name) || (live !== undefined && ((live === 1) !== (before.live === 1) || before.live === undefined || before.look < (this.lookFailed?.since ?? -Infinity)))
     if (name) { before.name = name; before.namedAt = now }
+    if (live === 1 && title !== undefined) before.title = title
+    else if (live !== undefined && live !== 1) before.title = undefined
     if (live !== undefined) { before.live = live; before.look = look }
     return changed
   }
@@ -453,7 +461,7 @@ export class Recorder {
     this.checking.delete(roomId)
     this.errors.delete(roomId); this.crowded.delete(roomId); this.ended.delete(roomId)
     if (this.waiting.delete(roomId)) this.saveWaiting()
-    const session: Session = { state: { roomId, name: '', phase: 'connecting', auto, startedAt: this.now(), bytes: 0, ms: 0, files: 0,
+    const session: Session = { id: randomUUID(), state: { roomId, name: '', phase: 'connecting', auto, startedAt: this.now(), bytes: 0, ms: 0, files: 0,
       ...(options.qn !== undefined ? { qn: options.qn } : {}), ...(options.splitMinutes !== undefined ? { splitMinutes: options.splitMinutes } : {}) },
       abort: new AbortController(), done: Promise.resolve(), liveHintUntil: hinted ? this.now() + LIVE_HINT_MS : 0, doneBytes: 0, doneMs: 0, closings: [], options, ...(since !== undefined ? { since } : {}) }
     this.sessions.set(roomId, session)
@@ -464,6 +472,7 @@ export class Recorder {
 
   private finish(session: Session): void {
     const { roomId } = session.state
+    if (session.state.files) this.deps.library?.record({ type: 'finish', showId: session.id, error: session.failure })
     if (this.sessions.get(roomId) === session) this.sessions.delete(roomId)
     if (!this.sessions.size) this.issued.clear()
     // 回看: nothing adds to it now. Stopped by hand or by an error the broadcast goes on, and so may the recording;
@@ -502,14 +511,16 @@ export class Recorder {
     // the shared status read is refused.
     const cached = this.seen.get(roomId), open = this.deps.openRoom?.(roomId)
     let exists: boolean | undefined
-    if (cached?.name && this.now() - cached.namedAt < NAME_FRESH_MS) { state.name = cached.name; exists = true }
+    session.title = open?.title
+    if (cached?.name && this.now() - cached.namedAt < NAME_FRESH_MS) { state.name = cached.name; session.title ||= cached.title; exists = true }
     else if (open?.anchorName) { state.name = open.anchorName; exists = true }
     else {
       try {
         const base = (await unlessStopped(this.deps.rooms([roomId]), signal))?.get(roomId)
         state.name = base?.anchorName ?? ''
+        session.title = base?.title
         exists = !!base
-        if (base && cached) this.saw(roomId, base.anchorName, base.liveStatus)
+        if (base && cached) this.saw(roomId, base.anchorName, base.liveStatus, base.title)
       } catch { state.name = cached?.name ?? '' /* else the folder is named by the room number alone */ }
     }
     // `unsupported`: stream reads in a row that found the room live with nothing this can save, the first at
@@ -596,7 +607,7 @@ export class Recorder {
 
   private capture(session: Session, source: StreamSource): Promise<CaptureResult> {
     const { state } = session, signal = session.abort.signal, settings = this.deps.settings
-    let current = 0, currentMs = 0
+    let current = 0, currentMs = 0, connected = false
     // 回看: this connection's files go behind what was already saved of the same broadcast, by this recording or by
     // one stopped earlier. Another broadcast starts a tape of its own.
     let tape = this.tapes.get(state.roomId)
@@ -628,12 +639,34 @@ export class Recorder {
         }
       },
       // Looked at when the connection ends; until then a failed close must not count as unhandled.
-      closing: (done, path) => { done.catch(() => {}); session.closings.push({ done, path }) },
+      closing: (done, path, kept) => {
+        done.catch(() => {})
+        session.closings.push({ done, path })
+        if (!kept || !this.deps.library) return
+        const number = state.files
+        // Only bytes confirmed by the file, not the recorder's write queue.
+        const registered = (ok: boolean) => this.deps.library!.record({
+          type: 'closed', showId: session.id, number,
+          saved: { bytes: kept.file.written, ms: ok ? kept.ms : 0, index: ok && kept.shift ? transportIndex([kept.shift]) : undefined },
+        })
+        void done.then(() => registered(true), () => registered(false))
+      },
       // A file is told of once picture or sound is in it (see `CaptureDeps.progress`): that is when it counts, when
       // its name is shown, and when the recording is said to have begun. One that never gets there is removed unseen.
       progress: update => {
         if (update.closed) { session.doneBytes += update.bytes; session.doneMs += update.ms; current = 0; currentMs = 0 }
-        else { if (update.opened) { state.files++; state.file = update.path } current = update.bytes; currentMs = update.ms }
+        else {
+          if (update.opened) {
+            state.files++
+            state.file = update.path
+            this.deps.library?.record({ type: 'open', at: this.now(), number: state.files, path: update.path,
+              gap: state.files > 1 && (!connected || update.continuous === false),
+              show: { id: session.id, roomId: state.roomId, name: state.name, title: session.title ?? '',
+                startedAt: state.startedAt, kind: state.auto ? 'auto' : 'manual' } })
+            connected = true
+          }
+          current = update.bytes; currentMs = update.ms
+        }
         state.bytes = session.doneBytes + current; state.ms = session.doneMs + currentMs
         const first = state.phase !== 'recording' && !update.closed
         if (first) { state.phase = 'recording'; state.message = undefined }
@@ -726,7 +759,7 @@ export class Recorder {
         const base = found.get(roomId), current = this.checking.delete(roomId)
         // The name is remembered whatever happened meanwhile: the rows of the list are named by it. The live state only
         // if nothing newer came first: a push since the read was sent says more than the read.
-        if (base && (listed.includes(roomId) || this.waiting.has(roomId)) && this.saw(roomId, base.anchorName, current ? base.liveStatus : undefined)) shown = true
+        if (base && (listed.includes(roomId) || this.waiting.has(roomId)) && this.saw(roomId, base.anchorName, current ? base.liveStatus : undefined, base.title)) shown = true
         if (!current) continue
         // A wait kept from the last run has no name yet: the look that serves it brings one.
         const waited = this.waiting.get(roomId), name = base?.anchorName

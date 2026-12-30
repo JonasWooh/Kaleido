@@ -115,9 +115,10 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     })
   }
   const revealed = []
+  const library = research.withRecorder && new (load('recording-library').RecordingLibrary)(join(dir, 'recordings.sqlite'))
   const recorder = research.withRecorder && load('recorder/service').createRecorderService({
     handle: (channel, fn) => handle(channel, (_event, ...args) => fn(...args)),
-    file: join(dir, 'recorder.json'), videos: dir, ready: Promise.resolve(), streams: proxy, userAgent: 'fixture',
+    library, file: join(dir, 'recorder.json'), videos: dir, ready: Promise.resolve(), streams: proxy, userAgent: 'fixture',
     openRoom: id => rooms.get(id), chooseFolder: async () => {}, reveal: async (path, file) => { revealed.push({ path, file }) },
     rooms: async () => rooms, playInfo: async id => ({ ...rooms.get(id), qn: 10000, qualities: [], urls: [`http://127.0.0.1:${port}/live/${id}`] }),
     send: (name, value) => {
@@ -201,6 +202,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     'player:playback-state': () => views.playbackState(), 'player:playback-mode': (_event, mode) => views.setMode(mode),
     'player:playback-limit': (_event, limit) => views.setLimit(limit),
     'player:sleep': (_event, request, current) => views.setSleep(request, current),
+    'player:recording': (event, id, status) => views.reportRecording(event.sender, id, status),
     'player:mute-all': (_event, restore) => views.muteAll(restore),
     'player:ui-report': (event, state) => { if (round) console.log('ROUND UI',state.roomId,state.phase,state.message ?? ''); return views.report(event.sender, state) },
     'player:command': (event, command) => {
@@ -228,6 +230,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
   try {
     await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve)); port = upstream.address().port
     protocol.handle('kaleido-stream', request => {
+      if (recorder && request.url.startsWith('kaleido-stream://recording/')) return recorder.media(request)
       const id = Number(new URL(request.url).pathname.split('/')[1])
       // 回看, as player-runtime.ts: the recording, read from its files.
       const { parseShiftUrl } = load('recorder/shift'), back = parseShiftUrl(request.url)
@@ -335,7 +338,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       const context = { win, views, ui, host: ui, broadcast, rooms, playback, proxy, popout, overlay, overlayWindow: () => overlayWindow, domHost, popoutChild: () => popoutChild,
         roomConnections, sourceReads, proxyRequests, leases, faults, port, fixture, encoded, setMp4: value => { mp4 = value }, upstreamActive: () => active, checks, dir, built,
         liveReads, hls: hls && { requests: hls.requests, hosts: hlsHosts, log: hlsLog },
-        shift, recorder, revealed, liveTap: read => { tapSource = read },
+        shift, recorder, library, revealed, liveTap: read => { tapSource = read },
         // Every upstream connection so far, and what the page asked of the main process about rooms.
         connections: () => connections, joins: () => joins, joinFlags, wallOnlyCalls, leaveCalls }
       if (autoplay) {

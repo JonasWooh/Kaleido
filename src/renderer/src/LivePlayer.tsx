@@ -1,6 +1,7 @@
 import { EXPIRED_STREAM_STATUS, NO_PICTURE_STATUS, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, type PlayerUiState, type ShiftRate, streamUrl, shiftUrl, shiftListUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
 import { sleepLevel } from '@shared/sleep'
 import type { LiveStatus } from '@shared/types'
+import { loadLibrary, loadHls, teardown, teardownHls, workerEnabled } from './mediaPlayers'
 import type Mpegts from 'mpegts.js'
 import type Hls from 'hls.js'
 import type { HlsConfig } from 'hls.js'
@@ -46,25 +47,6 @@ function readVolume(roomId: number): number {
   } catch { return 0.6 }
 }
 
-const destroyed = new WeakSet<Mpegts.Player>()
-/** Defer out of the library's event stack; destroy already owns unload and detach. */
-function teardown(player: Mpegts.Player): void {
-  if (destroyed.has(player)) return
-  destroyed.add(player)
-  try { player.pause() } catch { /* attachment may not have completed */ }
-  queueMicrotask(() => { try { player.destroy() } catch (error) { console.warn('[player] teardown failed', error) } })
-}
-
-let library: Promise<typeof Mpegts> | undefined
-const loadLibrary = (): Promise<typeof Mpegts> => (library ??= import('mpegts.js').then((m) => m.default))
-
-/**
- * hls.js plays the rooms that only offer HLS. The light build (no subtitles, alternate audio or DRM) reads fMP4 with
- * H.264, H.265 or AV1 and MPEG-TS with H.264. Its UMD file is the one that carries its own worker (a blob, like
- * mpegts.js's); the ES module build would demux on the page's thread. Loaded the first time an HLS room plays.
- */
-let hlsLibrary: Promise<typeof Hls> | undefined
-const loadHls = (): Promise<typeof Hls> => (hlsLibrary ??= import('hls.js/dist/hls.light.min.js').then((m) => m.default))
 /**
  * hls.js's own catch-up stays off: the adaptive controller below keeps the delay, with targets widened to the segment
  * length (`segmentedTargets`). It starts where the proxy's playlist says (the newest segment that starts on a keyframe,
@@ -73,15 +55,6 @@ const loadHls = (): Promise<typeof Hls> => (hlsLibrary ??= import('hls.js/dist/h
 const HLS_FORWARD_SECONDS = 10
 const HLS_CONFIG: Partial<HlsConfig> = { lowLatencyMode: false, liveDurationInfinity: true, liveSyncDurationCount: 2, maxLiveSyncPlaybackRate: 1,
   backBufferLength: 10, maxBufferLength: HLS_FORWARD_SECONDS }
-const stoppedHls = new WeakSet<Hls>()
-/** Stops loading at once; the rest is deferred out of hls.js's event stack, as for mpegts.js. */
-function teardownHls(player: Hls): void {
-  if (stoppedHls.has(player)) return
-  stoppedHls.add(player)
-  try { player.stopLoad() } catch { /* never started */ }
-  queueMicrotask(() => { try { player.destroy() } catch (error) { console.warn('[player] teardown failed', error) } })
-}
-
 /**
  * Codecs beyond H.264 this computer decodes, asked once (they do not change while the app runs). The main process
  * picks an H.265 or AV1 stream only when it is told they work here: Chromium decodes H.265 only with a hardware decoder.
@@ -129,12 +102,6 @@ export const LATENCY: Record<LatencyMode, LatencyTargets & { label: string }> = 
   normal: { label: '标准', target: 1, sync: 1.8, chase: 4 },
   stable: { label: '稳定', target: 2.5, sync: 4, chase: 8 },
 }
-/** Troubleshooting switch: `localStorage['player.worker.v1'] = 'off'` plays on the main thread (read at each connect). */
-const WORKER_KEY = 'player.worker.v1'
-function workerEnabled(): boolean {
-  try { return localStorage.getItem(WORKER_KEY) !== 'off' } catch { return true }
-}
-
 /**
  * The room's live picture, fetched through the main process (`kaleido-stream://`). Nothing is fetched until the user
  * opens it; offline rooms wait and start when the room goes live while it is still open. It lives in the main page,

@@ -1,7 +1,7 @@
 import { isPaying } from './paymentGuard'
 import './styles.css'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
-import { ArrowUpRight, Cctv, CircleAlert, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, RefreshCw, Search, Settings, Sparkles, Sun, Wrench } from '@icons'
+import { ArrowUpRight, Cctv, CircleAlert, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, RefreshCw, Search, Settings, Sparkles, Sun, Video, Wrench } from '@icons'
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
@@ -66,6 +66,7 @@ const UserCardDialog = lazy(() => import('./UserCardDialog').then(m => ({ defaul
 const LoginDialog = lazy(() => import('./LoginDialog').then(m => ({ default: m.LoginDialog })))
 const SettingsDialog = lazy(() => import('./SettingsDialog').then(m => ({ default: m.SettingsDialog })))
 const LedgerPanel = lazy(() => import('./LedgerPanel').then(m => ({ default: m.LedgerPanel })))
+const RecordingPanel = lazy(() => import('./RecordingPanel'))
 const ImportantPanel = lazy(() => import('./ImportantPanel'))
 const HistoryToolsPanel = lazy(() => import('./HistoryToolsPanel').then(m => ({ default: m.HistoryToolsPanel })))
 const FocusNavigation = lazySection(async () => ({ default: (await import('./FocusNavigation')).FocusNavigation }))
@@ -147,6 +148,7 @@ export default function App() {
     setNavigationRequest({ open: false })
     setImportant({ id: ++dialogOpens.current, roomId })
   }, [])
+  const [recordingPanelId, setRecordingPanelId] = useState<number>()
   const [historyToolsId, setHistoryToolsId] = useState<number>()
   /** Focus mode: one room fills the window; the others stay connected but hidden. */
   const [focusRoom, setFocusRoom] = useState<number>()
@@ -811,6 +813,7 @@ export default function App() {
               { label: '消费账本', ariaLabel: '打开消费账本', icon: <ReceiptText size={16}/>, onSelect: () => setLedgerId((current) => current ?? ++dialogOpens.current) },
               { label: '重要消息', ariaLabel: '打开重要消息', note: '提到我、高亮用户和关键词', icon: <Sparkles size={16}/>, onSelect: () => openImportant() },
               { label: '搜索与统计', ariaLabel: '打开本地记录工具', note: '搜索、单场统计和导出', icon: <History size={16}/>, onSelect: () => setHistoryToolsId((current) => current ?? ++dialogOpens.current) },
+              { label: '本地录像', ariaLabel: '打开本地录像', icon: <Video size={16}/>, onSelect: () => setRecordingPanelId(current => current ?? ++dialogOpens.current) },
               { label: '粉丝牌', ariaLabel: '管理粉丝牌', icon: <Medal size={16}/>, onSelect: () => { setCommunitySide('right'); setCommunityTab('medals') } },
               { label: '全部保存本地记录', ariaLabel: '切换本地弹幕记录', note: recordingNote, icon: <Database size={16}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
             ]}><Wrench size={16} aria-hidden/></PopMenu>
@@ -946,6 +949,7 @@ export default function App() {
         {ledgerId !== undefined && <LedgerPanel key={`${selfUid}:${ledgerId}`} uid={selfUid} onClose={() => setLedgerId(undefined)} />}
         {important && <ImportantPanel key={selfUid + '-' + important.id} inbox={inbox} preferences={preferences} name={selfName}
           initialRoom={important.roomId} selfUid={selfUid} onReply={setReplyRoom} onClose={() => setImportant(undefined)} onVisit={openForRecord} onSettings={openFilters}/>}
+        {recordingPanelId !== undefined && <RecordingPanel key={recordingPanelId} onClose={() => setRecordingPanelId(undefined)} />}
         {historyToolsId !== undefined && <HistoryToolsPanel key={historyToolsId} onClose={() => setHistoryToolsId(undefined)} />}
         {settingsId !== undefined && settings && <SettingsDialog key={settingsId} settings={settings} muteUnavailable={muteUnavailable} preferences={preferences} theme={preference} appliedTheme={appliedTheme} palette={palette} onPalette={choosePalette} section={settingsSection} onSettingsChange={setSettings} onTheme={choose} onClose={() => setSettingsId(undefined)} onImported={next => { setSettings(next); updateDisplay(readDisplay()); const theme = localStorage.getItem('themePreference'); choose(theme === 'dark' || theme === 'light' ? theme : 'system'); choosePalette(readPalette()) }} onSave={async (patch,display) => {
           setSettings(await window.api.settings.update(patch))

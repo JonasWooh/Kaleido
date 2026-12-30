@@ -121,6 +121,7 @@ describe('quiet surfaces', () => {
       '--bubble-dark-background': 'ChatItem.tsx', '--bubble-light-image': 'ChatItem.tsx', '--bubble-light-slice': 'ChatItem.tsx',
       '--bubble-light-width': 'ChatItem.tsx', '--bubble-light-background': 'ChatItem.tsx',
       '--self-bubble-bg': 'RoomColumn.tsx', '--self-bubble-fg': 'RoomColumn.tsx', '--chat-font': 'RoomColumn.tsx', '--picker-room': 'DanmakuInput.tsx',
+      '--panel-max-height': 'FloatingPanel.tsx',
       '--medal-accent': 'CommunityPanel.tsx', '--tail': 'FollowEgg.tsx', '--toast-life': 'toasts.tsx',
       '--chip-ratio': 'SuperChatBoard.tsx', '--chip-fill': 'SuperChatBoard.tsx', '--chip-rest': 'SuperChatBoard.tsx', '--chip-duration': 'SuperChatBoard.tsx', '--chip-delay': 'SuperChatBoard.tsx',
       '--ov-bg': 'OverlayApp.tsx', '--ov-font': 'OverlayApp.tsx', '--ov-fade': 'OverlayApp.tsx', '--ov-start': 'OverlayApp.tsx',

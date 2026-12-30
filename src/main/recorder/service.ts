@@ -5,6 +5,9 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { atomicWrite } from '../atomic-file'
 import { IPC } from '../../shared/ipc'
 import { DEFAULT_RECORDER_SETTINGS, MAX_AUTO_RECORD_ROOMS, takesPlace, validAutoRooms, validRecordOptions, validRecordQn, validRecordRoom, validReplaySeconds, validSplitMinutes, validWaitingRooms, type RecordPreview, type RecorderSettings, type RecorderSnapshot, type WaitingRecording } from '../../shared/recorder'
+import { validRecordingId, validRecordingQuery } from '../../shared/recordingLibrary'
+import type { RecordingLibrary } from '../recording-library'
+import { fileState, recordedMedia } from './media'
 import type { StreamProxy } from '../stream-proxy'
 import { ReplayCache } from './replay'
 import { Recorder, type RecorderDeps } from './recorder'
@@ -69,6 +72,7 @@ async function freeBytes(folder: string): Promise<number | undefined> {
 }
 
 interface Options {
+  library?: RecordingLibrary
   handle: (channel: string, fn: (...args: any[]) => unknown) => void
   file: string
   /** The system's videos folder; recordings go to `Kaleido` inside it unless another folder is chosen. */
@@ -96,7 +100,7 @@ interface Options {
 /** A room on the automatic list the status read did not answer for is looked up again no sooner than this. */
 const RELIST_RETRY_MS = 10 * 60_000
 
-export function createRecorderService({ handle, file, videos, send, chooseFolder, reveal, playInfo, rooms, roomsPausedUntil, userAgent, ready, pictured, canonical, openRoom, streams }: Options) {
+export function createRecorderService({ handle, file, videos, send, chooseFolder, reveal, playInfo, rooms, roomsPausedUntil, userAgent, ready, pictured, canonical, openRoom, streams, library }: Options) {
   const store = new RecorderStore(file)
   const loaded = store.load()
   const defaultFolder = join(videos, 'Kaleido')
@@ -109,7 +113,7 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   const shifts = () => replay.timelines(recorder.shifts())
   const snapshot = (): RecorderSnapshot => {
     const liveCheck = recorder.liveCheck(), temporary = replay.state
-    return { ...(waitingSaveError ? { waitingSaveError } : {}), settings: store.get(), folder: folder(), defaultFolder, recordings: recorder.list(), crowded: recorder.waitingForPlace(), finished: recorder.finished(), shifts: shifts(), ...(temporary ? { replay: temporary } : {}),
+    return { ...(library && { libraryRevision: library.revision }), ...(waitingSaveError ? { waitingSaveError } : {}), settings: store.get(), folder: folder(), defaultFolder, recordings: recorder.list(), crowded: recorder.waitingForPlace(), finished: recorder.finished(), shifts: shifts(), ...(temporary ? { replay: temporary } : {}),
       watched: recorder.watched(), ...(liveCheck ? { liveCheck } : {}) }
   }
   // The rooms waiting for their next broadcast are written behind the recorder, which knows them first; a request that
@@ -155,7 +159,7 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
       if (old && recorder.recording(old.roomId)) void replay.close(old.roomId)
       send(IPC.recorderChanged, snapshot())
     },
-    waitingChanged: saveWaiting, pictured, unanswered, roomsPausedUntil, openRoom })
+    waitingChanged: saveWaiting, pictured, unanswered, roomsPausedUntil, openRoom, library })
   /**
    * The room's live state: its own connection's when it is open (no request, and right while the shared status read is
    * refused), else one status read. `null`: the site does not know the room; nothing: it could not be told.
@@ -172,6 +176,24 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   void Promise.all([loaded, ready]).then(() => { recorder.settingsChanged(); return recorder.tick() }).catch(() => {})
 
   handle(IPC.recorderGet, async () => { await loaded; return snapshot() })
+  handle(IPC.recordings, (query: unknown) => {
+    if (!library || !validRecordingQuery(query)) throw Error('无效的录像查询')
+    return library.list(query)
+  })
+  handle(IPC.recordingFiles, (id: unknown, after: unknown) => {
+    if (!library || !validRecordingId(id) || typeof after !== 'number' || !Number.isSafeInteger(after) || after < 0) throw Error('无效的录像')
+    return library.details(id, after)
+  })
+  handle(IPC.findRecordings, async () => {
+    await loaded
+    if (!library) throw Error('无法读取本地录像列表')
+    return library.find(folder())
+  })
+  handle(IPC.recordingReveal, async (id: unknown) => {
+    const item = library && validRecordingId(id) && await library.file(id)
+    if (!item || (await fileState(item)).state !== 'ready') throw Error('录像文件已移动或更改')
+    await reveal(item.path, true)
+  })
   handle(IPC.recorderReplay, async (roomId: unknown, seconds: unknown, expected: unknown) => {
     if (!validRecordRoom(roomId) || (seconds !== 0 && !validReplaySeconds(seconds)) ||
         (expected !== undefined && typeof expected !== 'string')) throw new Error('无效的临时回看设置')
@@ -190,8 +212,12 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   handle(IPC.recorderSaveClip, async (roomId: unknown, tape: unknown) => {
     if (!validRecordRoom(roomId) || typeof tape !== 'string') throw new Error('无效的临时回看')
     await loaded
-    const { path, ms, bytes } = await replay.saveClip(roomId, tape, folder())
+    const room = openRoom?.(roomId), name = replay.state?.name ?? room?.anchorName ?? '', at = Date.now()
+    const { path, ms, bytes, index } = await replay.saveClip(roomId, tape, folder())
     const id = randomUUID()
+    library?.record({ type: 'open', show: { id, roomId, name, title: room?.title ?? '', startedAt: at, kind: 'clip' },
+      at, number: 1, path, gap: false, saved: { ms, bytes, index } })
+    if (library) send(IPC.recorderChanged, snapshot())
     clips.set(id, { roomId, path })
     if (clips.size > 32) clips.delete(clips.keys().next().value!)
     return { id, ms, bytes }
@@ -280,6 +306,7 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   })
 
   return {
+    media: (request: Request) => recordedMedia(request, async (id, playlist) => library?.file(id, playlist)),
     observe: (roomId: number, liveStatus: number | undefined): void => {
       replay.observe(roomId, liveStatus)
       recorder.observe(roomId, liveStatus)
@@ -310,6 +337,7 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
         try { await store.change(({ lastCloseError: _, ...current }) => failure ? { ...current, lastCloseError: failure } : current) }
         catch (error) { errors.push(String(error)) }
       }
+      try { await library?.close() } catch { errors.push('本地录像列表未能关闭') }
       if (errors.length) throw new Error(errors.join('\n'))
     },
     /** Resolves once the stored settings are read. */

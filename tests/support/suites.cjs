@@ -1,4 +1,4 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important', 'live-reply', 'history', 'follow', 'fit', 'hover', 'rooms', 'favorites', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'wall-quality', 'sleep', 'alignment', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'video-loss', 'wake', 'shift', 'shiftlive', 'shifthls', 'shiftspeed', 'seek', 'replay']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important', 'live-reply', 'history', 'follow', 'fit', 'hover', 'rooms', 'favorites', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'wall-quality', 'sleep', 'alignment', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'video-loss', 'wake', 'shift', 'shiftlive', 'shifthls', 'shiftspeed', 'seek', 'replay', 'recordings']
 // Run the design review explicitly.
 exports.onRequest = ['tour']
 
@@ -28,7 +28,9 @@ const helpers = [
 // Each rule names one feature boundary. Overlaps are intentional, e.g. the tape reader
 // supplies preview frames as well as the two real playback formats.
 const source = [
-  [/^main\/recorder\/service\.ts$/, ['startup', 'replay']],
+  [/^main\/recorder\/service\.ts$/, ['startup', 'replay', 'recordings']],
+  [/^main\/(recordings-worker|recording-library|recorder\/(recorder|media|transport-index)|player-view)\.ts$|^shared\/recordingLibrary\.ts$|^renderer\/src\/(Recording(Panel|Player)\.tsx|styles\/recordings\.css)$/, ['recordings']],
+  [/^renderer\/src\/mediaPlayers\.ts$/, ['player', 'hls', 'shift', 'shifthls', 'recordings']],
   [/^main\/(recorder\/(replay|clip)|shared-flv|shared-segments)\.ts$|^renderer\/src\/RecordVideoButton\.tsx$/, ['replay']],
   // Waiting for permissions and returning the keyboard on denial are checked with real wall shortcuts.
   [/^renderer\/src\/(DanmakuInput|WallSend)\.tsx$/, ['interaction', 'player']],
@@ -126,7 +128,7 @@ exports.explicitSuites = file => suitesFor(file, false)
 exports.INTEGRATION_MODULES = ['index', 'archive', 'archive-client', 'archive-worker', 'buffered-archive', 'settings', 'bili/cookies',
   'ledger', 'ledger-db', 'risk-planner', 'risk-worker', 'auto-send', 'sc-reservations', 'payment-consent', 'preferences-files', 'bili/revenue',
   'bili/revenue-api', 'overlay', 'overlay-window', 'layered-window', 'startup', 'player-view', 'player-dom', 'playback', 'stream-proxy', 'popout',
-  'shift-playback', 'recorder/service', 'recorder/capture', 'recorder/shift', 'recorder/flv', 'recorder/fmp4', 'live-tap', 'player-gates']
+  'shift-playback', 'recording-library', 'recordings-worker', 'recorder/service', 'recorder/capture', 'recorder/shift', 'recorder/flv', 'recorder/fmp4', 'live-tap', 'player-gates']
 /**
  * How long one run of a scenario may take inside the integration process. The design review photographs some sixty
  * surfaces; everything else is a check and gets 45 s. 回看 (shift about 55 s) gets twice that. The player suite took
