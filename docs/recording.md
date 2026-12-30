@@ -304,7 +304,7 @@
 
 ## 代码位置
 
-- `src/main/recorder/clip.ts` 固定点击时的完整写入边界，合并连续分段并重建时间，验证见[保存片段](verification-mac.md#12-保存刚才一分钟)。
+- `src/main/recorder/clip.ts` 固定点击时的完整写入边界，合并连续分段并重建时间，[保存刚才一分钟](#保存刚才一分钟)的操作和保留范围见上文。
 - `src/main/recorder/replay.ts` 管理临时回看和滚动清理。`src/main/shared-flv.ts`、`src/main/shared-segments.ts` 复用画面连接和 HLS 分片，`src/main/recorder/shift.ts` 保持分片编号和解码时间连续。
 
 - `src/main/recorder/preview.ts` 和 `ts-preview.ts` 提取 HLS 独立画面，复用 FLV 的解码与缩略图缓存。

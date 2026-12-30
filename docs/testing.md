@@ -42,6 +42,8 @@ bun run dev          # 开发模式手动体验
 
 ## 离屏检查
 
+Windows 离屏场景固定设备缩放为 1，场景仍按指定倍率进行页面缩放。系统显示缩放为 125% 时，原生窗口请求 720 个逻辑像素可能得到 722，页面放大到 200% 后就会落在 361 而非 360 像素。固定设备缩放使各台机器能按相同视口复测断点。应用和 `test:desktop` 仍使用显示器的实际缩放。
+
 临时测量和截图用 `node tests/support/page-probe.cjs test-results/cases.json test-results/results.json`，两份文件放在已有目录里。Node 等待隐藏的 Electron 子进程退出，标准输出和错误直接写入 `results.json.log`，每次使用独立的临时资料目录。直接从 PowerShell 启动 Electron 时，终端可能先退出，脚本再写日志会触发 `EPIPE` 弹窗。
 
 输入是本地测试用例数组，按顺序返回页面表达式的值或异常信息。可选的 `hover` 强制匹配元素进入悬停状态，`zoom` 指定缩放倍数，`capture` 是结果目录下的 PNG 文件名。有用例失败时命令返回非零状态。示例输入如下。
