@@ -49,10 +49,14 @@
   /* Named for what repaints it: the plate under a row's copy and +1 buttons (messages.css). */
   --row-base: var(--surface-1);
   background: var(--row-base);
-  overflow: hidden;
+  /* The header, chat and an expanded draft can exceed even a text-only column.
+     Scroll the column only after the message list reaches its minimum. */
+  overflow: hidden auto;
+  scroll-padding-block: 8px;
   scroll-snap-align: start;
   animation: column-in var(--dur) var(--ease-out);
 }
+.room-column > .event-list { min-height: 48px; }
 .room-column::before {
   content: '';
   position: absolute;
