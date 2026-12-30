@@ -71,6 +71,8 @@ test('styles retain file-based checks and both hover passes without recording vi
 })
 
 test('video controls, seek, capture and shared replay have different scenarios', () => {
+  expect(forChanges(['src/main/recording-library.ts'])).toEqual(['recordings'])
+  expect(forChanges(['src/renderer/src/RecordingPanel.tsx'])).toEqual(['fit', 'hover', 'recordings'])
   expect(forChanges(['src/main/recorder/shift.ts'])).toEqual(['shift', 'shifthls', 'seek'])
   expect(forChanges(['src/main/recorder/capture.ts'])).toEqual(['shift', 'shiftlive', 'shifthls'])
   // 回到最新 from the recording's connection: the tap, the start from it, and the tags both read.
@@ -81,7 +83,7 @@ test('video controls, seek, capture and shared replay have different scenarios',
   expect(forChanges(['src/main/recorder/flv.ts'])).toEqual(['shift'])
   expect(forChanges(['src/main/recorder/fmp4.ts'])).toEqual(['shifthls'])
   expect(forChanges(['tests/flv-fixture.cjs'])).toEqual(['player', 'round', 'hls', 'shift', 'shifthls', 'replay'])
-  expect(forChanges(['src/main/recorder/service.ts'])).toEqual(['startup', 'replay'])
+  expect(forChanges(['src/main/recorder/service.ts'])).toEqual(['startup', 'replay', 'recordings'])
   for (const file of ['recorder/replay', 'recorder/clip', 'shared-segments']) expect(forChanges([`src/main/${file}.ts`])).toEqual(['replay'])
   expect(forChanges(['src/main/shared-flv.ts'])).toEqual(['video-loss', 'replay'])
   expect(forChanges(['src/renderer/src/PlayerSeek.tsx'])).toEqual(['seek'])
@@ -92,7 +94,7 @@ test('video controls, seek, capture and shared replay have different scenarios',
   expect(forChanges(['src/renderer/src/shiftPlayback.ts'])).toEqual(['shift', 'shifthls'])
   // The pictures in the page: every place a room's player goes (player), and the overlay's controls over a picture the
   // main page places (overlay).
-  expect(forChanges(['src/main/player-view.ts'])).toEqual(['player', 'alignment', 'overlay', 'wake', 'shift', 'shifthls'])
+  expect(forChanges(['src/main/player-view.ts'])).toEqual(['player', 'alignment', 'overlay', 'wake', 'shift', 'shifthls', 'recordings'])
   expect(forChanges(['src/renderer/src/latencyController.ts'])).toEqual(['player', 'alignment'])
   expect(forChanges(['src/renderer/src/AlignmentForm.tsx'])).toEqual(['fit', 'hover', 'alignment'])
   expect(forChanges(['src/renderer/src/PlayerSurfaceRemote.tsx'])).toEqual(['fit', 'hover', 'player', 'overlay'])

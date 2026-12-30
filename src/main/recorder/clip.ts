@@ -4,10 +4,11 @@ import { fileStamp, MIN_RECORD_FREE_BYTES, roomFolderName, type ReplaySeconds } 
 import { FlvRemuxer, KEYFRAME_SLOTS } from './flv'
 import { advanceFragments, Fmp4Rebase, trackTimescales } from './fmp4'
 import { PartFile } from './part'
+import { transportIndex, type TransportIndex } from './transport-index'
 import { follows, shiftBytes, ShiftPart, type ShiftStart } from './shift'
 
 interface ClipRange { start: ShiftStart; last: number; ms: number }
-export interface ClipFile { path: string; ms: number; bytes: number }
+export interface ClipFile { path: string; ms: number; bytes: number; index?: TransportIndex }
 
 /**
  * Take the same preceding independent picture a seek would show. This keeps
@@ -132,7 +133,8 @@ export async function writeClip(source: readonly ShiftPart[], range: ClipRange, 
       }
       await file.close()
     }
-    return { path: file.path, ms, bytes: file.written }
+    const index = transportIndex(parts, start.at)
+    return { path: file.path, ms, bytes: file.written, ...(index ? { index } : {}) }
   } catch (error) {
     await file.close().catch(() => {})
     await rm(file.path, { force: true })

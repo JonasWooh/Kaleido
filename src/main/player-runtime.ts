@@ -24,6 +24,7 @@ interface Options {
   openRooms: () => number[]
   /** 回看: the files saved of a room's broadcast, if any can be looked back into. */
   shift: (roomId: number, tape: string) => ShiftSource | undefined
+  media: (request: Request) => Promise<Response>
   timelines: () => ShiftTimeline[]
   /** 回看: told of the broadcast (by when it began) each time a room's stream is found for playing. */
   broadcast?: (roomId: number, liveTime: number | undefined) => void
@@ -32,7 +33,7 @@ interface Options {
 }
 
 /** Playing sessions, stream ownership and the protocol share one lifetime. */
-export function createPlayerRuntime({ handle, sessionReady, settings, room, openRooms, shift, timelines, broadcast, liveTap }: Options) {
+export function createPlayerRuntime({ handle, sessionReady, settings, room, openRooms, shift, media, timelines, broadcast, liveTap }: Options) {
   const playerView = new PlayerViewService({ room, openRooms,
     publish: state => { for (const win of uiWindows()) win.webContents.send(IPC.playerViewChanged, state) },
     publishPlayback: state => { for (const win of uiWindows()) win.webContents.send(IPC.playbackChanged, state) },
@@ -54,6 +55,10 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, open
   handleWithEvent(IPC.playerUiState, (_event, roomId?: number) => ({ ok: true, data: playerView.uiState(roomId) }))
   handle(IPC.playbackState, () => playerView.playbackState())
   handle(IPC.playbackSleep, (request: unknown, current: unknown) => playerView.setSleep(request, current))
+  handleWithEvent(IPC.playbackRecording, (event, id: unknown, status: unknown) => {
+    playerView.reportRecording(event.sender, id, status)
+    return { ok: true, data: undefined }
+  })
   handle(IPC.playbackMuteAll, (restore?: boolean) => playerView.muteAll(restore))
   handle(IPC.playbackMode, async (mode: PlaybackMode) => {
     await sessionReady
@@ -140,6 +145,7 @@ export function createPlayerRuntime({ handle, sessionReady, settings, room, open
   })
   protocol.handle(STREAM_SCHEME, async (request) => {
     await sessionReady
+    if (request.url.startsWith(`${STREAM_SCHEME}://recording/`)) return media(request)
     const back = parseShiftUrl(request.url)
     if (!back) return streams.handle(request)
     return recordings.answer(back, request.signal)

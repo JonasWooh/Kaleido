@@ -15,7 +15,7 @@ export default defineConfig(({ command }) => {
     main: {
       build: {
         // `boot` is the package's entry (package.json `main`); it loads `index`, from here or from a downloaded code bundle.
-        rollupOptions: { input: { boot: resolve('src/main/boot.ts'), index: resolve('src/main/index.ts'), 'archive-worker': resolve('src/main/archive-worker.ts'), 'risk-worker': resolve('src/main/risk-worker.ts') } },
+        rollupOptions: { input: { boot: resolve('src/main/boot.ts'), index: resolve('src/main/index.ts'), 'archive-worker': resolve('src/main/archive-worker.ts'), 'risk-worker': resolve('src/main/risk-worker.ts'), 'recordings-worker': resolve('src/main/recordings-worker.ts') } },
         minify: true,
         sourcemap,
         // @laplace.live/ws is ESM-only; bundle it into the CJS main output instead of requiring it at runtime.

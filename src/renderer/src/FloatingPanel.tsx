@@ -47,7 +47,7 @@ function savePosition(key: string, position: SavedPosition): void {
  * A non-modal window inside the app: the page behind stays usable, the title bar drags it, and it closes from its
  * close button (or Esc while focus is inside). It shares `ModalHandle` so content can close it the same way as a Modal.
  */
-export function FloatingPanel({ ref, actions, className, title, subtitle, titleId, storageKey, anchor, canClose = () => true, closeDisabled, onClose, children }: {
+export function FloatingPanel({ ref, actions, className, title, subtitle, titleId, storageKey, anchor, minVisible = MIN_VISIBLE, canClose = () => true, closeDisabled, onClose, children }: {
   ref?: Ref<FloatingPanelHandle>
   actions?: Ref<FloatingActions>
   /** Classes of the scrolling body (for example `revenue-modal`). */
@@ -59,6 +59,8 @@ export function FloatingPanel({ ref, actions, className, title, subtitle, titleI
   storageKey: string
   /** The button that opened it; used until the user has dropped this panel somewhere. Without it the panel centers. */
   anchor?: DOMRect
+  /** Space to keep in view on drag and resize, including the bottom margin. */
+  minVisible?: number
   /** For example `false` while a payment is in flight. */
   canClose?: () => boolean
   closeDisabled?: boolean
@@ -84,9 +86,9 @@ export function FloatingPanel({ ref, actions, className, title, subtitle, titleI
   const clamp = useCallback((value: Position, width = panel.current?.offsetWidth ?? 0): Position => {
     const x = Math.round(Math.min(Math.max(MARGIN, value.x), Math.max(MARGIN, innerWidth - width - MARGIN)))
     return 'y' in value
-      ? { x, y: Math.round(Math.min(Math.max(MARGIN, value.y), Math.max(MARGIN, innerHeight - MIN_VISIBLE))) }
-      : { x, bottom: Math.round(Math.min(Math.max(MARGIN, value.bottom), Math.max(MARGIN, innerHeight - MIN_VISIBLE))) }
-  }, [])
+      ? { x, y: Math.round(Math.min(Math.max(MARGIN, value.y), Math.max(MARGIN, innerHeight - minVisible))) }
+      : { x, bottom: Math.round(Math.min(Math.max(MARGIN, value.bottom), Math.max(MARGIN, innerHeight - minVisible))) }
+  }, [minVisible])
   const place = useCallback((value: Position) => {
     positionRef.current = value
     setPosition(value)
@@ -197,10 +199,11 @@ export function FloatingPanel({ ref, actions, className, title, subtitle, titleI
   const vertical = position && 'bottom' in position
     ? { top: 'auto', bottom: position.bottom, maxHeight: `calc(100vh - ${position.bottom + MARGIN}px)` }
     : { top: position?.y ?? 0, maxHeight: `calc(100vh - ${(position?.y ?? 0) + MARGIN}px)` }
+  const bounds = { ...vertical, '--panel-max-height': vertical.maxHeight }
   return createPortal(
     <div ref={panel} role="dialog" inert={closing} aria-modal="false" aria-labelledby={titleId}
       className={`floating-panel${closing ? ' closing' : ''}${dragging ? ' dragging' : ''}`}
-      style={{ left: position?.x ?? 0, visibility: position ? undefined : 'hidden', transformOrigin: origin, ...vertical }}
+      style={{ left: position?.x ?? 0, visibility: position ? undefined : 'hidden', transformOrigin: origin, ...bounds }}
       onPointerDownCapture={raise} onFocusCapture={raise}
       onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); requestClose() } }}>
       <header className="floating-head" onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={event => endDrag(event, true)}

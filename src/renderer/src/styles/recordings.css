@@ -1,0 +1,58 @@
+/* List and parts share a single column so a narrow window keeps the same
+   order. The close button and active video stay outside the scrolling list. */
+.floating-panel:has(> .recording-panel) { width: min(660px, calc(100vw - 16px)); }
+.recording-panel, .recording-browser:not([hidden]), .recording-summary { display: flex; flex-direction: column; gap: 8px; }
+.recording-panel { padding: 12px; max-height: min(640px, 76vh); }
+.recording-browser:not([hidden]) { min-height: 160px; }
+.recording-panel small, .recording-by, .recording-pages, .recording-note { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.recording-search, .recording-heading, .recording-footer, .recording-pages, .recording-row, .recording-by,
+.recording-part, .recording-play, .recording-file, .recording-footer .text-btn { display: flex; align-items: center; gap: 8px; }
+.recording-search, .recording-footer, .recording-file { flex-wrap: wrap; }
+.recording-search { margin-top: 0; }
+.recording-search label { position: relative; display: flex; flex: 1 1 180px; min-width: 0; }
+.recording-search label svg { position: absolute; left: 10px; top: 8px; color: var(--text-3); pointer-events: none; }
+.recording-search input { height: 30px; font-size: 13px; padding: 0 8px; }
+.recording-search input[type=search] { padding-left: 32px; }
+.recording-search input[type=date] { flex: none; width: 148px; color: var(--text-2); }
+.recording-search .icon-btn { justify-content: center; }
+.recording-search .text-btn, .recording-footer .text-btn { height: 30px; min-height: 30px; padding-block: 0; font-size: 12px; }
+.recording-footer .hint { min-width: 100px; flex: 1; }
+.recording-pages { flex: none; justify-content: center; }
+.recording-heading { flex: none; align-items: flex-start; }
+.recording-panel > .recording-player, .recording-footer, .recording-search { flex: none; }
+.recording-heading > button, .recording-row > svg, .recording-part > button.icon-btn, .recording-play > svg { flex: none; }
+.recording-list { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; min-height: 80px; }
+.recording-list .hint { margin: 32px 8px; text-align: center; }
+.recording-row, .recording-play { width: 100%; min-width: 0; padding: 10px 8px; border: none; border-radius: var(--radius-sm);
+  background: transparent; text-align: left; font-size: 13px; line-height: 20px; color: var(--text); }
+.recording-row > svg, .recording-play > svg { color: var(--text-3); }
+.recording-row:hover:not(:disabled), .recording-play:hover:not(:disabled) { background: var(--surface-2); }
+.recording-list button:focus-visible { outline-offset: -2px; }
+.recording-summary, .recording-play > span { min-width: 0; flex: 1; gap: 2px; }
+.recording-by { flex-wrap: wrap; row-gap: 2px; }
+.recording-by time { margin-left: auto; }
+.recording-by strong { font-size: 14px; max-width: 48%; font-weight: 600; color: var(--text); }
+.recording-by strong, .recording-title, .recording-filename { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.recording-title { font-size: 13px; }
+.recording-heading .recording-title { white-space: normal; overflow-wrap: anywhere; max-height: 60px; line-height: 20px; overflow-y: auto; }
+.recording-note { flex: none; overflow-wrap: anywhere; max-height: 60px; line-height: 20px; overflow-y: auto; }
+.recording-warning, .recording-note.error { color: var(--danger-text); }
+.recording-active, .recording-part[aria-current] b, .recording-part[aria-current] svg { color: var(--accent); }
+.recording-part { padding-right: 6px; border-radius: var(--radius-sm); }
+.recording-part[aria-current] { background: var(--accent-soft); }
+.recording-part[aria-current] .recording-play:hover { background: var(--accent-soft); }
+.recording-play:disabled { opacity: 1; cursor: default; color: var(--text-2); }
+.recording-file { row-gap: 2px; }
+.recording-file small { margin-left: auto; }
+.recording-panel .recording-filename { color: var(--text-3); }
+.recording-player { text-align: center; scroll-margin-block: 4px; }
+.recording-player video:not([hidden]) {
+  display: block; width: 100%; height: clamp(112px, 76vh - 200px, 312px);
+  max-height: calc(var(--panel-max-height) - 88px); object-fit: contain; background: #000; border-radius: var(--radius-sm);
+}
+.recording-player .error { margin: 12px; font-size: 13px; }
+
+@media (max-height: 560px) {
+  .recording-list { min-height: 60px; }
+  .recording-heading .recording-title, .recording-note { max-height: 40px; }
+}

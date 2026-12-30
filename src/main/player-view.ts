@@ -1,5 +1,6 @@
 import type { WebContents } from 'electron'
 import { uiWindows, type UiWindow } from './layered-window'
+import { validRecordingId } from '../shared/recordingLibrary'
 import { IPC } from '../shared/ipc'
 import type { PlaybackMode, PlaybackState, PlayerSurfaceResult, PlayerSurfaceSpec, PlayerViewState, PlayerUiState, PlayerCommand } from '../shared/player'
 import type { RoomInfo } from '../shared/types'
@@ -37,6 +38,7 @@ export class PlayerViewService {
   private sleepSequence = 0
   private sleepTimeout?: ReturnType<typeof setTimeout>
   private sleepPaused = new Set<number>()
+  private recording?: PlaybackState['recording']
   private fadeUntil?: number
   /** The page that plays every room, once it has said so (player-dom.ts); nothing plays without one. */
   private dom?: WebContents
@@ -44,6 +46,7 @@ export class PlayerViewService {
   setDomHost(contents: WebContents | undefined): void {
     if (!this.dom && !contents) return
     this.surfaces.clear()
+    this.recording = undefined
     this.reset()
     this.dom = contents
   }
@@ -73,12 +76,32 @@ export class PlayerViewService {
     for (const win of uiWindows()) if (win !== mainWindow && !win.isDestroyed())
       win.webContents.send(IPC.playerTimelinesChanged, timelines)
   }
+  /** One local player, no room, stream lease or slot in the monitor. A pause
+   * or a manual selection retires the old source. Continuous parts share the same ID. */
+  reportRecording(sender: WebContents, id: unknown, status: unknown): void {
+    if (this.disposed || sender !== this.dom || !validRecordingId(id)) return
+    if (status === 'paused') {
+      if (this.recording?.id !== id) return
+      this.recording = undefined
+    } else {
+      if (status !== 'sound' && status !== 'quiet') return
+      if (this.recording?.id === id && this.recording.status === status) return
+      this.recording = { id, status }
+    }
+    this.publishPlayback()
+  }
+  private get restoreSound(): boolean {
+    if (!this.recording) return this.policy.canRestoreSound
+    return (this.policy.canRestoreSound || this.recording?.status === 'held') &&
+      this.recording?.status !== 'sound' && !this.policy.snapshot().listening.length
+  }
   playbackState(): PlaybackState {
     const policy = this.policy.snapshot()
     return { ...(this.sleep ? { sleep: { ...this.sleep } } : {}),
       ...(this.referenceRoom !== undefined ? { referenceRoom: this.referenceRoom } : {}),
+      ...(this.recording ? { recording: this.recording } : {}),
       ...(this.sleepPaused.size ? { sleepPaused: [...this.sleepPaused] } : {}),
-      mode: policy.mode, limit: this.policy.limit, canRestoreSound: this.policy.canRestoreSound, soloRoom: this.policy.soloRoom, revision: this.revision, rooms: [...this.sessions.values()].map(s => ({
+      mode: policy.mode, limit: this.policy.limit, canRestoreSound: this.restoreSound, soloRoom: this.policy.soloRoom, revision: this.revision, rooms: [...this.sessions.values()].map(s => ({
       roomId: s.roomId, title: this.deps.room(s.roomId)?.anchorName || `直播间 ${s.roomId}`,
       playing: policy.playing.includes(s.roomId), listening: policy.listening.includes(s.roomId),
       ...(s.requested && livePicture(s.ui) ? { canAlign: true } : {}),
@@ -132,6 +155,7 @@ export class PlayerViewService {
     this.sleep = undefined
     if (timer.action === 'mute') { this.muteAll(); return }
     // One admission change. Pausing room by room lets each free slot start a waiting tile before the next pause.
+    if (this.recording) this.recording = { ...this.recording, status: 'stop' }
     this.sleepPaused = new Set(this.deps.openRooms?.() ?? [])
     for (const session of this.sessions.values()) {
       const { roomId } = session
@@ -144,11 +168,14 @@ export class PlayerViewService {
     this.applyPolicy()
   }
   toggleMuteAll(): void {
-    if (!this.disposed) this.muteAll(this.policy.canRestoreSound && this.policy.soloRoom === undefined)
+    if (!this.disposed) this.muteAll(this.restoreSound && this.policy.soloRoom === undefined)
   }
   muteAll(restore = false): void {
-    if (restore === true) this.policy.restoreSound()
-    else if (restore === false) {
+    if (restore === true) {
+      this.policy.restoreSound()
+      if (this.recording?.status === 'held') this.recording = { ...this.recording, status: 'sound' }
+    } else if (restore === false) {
+      if (this.recording?.status === 'sound') this.recording = { ...this.recording, status: 'held' }
       for (const session of this.sessions.values()) session.resumeSound = false
       this.policy.muteAll()
     } else return
