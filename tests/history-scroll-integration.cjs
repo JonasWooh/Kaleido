@@ -31,12 +31,13 @@ module.exports = async ({ ui, data, send, win, image }) => {
       list.dispatchEvent(new WheelEvent('wheel',{deltaY:-40,bubbles:true}));list.scrollTop=0;
       const row=list.querySelector('[data-event-id]');return {id:row.dataset.eventId,top:row.getBoundingClientRect().top}})()`)
     await until(() => !!releasePage, 'upward scroll requests the next history page')
-    await ui.wait('document.querySelector(".history-skeleton")')
+    await ui.wait('document.querySelector(".history-more[aria-busy=true]")')
     await ui.frames()
+    assert.equal(await ui.evaluate('!!document.querySelector(".history-skeleton")'), false, 'loading a page leaves existing rows readable')
     const loadingTop = await ui.evaluate(`document.querySelector('[data-event-id="${anchor.id}"]').getBoundingClientRect().top`)
     assert(Math.abs(loadingTop - anchor.top) < 2, 'the loading indicator does not move the message being read')
     releasePage()
-    await ui.wait(`document.querySelector('[data-event-id=scroll-${2300 - page * 100}]') && !document.querySelector('.history-skeleton')`)
+    await ui.wait(`document.querySelector('[data-event-id=scroll-${2300 - page * 100}]') && !document.querySelector('.history-more[aria-busy=true]')`)
     await ui.frames()
     const after = await ui.evaluate(`(()=>{const list=document.querySelector('.event-list'),row=document.querySelector('[data-event-id="${anchor.id}"]');
       return {top:row.getBoundingClientRect().top,scroll:list.scrollTop,count:list.querySelectorAll('[data-event-id]').length}})()`)
