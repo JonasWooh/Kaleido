@@ -6,7 +6,13 @@ const { until } = require('../support/ui.cjs')
 const { hoverAudit } = require('../support/hover.cjs')
 const shot = require('../support/shots.cjs')
 
-module.exports = async ({ ui, views, dir, win, built, revealed, library, roomConnections }) => {
+module.exports = async fixture => {
+  const page = fixture.win.webContents
+  const zoom = page.getZoomFactor()
+  try { await exercise(fixture) } finally { page.setZoomFactor(zoom) }
+}
+
+async function exercise({ ui, views, dir, win, built, revealed, library, roomConnections }) {
   const api = code => ui.evaluate(`window.api.recorder.${code}`)
   const data = () => api('get()')
   const list = (text = '') => library.list({ text })
