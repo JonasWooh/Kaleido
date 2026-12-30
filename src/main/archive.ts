@@ -23,6 +23,9 @@ const SEARCH_PAGE = 50
 const MAX_CONTEXT = 60
 /** Fewer removed records than this are never worth a pass over the search index. */
 const TIDY_MIN = 20_000
+/** Keep the span (including holes). Separate aggregates let SQLite use the
+ * two ends of the rowid tree. Putting both in one SELECT scans every row. */
+export const SEQUENCE_SPAN = 'SELECT COALESCE((SELECT MAX(seq) FROM events) - (SELECT MIN(seq) FROM events) + 1, 0) AS n'
 /**
  * Search reads the index newest first in stretches of sequence numbers, starting with this many; a stretch that was
  * quick makes the next one twice as long. Room and type are checked inside SQLite, so a common word in a small room
@@ -553,8 +556,9 @@ export class ArchiveStore {
     const db = this.database()
     if (!this.tidying) {
       const debt = Number(db.prepare('SELECT removed FROM index_debt WHERE id = 1').get()?.removed ?? 0)
-      const span = Number(db.prepare('SELECT COALESCE(MAX(seq) - MIN(seq) + 1, 0) AS n FROM events').get()?.n ?? 0)
-      if (debt < TIDY_MIN || debt < span / 10) return false
+      if (debt < TIDY_MIN) return false
+      const span = Number(db.prepare(SEQUENCE_SPAN).get()?.n ?? 0)
+      if (debt < span / 10) return false
       // Far more steps than the clean-up needs (under 100 at 300 thousand records): a stop for a pass that would
       // otherwise go on with the small merges every newly saved record leaves to do.
       this.tidying = { steps: 200 + Math.ceil(span / 500) }
