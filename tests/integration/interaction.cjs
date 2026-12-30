@@ -566,8 +566,11 @@ exports.run = async ({ ui, win, send, data, join }) => {
     handle('room:send-config', () => config)
     const press = (key, code) => ui.evaluate(`!document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',code:'${code}',bubbles:true,cancelable:true}))`)
     assert.equal(await press('t', 'KeyT'), true)
-    await ui.wait('document.activeElement.matches(".wall-send.is-floating")')
-    assert.equal(await press('Delete', 'Delete'), false, 'pending config protects the tile while the field loads')
+    const pendingField = selected + ' .wall-send.is-floating textarea'
+    await ui.wait(`document.activeElement.matches('${pendingField}')`)
+    await ui.fill(pendingField, '等权限时输入', 'HTMLTextAreaElement')
+    assert.equal(await press('Delete', 'Delete'), false, 'Delete belongs to the editable draft until permissions arrive')
+    assert.ok(await ui.evaluate(`document.querySelector('${selected} .wall-send .send-btn').disabled`))
     allow({ canSend: false, maxLength: 20, reason: '登录后才能发送弹幕' })
     await ui.wait('document.activeElement.matches(".wall-send.is-floating[data-blocked]")')
     assert.equal(await press('Delete', 'Delete'), true, 'the guest explanation gives Delete back to the wall')
@@ -576,6 +579,8 @@ exports.run = async ({ ui, win, send, data, join }) => {
     await escape('document.body')
     await ui.wait('!document.querySelector(".app.is-wall")')
     await ui.wait('document.querySelector("[data-event-id=wall-asleep]")', 'a sleeping column catches up after the wall exits')
+    await ui.wait(`document.querySelector('${field(457)}').value==='等权限时输入'`)
+    assert.deepEqual(data.sentDanmaku.slice(sent), ['另一栏正常发送'])
   } finally {
     // The fixture removes its own channels; `room:refresh` was added here.
     ipcMain.removeHandler('room:refresh')
