@@ -248,6 +248,10 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
   let rebase: Fmp4Rebase | undefined, previousMs = 0
   // 回看: where each segment lies in the current file, and where that file's zero lies counted from this connection's first picture.
   let shift: ShiftPart | undefined, offset = 0
+  // A reader can cross a split only once the first independent segment is
+  // on disk. A small segment might otherwise sit behind the byte/time batch
+  // until two more playlists arrive. Keep batching all later segments.
+  const firstEntryPending = (): boolean => !!shift && shift.keyAt.length > 0 && shift.keyAt[0] >= shift.written
   const finish = (): void => {
     if (!part) return
     saved += partMs
@@ -362,7 +366,10 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
         if (!part) begin(bytes, segment, split && continuous === true)
         else add(bytes, segment.seconds, segment.keyframe)
         lastNew = now()
-        if (part!.due) { await part!.flush(); deps.progress({ path: part!.path, bytes: part!.taken, ms: partMs }) }
+        if (part!.due || firstEntryPending()) {
+          await part!.flush()
+          deps.progress({ path: part!.path, bytes: part!.taken, ms: partMs })
+        }
       }
       if (signal.aborted) { end = 'stopped'; break }
       if (list.ended) break

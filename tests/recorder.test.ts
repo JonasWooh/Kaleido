@@ -372,6 +372,30 @@ test('100 manifest and 100 segment reads leave no listener on the session', asyn
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
+test('HLS exposes the first playable segment of each file before waiting for the next playlist', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-hls-open-'))
+  try {
+    // A small 1 s segment can arrive just before the file's first timed flush.
+    // Waiting for the third would leave the previous file as the live edge for 3 s.
+    let sequence = 0, now = 1000
+    const parts: ShiftPart[] = [], samples: [number, boolean, number][] = []
+    const run = captureDeps(dir, async url => {
+      if (!url.endsWith('/list')) return new Response(Uint8Array.of(sequence))
+      sequence++
+      return new Response(`#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:${sequence}\n#EXTINF:1,\n#EXT-BILI-AUX:x|${sequence % 2 ? 'K' : 'P'}|x\n${sequence}.ts\n${sequence === 4 ? '#EXT-X-ENDLIST' : ''}`)
+    }, { now: () => now, splitMs: 2000, shift: part => parts.push(part), wait: async () => {
+      const part = parts.at(-1)!
+      samples.push([parts.length, part.playable, part.written])
+      now += 999
+    } })
+    const result = await captureHls(['https://test/list'], 'ts', run.deps, new AbortController().signal)
+    await Promise.all(run.closings)
+    expect(result).toMatchObject({ end: 'ended', ms: 4000 })
+    expect(samples).toEqual([[1, true, 1], [1, true, 1], [2, true, 1]])
+    expect(run.paths.map(path => [...readFileSync(path)])).toEqual([[1, 2], [3, 4]])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
 test('HLS playback restores timestamps at ordinary splits, starts fresh on new maps and decoder resets, and leaves files unchanged', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-hls-clock-'))
   try {
