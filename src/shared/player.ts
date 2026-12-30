@@ -200,6 +200,8 @@ export interface StreamInfo {
  * at once, and is then given the same quality over HLS, or told `soundOnly`. Not a failure of the connection.
  */
 export const NO_PICTURE_STATUS = 415
+/** Every live FLV candidate refused its already expired URL. One ordinary retry can run immediately. */
+export const EXPIRED_STREAM_STATUS = 410
 export type StreamCodec = 'avc' | 'hevc' | 'av1'
 export type StreamCodecPreference = 'auto' | StreamCodec
 export interface StreamAttemptOptions {

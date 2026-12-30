@@ -223,6 +223,14 @@ bun tests/research/video-in-dom.cjs e3 --local --unseen --streams=4 --scenario=w
 
 每次日志的 `Wall` 行含各房间起播请求、按实际送出字节计算的带宽、首帧、解码像素率、帧间隔统计、掉帧、停顿、抽样黑帧和切换耗时。脚本同时核对各阶段连接数。像素率反映解码工作量，不能据此推算硬解利用率或续航。
 
+### 多路弱网起播
+
+`bun run test:integration -- --suite=weak-start` 使用本地 HTTP 上游、真实 FLV 解码和离屏监控室，不访问外网。先打开一次健康流，单列首次加载播放器的开销。每轮重新进房、点击监控室并等各自画面提交且可见，检查稳态每房一条连接。退出关闭后，代理连接、视频节点和上游请求都应归零。
+
+- `KALEIDO_WEAK_ROOMS` 选 1–6 路，默认 6。`KALEIDO_WEAK_ROUNDS` 选 1–50 轮，默认 1，逐轮反转顺序。`KALEIDO_UI_SHOTS` 设为单独的输出目录，保留 `cold.jsonl`、`samples.jsonl`，同一目录会追加数据。
+- `KALEIDO_WEAK_CASES` 用英文逗号选场景，默认全选。`healthy` 正常、`headers` 首路迟迟不回、`body` 只回响应头、`third` 到第三条才快、`expired` 所有签名到期、`denied` 只有第一条拒绝、`offline` 下播、`shared` 备用线路争用同一上游、`cancel` 起播中关房。`cached` 等短缓存里的签名过期，`repeat` 连续两次过期，`mixed` 保持正在收听的原连接，其他房间同时遇到前述不同故障。
+- 主进程按请求记录每条线路的发起、响应、首包送出和关闭时刻。备用峰值为各房间同时活动请求数各自减一再求和的最大值。渲染进程另用点击到视频帧回调的预期显示时间已到且播放器可见的时间衡量首帧，不跨进程相减。对照先看健康线路，再看退化场景。样本少于 30 次整墙起播时不报告整墙 P95。
+
 ### 百万条记录与连续播放
 
 `KALEIDO_IDLE_SECONDS=43200 bun run test:integration -- --suite=idle-watch` 实等 12 小时。只跑 `idle-watch` 时默认一分钟。预热后不打开房间，每十分钟采样堆、DOM、监听器、进程和定时器，最后重开房间检查能否交互与关闭。设置 `KALEIDO_UI_SHOTS` 指定独立结果目录，采样保存在 `samples.jsonl`。测试进程主动请求回收，读数用于比较保留的对象。
