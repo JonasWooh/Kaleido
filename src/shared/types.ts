@@ -4,7 +4,7 @@ import type { CommunityUser, FollowingList, FollowingPage, InteractionNotice, Me
 import type { LotteryState } from './lottery'
 import type { RecordingDetails, RecordingPage, RecordingQuery, RecordingScan } from './recordingLibrary'
 import type { RecordOptions, RecordPreview, RecorderSnapshot, ReplaySeconds, SavedClip, ShiftTimeline } from './recorder'
-import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
+import type { HistoryContext, HistoryExportOptions, HistoryExportState, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice, RecentNotice } from './live'
 import type {
@@ -632,6 +632,9 @@ export interface BiliApi {
     sessions(roomId: number): Promise<HistorySession[]>
     /** Asks where to save; resolves with the saved path and row count, or null if cancelled. */
     exportFile(options: HistoryExportOptions): Promise<{ path: string; count: number } | null>
+    exportState(): Promise<HistoryExportState | null>
+    onExportChanged(listener: (state: HistoryExportState | null) => void): () => void
+    cancelExport(id: number): Promise<boolean>
     /**
      * Records a limit of `days` for every room would remove now, of the rooms that follow it (not those with a limit of
      * their own). null while the records' folder is not reachable: the limit reaches them later, and they cannot be

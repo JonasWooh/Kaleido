@@ -108,7 +108,8 @@ test('the main entry, preload, compiled main modules and renderer logic each run
   for (const file of ['src/main/index.ts', 'src/preload/index.ts', 'src/shared/ipc.ts', 'src/main/app-lifecycle.ts', 'src/main/settings.ts', 'src/main/data-ipc.ts']) {
     expect(forChanges([file]), file).toContain('startup')
   }
-  expect(forChanges(['src/main/archive-worker.ts'])).toEqual(['storage'])
+  for (const file of ['src/main/archive-worker.ts', 'src/main/archive-export.ts']) expect(forChanges([file])).toEqual(['storage', 'history-export'])
+  expect(forChanges(['src/renderer/src/HistoryToolsPanel.tsx'])).toEqual(['history-export', 'fit', 'hover'])
   expect(forChanges(['src/main/ledger.ts'])).toEqual(['storage', 'payment'])
   expect(forChanges(['src/main/auto-send.ts'])).toEqual(['chat'])
   expect(forChanges(['src/main/risk-worker.ts'])).toEqual(['storage', 'chat'])

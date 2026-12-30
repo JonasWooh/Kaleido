@@ -140,6 +140,9 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     // folder is not connected); each request is kept, with everything it passed.
     'history:expired-count': (...asked) => { (data.expiredCounts ??= []).push(asked); if (data.expiredCount instanceof Error) throw data.expiredCount; return data.expiredCount === undefined ? 0 : data.expiredCount },
     'history:context': (id, seq, around) => data.historyContext?.(id, seq, around) ?? { events: [], hitId: '', before: seq },
+    'history:export-state': () => data.getExport?.() ?? null,
+    'history:export': options => data.exportFile(options),
+    'history:export-cancel': id => data.cancelExport(id),
     'history:sessions': roomId => data.historySessions?.(roomId) ?? [],
     'player:attach': () => [], 'player:detach': () => {}, 'player:view-state': () => undefined,
     'player:ui-state': () => undefined, 'popout:state': () => ({ open: false }),

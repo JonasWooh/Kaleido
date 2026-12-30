@@ -9,6 +9,7 @@ const event = (id, roomId = 1) => ({ kind: 'system', roomId, id: `e${id}`, ts: 1
 module.exports = async ({ dir, built }) => {
 const { CookieJar } = require(join(built, 'main/bili/cookies.js'))
 const { ArchiveStore, writeExportChunk, SEQUENCE_SPAN } = require(join(built, 'main/archive.js'))
+const { ExportGate, EXPORT_CANCELLED } = require(join(built, 'main/archive-export.js'))
 const { SettingsStore } = require(join(built, 'main/settings.js'))
 const { ArchiveClient } = require(join(built, 'main/archive-client.js'))
 const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(built, 'main/buffered-archive.js'))
@@ -444,12 +445,39 @@ const { ArchiveOverflowError, BufferedArchive, MAX_PENDING } = require(join(buil
     try {
       await client.append([{ roomId: concurrentRoom, events: original }])
       const path = join(dir, 'concurrent.jsonl')
-      const exporting = client.exportFile({ roomId: concurrentRoom, format: 'jsonl', kinds: ['danmaku'], includeUid: true }, path)
+      const options = { roomId: concurrentRoom, format: 'jsonl', kinds: ['danmaku'], includeUid: true }
+      const before = 'original export'
+      writeFileSync(path, before)
+      const parts = () => readdirSync(dir).filter(name => name.startsWith('concurrent.jsonl.') && name.endsWith('.part'))
+      // The call reaches its first batch before it yields. Cancel while that
+      // file already has bytes, and also before a queued worker turn.
+      const gate = new ExportGate(), progress = () => {}
+      const writing = tools.exportFile(options, path, { gate, progress })
+      assert.equal(parts().length, 1)
+      assert(readFileSync(join(dir, parts()[0])).length > 0)
+      assert(gate.cancel())
+      await assert.rejects(writing, { code: EXPORT_CANCELLED })
+      assert.equal(readFileSync(path, 'utf8'), before)
+      assert.deepEqual(parts(), [])
+      await assert.rejects(client.exportFile(options, path, { gate, progress }), { code: EXPORT_CANCELLED })
+      assert.equal(readFileSync(path, 'utf8'), before)
+      assert.deepEqual(parts(), [])
+      // A failed rename cannot replace the selected directory or leave the
+      // temporary file beside it. The same worker can export again.
+      const parent = join(dir, 'export-target')
+      require('node:fs').mkdirSync(parent)
+      writeFileSync(join(parent, 'keep'), 'unchanged')
+      await assert.rejects(client.exportFile(options, parent, { gate: new ExportGate(), progress }))
+      assert.equal(readFileSync(join(parent, 'keep'), 'utf8'), 'unchanged')
+      assert.deepEqual(readdirSync(dir).filter(name => name.startsWith('export-target.')), [])
+      const complete = new ExportGate()
+      const exporting = client.exportFile(options, path, { gate: complete, progress })
       const append = client.append([{ roomId: concurrentRoom, events: [said('c9999', concurrentRoom, '之后才到的消息')] }])
       const cleared = client.clear(concurrentRoom)
       await Promise.all([append, cleared])
       assert.equal((await client.page(concurrentRoom, { before: Number.MAX_SAFE_INTEGER })).events.length, 0)
       assert.equal(await exporting, original.length, 'an in-flight export keeps its original snapshot across writes and clear')
+      assert(!complete.cancel(), 'a late cancellation cannot undo the rename')
       const lines = readFileSync(path, 'utf8').split('\n').filter(Boolean)
       assert.equal(lines.length, original.length)
       assert.ok(lines.every((line, index) => line.includes(`快照 ${index}"`)), 'export order matches the original snapshot')

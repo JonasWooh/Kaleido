@@ -403,3 +403,73 @@ test('a login file held while it is read at start is read again, and kept when i
     expect(fresh.storageStatus()).toEqual({ mode: 'unknown' })
   } finally { reading.mockRestore(); warned.mockRestore(); rmSync(dir, { force: true, recursive: true }) }
 })
+
+test('export progress belongs to the current job and cancellation must wait for cleanup', async () => {
+  const { registerHistoryIpc } = await import('../src/main/data-ipc')
+  const { ExportGate } = await import('../src/main/archive-export')
+  type Control = import('../src/main/archive-export').ExportControl
+  const options = { roomId: 456, format: 'csv', kinds: ['danmaku'], includeUid: false }
+  const printed = spyOn(console, 'error').mockImplementation(() => {})
+  const states: string[] = []
+  const started = Promise.withResolvers<Control>(), proceed = Promise.withResolvers<void>()
+  let call = 0
+  const archiveClient = { exportFile: async (_options: unknown, _path: string, control: Control) => {
+    call++
+    if (call === 1) {
+      started.resolve(control)
+      await proceed.promise
+      control.gate.check()
+    }
+    if (call === 2) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' })
+    control.gate.commit()
+    return 650
+  } }
+  try {
+    registerHistoryIpc({ handle: createIpcHandler(async () => {}), mainWindow: () => ({ isDestroyed: () => false,
+      webContents: { isDestroyed: () => false, send: (_: string, state: { phase: string } | null) => states.push(state?.phase ?? 'idle') } }) as any,
+      temporary: () => false, archive: { trySave: async () => {} } as any, archiveClient: archiveClient as any, flushRooms: () => {} })
+    const start = () => listeners.get(IPC.historyExport)!(fromMain, options)
+    const cancel = (id: unknown) => listeners.get(IPC.historyExportCancel)!(fromMain, id)
+    const read = () => listeners.get(IPC.historyExportState)!(fromMain)
+    expect(await start()).toEqual({ ok: true, data: null })
+    expect(await read()).toEqual({ ok: true, data: null })
+    const choose = () => showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: 'out.csv' })
+    choose()
+    const result = start()
+    const first = await started.promise
+    expect(await start()).toEqual({ ok: false, error: '已有记录正在导出' })
+    const progress = { scanned: 2000, total: 5000, count: 250 }
+    first.progress(progress)
+    const state = { id: 2, options, progress }
+    expect(await read()).toEqual({ ok: true, data: { ...state, phase: 'writing' } })
+    for (const id of [1, '2', null]) expect(await cancel(id)).toEqual({ ok: true, data: false })
+    expect(await cancel(2)).toEqual({ ok: true, data: true })
+    expect(await cancel(2)).toEqual({ ok: true, data: false })
+    first.progress({ ...progress, scanned: 4000 })
+    expect(await read()).toEqual({ ok: true, data: { ...state, phase: 'cancelling' } })
+    proceed.resolve()
+    expect(await result).toEqual({ ok: true, data: null })
+    expect(states).toEqual(['choosing', 'idle', 'choosing', 'writing', 'writing', 'cancelling', 'cancelled'])
+    choose()
+    expect(await start()).toEqual({ ok: false, error: '磁盘已满' })
+    expect(await read()).toEqual({ ok: true, data: null })
+    choose()
+    expect(await start()).toEqual({ ok: true, data: { count: 650, path: 'out.csv' } })
+    first.progress(progress)
+    expect(await cancel(4)).toEqual({ ok: true, data: false })
+    expect(await read()).toEqual({ ok: true, data: { options, id: 4, phase: 'saved', count: 650, path: 'out.csv' } })
+    expect(showSaveDialog).toHaveBeenCalledTimes(4)
+    // Two views of the same word model a cancellation and a
+    // completed write arriving together at the publish boundary.
+    const main = new ExportGate(), worker = new ExportGate(new Int32Array(main.state.buffer))
+    worker.commit()
+    expect(main.cancel()).toBe(false)
+    const retry = new ExportGate(), another = new ExportGate(new Int32Array(retry.state.buffer))
+    expect(retry.cancel()).toBe(true)
+    expect(() => another.commit()).toThrow('已取消导出')
+  } finally {
+    proceed.resolve()
+    printed.mockRestore()
+    showSaveDialog.mockClear()
+  }
+})

@@ -3,13 +3,14 @@ import { join } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import type { ArchivedRoom, HistoryPage, HistoryQuery, RoomEventBatch } from '@shared/types'
 import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from '@shared/history'
+import type { ExportControl } from './archive-export'
 import type { AsyncArchive } from './buffered-archive'
 
 /** SQLite and JSON encoding run off Electron's main thread, including reads and shutdown writes. */
 export class ArchiveClient implements AsyncArchive {
   private worker?: Worker
   private sequence = 0
-  private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void }>()
+  private pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; progress?: ExportControl['progress'] }>()
   /** `absorb`: databases whose messages the store takes in when it first opens (storage.ts). */
   constructor(private file: string, private readonly workerFile = join(__dirname, 'archive-worker.js'), private absorb: readonly string[] = []) {}
   /**
@@ -20,13 +21,14 @@ export class ArchiveClient implements AsyncArchive {
     if (this.worker) throw new Error('本地记录已打开')
     this.file = file; this.absorb = absorb
   }
-  private rpc<T>(method: string, args: unknown[], signal?: SharedArrayBuffer): Promise<T> {
+  private rpc<T>(method: string, args: unknown[], signal?: SharedArrayBuffer, progress?: ExportControl['progress']): Promise<T> {
     if (!this.worker) {
       const worker = new Worker(this.workerFile, { workerData: { file: this.file, absorb: this.absorb } })
       this.worker = worker
       worker.on('message', (reply) => {
         const request = this.pending.get(reply.id)
         if (!request) return
+        if (reply.progress) { request.progress?.(reply.progress); return }
         this.pending.delete(reply.id)
         if (reply.ok) request.resolve(reply.data)
         else request.reject(Object.assign(new Error(reply.error), reply.code === undefined ? {} : { code: reply.code }, reply.errcode === undefined ? {} : { errcode: reply.errcode }))
@@ -44,7 +46,7 @@ export class ArchiveClient implements AsyncArchive {
     }
     const id = ++this.sequence
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject })
+      this.pending.set(id, { resolve, reject, progress })
       try { this.worker!.postMessage(signal ? { id, method, args, signal } : { id, method, args }) }
       catch (error) { this.pending.delete(id); reject(error) }
     })
@@ -70,7 +72,9 @@ export class ArchiveClient implements AsyncArchive {
   search(query: HistorySearchQuery): Promise<HistorySearchResult> { return this.rpc('search', [query]) }
   context(roomId: number, seq: number, around?: number): Promise<HistoryContext> { return this.rpc('context', [roomId, seq, around]) }
   sessions(roomId: number): Promise<HistorySession[]> { return this.rpc('sessions', [roomId]) }
-  exportFile(options: HistoryExportOptions, path: string): Promise<number> { return this.rpc('exportFile', [options, path]) }
+  exportFile(options: HistoryExportOptions, path: string, control?: ExportControl): Promise<number> {
+    return this.rpc('exportFile', [options, path, control?.gate.state], undefined, control?.progress)
+  }
   /**
    * How many records a keep-for limit of `days` would remove now, of every room but `except`. With nothing saved yet
    * there is nothing to count, and no worker is started for it.

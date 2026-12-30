@@ -5,6 +5,7 @@ export const ARCHIVE_NOTICE_MS = 10_000
 
 type Problem = 'full' | 'unavailable' | 'readonly' | 'busy'
 const PROBLEM_TEXT: Record<Problem, string> = { full: '磁盘已满', unavailable: '记录目录不可用', readonly: '记录目录无法写入', busy: '记录文件被占用' }
+const EXPORT_PROBLEMS: Record<Problem, string> = { full: '磁盘已满', unavailable: '请重新选择保存目录', readonly: '保存目录无法写入', busy: '目标文件被占用' }
 /** SQLite's primary result codes (the low byte of an extended code). */
 const SQLITE_CODES: Record<number, Problem> = { 13: 'full', 14: 'unavailable', 10: 'unavailable', 8: 'readonly', 3: 'readonly', 23: 'readonly', 5: 'busy', 6: 'busy' }
 const SYSTEM_CODES: Record<string, Problem> = { ENOSPC: 'full', EDQUOT: 'full', ENOENT: 'unavailable', ENODEV: 'unavailable', EIO: 'unavailable', ENOTDIR: 'unavailable',
@@ -14,13 +15,15 @@ const MESSAGES: [RegExp, Problem][] = [[/disk is full|ENOSPC|no space left/i, 'f
   [/unable to open|disk I\/O error|ENOENT|ENODEV|EIO\b|no such file/i, 'unavailable'], [/database is locked|database table is locked|EBUSY/i, 'busy']]
 
 /** What went wrong with the records' file, in the user's words, when it is one of the usual reasons. */
-export function archiveProblem(error: unknown): string | undefined {
+export function archiveProblem(error: unknown, target: 'archive' | 'export' = 'archive'): string | undefined {
   for (let item = error, depth = 0; item && depth < 3; item = (item as { cause?: unknown }).cause, depth++) {
     const { errcode, code, message } = item as { errcode?: unknown; code?: unknown; message?: unknown }
     const problem = (typeof errcode === 'number' ? SQLITE_CODES[errcode & 0xff] : undefined)
       ?? (typeof code === 'string' ? SYSTEM_CODES[code] : undefined)
       ?? MESSAGES.find(([pattern]) => typeof message === 'string' && pattern.test(message))?.[1]
-    if (problem) return PROBLEM_TEXT[problem]
+    if (target === 'export' && code === 'EISDIR') return '请选择文件名'
+    if (target === 'export' && code === 'ENAMETOOLONG') return '保存路径太长'
+    if (problem) return target === 'export' && typeof errcode !== 'number' ? EXPORT_PROBLEMS[problem] : PROBLEM_TEXT[problem]
   }
   return undefined
 }
