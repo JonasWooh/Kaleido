@@ -168,10 +168,18 @@ module.exports = async ({ win, ui }) => {
       await ui.evaluate(`document.querySelector('${wideBar}').style.paddingRight='';void 0`)
       await ui.wait(`document.querySelector('${field}')`)
     }
-    const sendConfig = data => { ipcMain.removeHandler('room:send-config'); ipcMain.handle('room:send-config', async () => ({ ok: true, data })) }
-    sendConfig({ canSend: false, reason: '本房间不能发' })
+    const sendConfig = data => { ipcMain.removeHandler('room:send-config'); ipcMain.handle('room:send-config', async () => ({ ok: true, data: await data })) }
+    let deny
+    sendConfig(new Promise(resolve => { deny = resolve }))
     try {
-      await remount(); await ui.wait(`document.querySelector('${field}').placeholder==='本房间不能发'`)
+      await remount()
+      assert.equal(await altDigit(wide.index), true)
+      await ui.wait(focused(field))
+      await ui.fill(field, '等权限', 'HTMLTextAreaElement')
+      deny({ canSend: false, reason: '本房间不能发' })
+      await ui.wait(`document.querySelector('${field}').placeholder==='本房间不能发'`)
+      assert.equal(await value(field), '等权限')
+      await ui.wait(`${focused(inline)} && 'blocked' in document.querySelector('${inline}').dataset`)
       assert.equal(await altDigit(wide.index), true)
       await ui.wait(`${focused(inline)} && 'blocked' in document.querySelector('${inline}').dataset`)
       assert.equal(await key(inline, { key: 'ArrowRight', code: 'ArrowRight' }), true, 'the wall takes its keys')
@@ -299,8 +307,7 @@ module.exports = async ({ win, ui }) => {
     await ui.wait(`!document.querySelector('.wall-send.is-floating') && ${focused('.monitor-wall')}`)
 
     // A tile with no player has no bar to hold a field, however wide: its button opens the same card, and closes it.
-    // Closed at once, its field may get its send config (and with it the keyboard) between the close and its removal:
-    // the keyboard still ends up with the wall. Closed after it has the keyboard, the same.
+    // The keyboard ends up with the wall whether the card is closed immediately or after focusing the field.
     await ui.click(toggle(bare.id))
     await ui.wait(`document.querySelector('${tile(bare.id)} > .wall-send.is-floating')?.matches(':popover-open')`)
     await ui.click(toggle(bare.id))

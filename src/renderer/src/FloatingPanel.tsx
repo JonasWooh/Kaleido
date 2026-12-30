@@ -4,6 +4,11 @@ import { createPortal } from 'react-dom'
 import type { ModalHandle } from './Modal'
 import { anchoredPosition, besidePosition, type PanelPosition as Position, type SavedPosition } from './panelPosition'
 
+export interface FloatingPanelHandle extends ModalHandle {
+  /** Start moving the keyboard at dismissal. Only the unmount waits for the exit transition. */
+  close(after?: () => void, focusNext?: () => void): void
+}
+
 export interface FloatingActions {
   /** Moves the panel off something the user was just sent to look at. Where they dropped the panel stays remembered. */
   avoid(target: { left: number; right: number }): void
@@ -43,7 +48,7 @@ function savePosition(key: string, position: SavedPosition): void {
  * close button (or Esc while focus is inside). It shares `ModalHandle` so content can close it the same way as a Modal.
  */
 export function FloatingPanel({ ref, actions, className, title, subtitle, titleId, storageKey, anchor, canClose = () => true, closeDisabled, onClose, children }: {
-  ref?: Ref<ModalHandle>
+  ref?: Ref<FloatingPanelHandle>
   actions?: Ref<FloatingActions>
   /** Classes of the scrolling body (for example `revenue-modal`). */
   className: string
@@ -112,12 +117,14 @@ export function FloatingPanel({ ref, actions, className, title, subtitle, titleI
     return () => removeEventListener('resize', keepInside)
   }, [clamp, place])
 
-  const close = useCallback((after?: () => void) => {
+  const close = useCallback((after?: () => void, focusNext?: () => void) => {
     if (closingRef.current) return
     closingRef.current = true
-    // Return focus to the button that opened the panel, as a dialog would.
+    // A command that transfers focus owns the keyboard immediately. Restoring an old
+    // composer during the fade would send the first few keystrokes to the wrong room.
     const back = opener.current
-    if (panel.current?.contains(document.activeElement) && back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true })
+    if (focusNext) focusNext()
+    else if (panel.current?.contains(document.activeElement) && back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true })
     setClosing(true)
     const done = after ?? latest.current.onClose
     const run = (): void => { if (mounted.current) done() }
@@ -191,7 +198,7 @@ export function FloatingPanel({ ref, actions, className, title, subtitle, titleI
     ? { top: 'auto', bottom: position.bottom, maxHeight: `calc(100vh - ${position.bottom + MARGIN}px)` }
     : { top: position?.y ?? 0, maxHeight: `calc(100vh - ${(position?.y ?? 0) + MARGIN}px)` }
   return createPortal(
-    <div ref={panel} role="dialog" aria-modal="false" aria-labelledby={titleId}
+    <div ref={panel} role="dialog" inert={closing} aria-modal="false" aria-labelledby={titleId}
       className={`floating-panel${closing ? ' closing' : ''}${dragging ? ' dragging' : ''}`}
       style={{ left: position?.x ?? 0, visibility: position ? undefined : 'hidden', transformOrigin: origin, ...vertical }}
       onPointerDownCapture={raise} onFocusCapture={raise}

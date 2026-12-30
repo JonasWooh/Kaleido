@@ -1,6 +1,6 @@
 import type { LiveEmoticon, RoomSendConfig } from '@shared/types'
 import { History, LoaderCircle, SendHorizontal, Smile, Star, X } from '@icons'
-import { type CSSProperties, type FormEvent, type KeyboardEvent, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { type CSSProperties, type FormEvent, type KeyboardEvent, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { EmoticonPicker } from './EmoticonPicker'
 import { markSent, useSendCooldown } from './sendCooldown'
@@ -27,11 +27,8 @@ interface Props {
   historySlot?: HTMLElement | null
   /** Where the input's surroundings clip (a wall tile): the emoticon panel opens in the top layer, on the side with room. */
   floatPicker?: boolean
-  /**
-   * Changes when the field should take the keyboard; it does once its send config has loaded and allows sending.
-   * Back to 0, the request is withdrawn: a field that could not take it yet no longer does.
-   */
-  focusRequest?: number
+  /** Keep the keyboard on this control if a late permission check disables the focused textarea. */
+  focusOwner?: RefObject<HTMLElement | null>
   /** The room's name, for a send that ends after this input has gone (a wall tile's card closed meanwhile). */
   roomName?: string
 }
@@ -43,7 +40,7 @@ const PLACEHOLDER = '发个弹幕（Enter 发送）', SHORT_PLACEHOLDER = '发�
 const PLACEHOLDER_PX = 158
 const isProblem = (value?: Feedback): value is Feedback => value?.tone === 'warn' || value?.tone === 'error'
 
-export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false, onStateChange, notice, historySlot, floatPicker = false, focusRequest = 0, roomName }: Props) {
+export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false, onStateChange, notice, historySlot, floatPicker = false, focusOwner, roomName }: Props) {
   const loggedIn = selfUid !== 0
   const [config, setConfig] = useState<RoomSendConfig>()
   const [configError, setConfigError] = useState<string>()
@@ -220,14 +217,20 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
     let cancelled = false
     setConfig(undefined)
     setConfigError(undefined)
-    window.api.rooms
-      .sendConfig(roomId)
-      .then((c) => !cancelled && setConfig(c))
-      .catch((err) => !cancelled && setConfigError(errorMessage(err)))
-    return () => {
-      cancelled = true
+    const beforeDisable = (): void => {
+      if (input.current === document.activeElement) focusOwner?.current?.focus({ preventScroll: true })
     }
-  }, [roomId, selfUid, configAttempt])
+    window.api.rooms.sendConfig(roomId).then(c => {
+      if (cancelled) return
+      if (!c.canSend) beforeDisable()
+      setConfig(c)
+    }, err => {
+      if (cancelled) return
+      beforeDisable()
+      setConfigError(errorMessage(err))
+    })
+    return () => { cancelled = true }
+  }, [roomId, selfUid, configAttempt, focusOwner])
 
   const length = [...text.trim()].length
   // The shared per-room interval (text, +1 and stickers) shows on the button instead of failing a send.
@@ -376,18 +379,6 @@ export function DanmakuInput({ roomId, selfUid, historyLimit, collapsed = false,
   // The field can be typed in while the send config is on its way (signing in is checked first, which can take a
   // moment); only sending waits for it. Closed when nothing can be sent: logged out, the config says so, or it failed to load.
   const fieldDisabled = !loggedIn || blocked
-  const focusWanted = useRef(0), focusSeen = useRef(0)
-  const configKnown = Boolean(config || configError)
-  useEffect(() => {
-    // A new request is kept until the field can take it; a withdrawn one (back to 0) is dropped, so a field whose send
-    // config arrives late does not take the keyboard from wherever it went since. It waits for the config even though
-    // the field is already editable: a field that took the keyboard and then turned disabled (the room cannot send)
-    // would drop it to the page, where whoever asked (a wall tile's card) can no longer hold it.
-    if (focusRequest !== focusSeen.current) focusWanted.current = focusSeen.current = focusRequest
-    if (!focusWanted.current || !configKnown || fieldDisabled || collapsed) return
-    focusWanted.current = 0
-    input.current?.focus({ preventScroll: true })
-  }, [focusRequest, configKnown, fieldDisabled, collapsed])
   return (
     <form className="danmaku-input" onSubmit={submit} ref={form} onKeyDown={e => {
       if (e.key !== 'Escape' || e.defaultPrevented || composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return

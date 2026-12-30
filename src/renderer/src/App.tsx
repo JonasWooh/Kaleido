@@ -553,7 +553,7 @@ export default function App() {
   useEffect(() => focused === undefined ? undefined : () => markRoomSeen(focused), [focused])
   /** Room whose input Alt+digit asked for while another room was focused. */
   const composerAfterFocus = useRef<number | undefined>(undefined)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const roomId = composerAfterFocus.current
     composerAfterFocus.current = undefined
     if (roomId !== undefined && roomId === focused) focusRoomComposer(document.querySelector(`.room-slot[data-room-id="${roomId}"]`), true)
@@ -561,7 +561,7 @@ export default function App() {
 
   // An important message can belong to another column, to a wall tile, or to a column hidden from the wall.
   const [replyRoom, setReplyRoom] = useState<number>()
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (replyRoom === undefined || wallSwitch) return
     if (!readReply(selfUid, replyRoom)) { setReplyRoom(undefined); return }
     if (focused !== undefined && wallOnlyIds.has(replyRoom) && view === 'wall') { switchFocus(undefined); return }
@@ -574,7 +574,8 @@ export default function App() {
     }
     setReplyRoom(undefined)
     if (focused !== undefined && focused !== replyRoom) { composerAfterFocus.current = replyRoom; switchFocus(replyRoom); return }
-    if (focused === undefined) spotlightRoom(replyRoom)
+    // Typing scrolls the caret into view, which would interrupt a smooth pan to the other column.
+    if (focused === undefined) spotlightRoom(replyRoom, { instant: true })
     focusReply(replyRoom)
   }, [replyRoom, wallSwitch, selfUid, view, wallActive, wallOnlyIds, focused, leaveWall, switchFocus])
   const joinInput = useRef<HTMLInputElement>(null)

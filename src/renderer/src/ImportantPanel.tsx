@@ -3,8 +3,7 @@ import { ArrowUpRight, Reply, ChevronDown, ChevronLeft, ChevronRight, RefreshCw,
 import { Highlight, displayFilter, highlightMatcher, highlightParts } from '@shared/display'
 import type { DisplayPreferences } from '@shared/community'
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { FloatingPanel } from './FloatingPanel'
-import type { ModalHandle } from './Modal'
+import { FloatingPanel, type FloatingPanelHandle } from './FloatingPanel'
 import { Segmented } from './Segmented'
 import { momentLabel } from './historyMarks'
 import { useSwapIn } from './useSwapIn'
@@ -84,7 +83,7 @@ export default function ImportantPanel({ inbox, preferences, name, initialRoom, 
   selfUid: number; onReply: (roomId: number) => void
   onClose: () => void; onVisit: (roomId: number) => Promise<void>; onSettings: () => void
 }) {
-  const titleId = useId(), panel = useRef<ModalHandle>(null), toolbar = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null)
+  const titleId = useId(), panel = useRef<FloatingPanelHandle>(null), toolbar = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null)
   const [kind, setKind] = useState<Choice>('all')
   const [room, setRoom] = useState(initialRoom ?? 0)
   const [page, setPage] = useState(0)
@@ -112,7 +111,7 @@ export default function ImportantPanel({ inbox, preferences, name, initialRoom, 
   }, [])
   useLayoutEffect(() => { if (list.current) list.current.scrollTop = 0 }, [results, at])
   useSwapIn(list, `${kind}-${selected}-${at}-${revision}`, 0)
-  const reply = (id: number) => panel.current?.close(() => { onClose(); onReply(id) })
+  const reply = (id: number) => panel.current?.close(onClose, () => onReply(id))
   const visit = (id: number) => panel.current?.close(() => { onClose(); void onVisit(id).catch(err => toast(errorMessage(err))) })
   return <FloatingPanel ref={panel} className="important-panel" title="重要消息" titleId={titleId}
     subtitle="本次运行收到的弹幕和 SC" storageKey="important.position" onClose={onClose}>
