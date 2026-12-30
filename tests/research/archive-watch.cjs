@@ -64,6 +64,15 @@ exports.run = async ({ win, ui, built, dir, port, views, upstreamActive, roomCon
       assert.equal(hits, 0)
       assert.equal(upstreamActive(), 0)
       assert.equal(size(file + '-wal'), 0)
+      // querySelectorAll misses entire closed columns kept alive by a
+      // renderer observer. Inspect the detached roots after collection.
+      await cdp('DOM.enable')
+      try {
+        const { detachedNodes } = await cdp('DOM.getDetachedDomNodes')
+        const retained = detachedNodes.filter(({ treeNode }) => treeNode.attributes?.some((name, i, attrs) =>
+          i % 2 === 0 && name === 'class' && attrs[i + 1].split(' ').includes('room-slot')))
+        assert.equal(retained.length, 0, 'detached room columns')
+      } finally { await cdp('DOM.disable') }
     }
     const processes = app.getAppMetrics().map(m => [m.type, m.memory.workingSetSize, m.cpu.percentCPUUsage])
     log({ stage, elapsed: performance.now() - started, total, videos, hits, handles, active: upstreamActive(), connections: [...roomConnections], bytes: [...bytes],

@@ -242,7 +242,7 @@ bun tests/research/video-in-dom.cjs e3 --local --unseen --streams=4 --scenario=w
 
 `KALEIDO_IDLE_SECONDS=43200 bun run test:integration -- --suite=idle-watch` 实等 12 小时。只跑 `idle-watch` 时默认一分钟。预热后不打开房间，每十分钟采样堆、DOM、监听器、进程和定时器，最后重开房间检查能否交互与关闭。设置 `KALEIDO_UI_SHOTS` 指定独立结果目录，采样保存在 `samples.jsonl`。测试进程主动请求回收，读数用于比较保留的对象。
 
-`archive-watch` 是自选的[离屏长测](../tests/research/archive-watch.cjs)。在临时目录生成本地视频和 SQLite 库，模拟持续写入。每组搜索逐页核对记录序号，再关闭面板检查内存。末尾核对数据库逐房计数、视频元素与活动连接归零、WAL 清空。只在测试进程采样前请求垃圾回收，实际程序没有定时回收。
+`archive-watch` 是自选的[离屏长测](../tests/research/archive-watch.cjs)。在临时目录生成本地视频和 SQLite 库，模拟持续写入。每组搜索逐页核对记录序号，再关闭面板检查内存。末尾核对数据库逐房计数、视频元素与活动连接归零、WAL 清空。另用 DevTools 检查回收后是否还保留已移除的整栏。只在测试进程采样前请求垃圾回收，实际程序没有定时回收。
 
 ```sh
 KALEIDO_WATCH_ROOMS=1 KALEIDO_WATCH_SEED=1000000 KALEIDO_WATCH_RATE=8 KALEIDO_WATCH_PAGES=100 KALEIDO_WATCH_SECONDS=35 KALEIDO_WATCH_INTERVAL=15 bun run test:integration -- --suite=archive-watch

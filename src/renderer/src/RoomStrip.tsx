@@ -115,7 +115,7 @@ export function RoomStrip({ rooms, container, paused = false, onSelect, onMove }
   const ids = rooms.map(room => room.info.roomId).join()
   useEffect(() => {
     const root = container.current
-    if (!root) return
+    if (!root || !ids) return
     const hidden = new Set<number>()
     let stale = false
     const observer = new IntersectionObserver(entries => {
@@ -125,14 +125,21 @@ export function RoomStrip({ rooms, container, paused = false, onSelect, onMove }
       // would never be reported again, so every column is looked at afresh.
       if (stale) { stale = false; observer.disconnect(); watched.clear(); watch(); return }
       for (const entry of entries) {
+        if (!watched.has(entry.target)) continue
         const roomId = Number((entry.target as HTMLElement).closest<HTMLElement>('.room-slot')?.dataset.roomId)
         if (entry.intersectionRatio < READABLE_RATIO) hidden.add(roomId); else hidden.delete(roomId)
       }
       setClipped(new Set(hidden))
     }, { root, threshold: [0, READABLE_RATIO, 1] })
-    // Newly added columns mount with their own lazy chunk, so watch for them.
-    const watched = new Set<Element>()
-    const watch = (): void => { for (const chat of root.querySelectorAll('.room-slot .event-list')) if (!watched.has(chat)) { watched.add(chat); observer.observe(chat) } }
+    // Closing rooms leave the strip before their exit animation unmounts
+    // the columns. Release removed lists even if no other room opens.
+    let watched = new Set<Element>()
+    const watch = (): void => {
+      const current = new Set(root.querySelectorAll('.room-slot:not(.is-leaving) .event-list'))
+      for (const chat of watched) if (!current.has(chat)) observer.unobserve(chat)
+      for (const chat of current) if (!watched.has(chat)) observer.observe(chat)
+      watched = current
+    }
     watch()
     const mutation = new MutationObserver(watch)
     mutation.observe(root, { childList: true })
