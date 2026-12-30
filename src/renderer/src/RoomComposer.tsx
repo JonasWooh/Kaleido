@@ -24,7 +24,7 @@ export const RoomComposer = memo(function RoomComposer({ roomId, children }: { r
   const [auto, setAuto] = useState<AutoSendState | null>(null)
   const [focusRequest, setFocusRequest] = useState(0)
   const focusPending = useRef(false)
-  const root = useRef<HTMLElement>(null), focusFrame = useRef(0)
+  const root = useRef<HTMLElement>(null)
   const bodyId = useId()
   const change = useCallback((next: boolean) => {
     setCollapsed(next)
@@ -36,19 +36,16 @@ export const RoomComposer = memo(function RoomComposer({ roomId, children }: { r
       focusPending.current = true; change(false); setFocusRequest(value => value + 1)
     }
     element.addEventListener(COMPOSER_FOCUS_INPUT, focus)
-    return () => { element.removeEventListener(COMPOSER_FOCUS_INPUT, focus); cancelAnimationFrame(focusFrame.current) }
+    return () => element.removeEventListener(COMPOSER_FOCUS_INPUT, focus)
   }, [change])
   useLayoutEffect(() => {
     if (collapsed || !focusPending.current) return
     focusPending.current = false
-    // Wait for React to remove inert before trying to focus the retained textarea.
-    focusFrame.current = requestAnimationFrame(() => {
-      const element = root.current
-      if (!element || element.classList.contains('is-collapsed')) return
-      const target = element.querySelector<HTMLTextAreaElement>('.danmaku-input textarea:not(:disabled)') ?? element.querySelector<HTMLButtonElement>('.composer-toggle')
-      target?.focus({ preventScroll: true })
-    })
-    return () => cancelAnimationFrame(focusFrame.current)
+    // React has removed inert in this commit. Give the field the keyboard before the next
+    // input event, including when a different room's composer held the suspended draft.
+    const target = root.current?.querySelector<HTMLTextAreaElement>('.danmaku-input textarea:not(:disabled)')
+      ?? root.current?.querySelector<HTMLButtonElement>('.composer-toggle')
+    target?.focus({ preventScroll: true })
   }, [collapsed, focusRequest])
   useEffect(() => {
     // A programmatic collapse must not leave focus in an inert descendant.

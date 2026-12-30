@@ -60,8 +60,14 @@ exports.run = async ({ ui, win, room, send, data, join }) => {
   await ui.click('.important-hit')
   await ui.wait('document.querySelector(".important-context .history-show")')
   await picture('context')
+  // Start typing while the panel is still fading. Giving focus back to the
+  // opener first would put this character in 456's suspended draft.
+  await ui.evaluate('document.querySelector(".important-context .history-show").focus()')
   await ui.button('.important-context', '回复')
-  await active(457, 107374182412345); await value(457, '')
+  win.webContents.sendInputEvent({ type: 'char', keyCode: 'Q' })
+  await ui.frames()
+  assert.deepEqual(await ui.evaluate(`[${query(field(456))}.value, ${query(field(457))}.value]`), ['原来的草稿', 'Q'])
+  await active(457, 107374182412345)
   await ui.wait(`(()=>{const r=${query(slot(457) + ' .reply-target')}.getBoundingClientRect();return r.x>=0 && r.right<=innerWidth && r.bottom<=innerHeight})()`)
   await fill(457, '好的，明天见')
   await ui.click(slot(457) + ' .emoticon-toggle')
@@ -94,10 +100,18 @@ exports.run = async ({ ui, win, room, send, data, join }) => {
   await ui.settled('.wall-tile')
   await ui.click('.wall-panel-button[aria-label=直播列表]')
   await ui.click('.community-tabs [data-tab=recent]')
+  let allowSend
+  data.configGate = new Promise(resolve => { allowSend = resolve })
   await ui.click('.recent-important')
   await ui.click('.important-hit')
   await ui.button('.important-context', '回复')
   const floating = '.wall-send.is-floating'
+  // An editable local draft should not wait for the room's permission check. Actual sending must.
+  win.webContents.sendInputEvent({ type: 'char', keyCode: 'W' })
+  await ui.frames()
+  assert.deepEqual(await ui.evaluate(`[${query(floating + ' textarea')}?.value, ${query(floating + ' .send-btn')}?.disabled]`), ['W', true])
+  allowSend()
+  data.configGate = undefined
   await ui.wait(`${query(floating + ' .reply-target')}?.textContent.includes('房间 457') && document.activeElement===${query(floating + ' textarea')}`)
   await picture('wall')
   await ui.click(floating + ' [aria-label=取消回复]')

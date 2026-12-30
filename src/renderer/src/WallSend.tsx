@@ -104,17 +104,18 @@ export function WallSend({ roomId, title, face, rect, selfUid, historyLimit, flo
     return () => { observer.disconnect(); window.removeEventListener('resize', position) }
   }, [floating, rect.x, rect.y, rect.width, rect.height])
 
-  // Asked for the keyboard, the input holds it at once, the field taking it over once it can be typed in (its send
-  // config may still be on its way): what is typed meanwhile is not taken for the wall's shortcuts.
+  // Open the popover first, then give an editable draft the keyboard in the same commit.
+  // Permission gates submission. A rejection returns focus here before disabling the field.
   useLayoutEffect(() => {
     const element = root.current
-    if (!focusRequest || !element || element.contains(document.activeElement)) return
-    element.focus({ preventScroll: true })
+    if (!focusRequest || !element) return
+    const target = element.querySelector<HTMLTextAreaElement>('textarea:not(:disabled)') ?? element
+    target.focus({ preventScroll: true })
   }, [focusRequest])
 
   useEffect(() => {
     if (!floating) return
-    // The field may never get the keyboard (not logged in, config still loading), so a press elsewhere closes it too.
+    // The field may never get the keyboard (logged out or not allowed), so a press elsewhere closes it too.
     const outside = (event: PointerEvent): void => {
       const target = event.target as Element | null, card = root.current
       // The tile's own button closes it with its click; closing here as well would open it again.
@@ -163,7 +164,7 @@ export function WallSend({ roomId, title, face, rect, selfUid, historyLimit, flo
     event.currentTarget.closest<HTMLElement>('.monitor-wall')?.focus({ preventScroll: true })
   }
 
-  const input = <DanmakuInput key={selfUid} roomId={roomId} selfUid={selfUid} historyLimit={historyLimit} onStateChange={setState} floatPicker focusRequest={focusRequest} roomName={title}/>
+  const input = <DanmakuInput key={selfUid} roomId={roomId} selfUid={selfUid} historyLimit={historyLimit} onStateChange={setState} floatPicker focusOwner={root} roomName={title}/>
   // Nothing can be typed in it (logged out, not allowed in this room, its config unreadable): holding the keyboard, it
   // keeps the bar up with the reason in the field, but the wall's keys work as they do on the wall (data-blocked).
   if (!floating) return <div ref={root} tabIndex={-1} className={`wall-send is-inline${busy ? ' is-busy' : ''}`} data-blocked={state.blocked || undefined}
