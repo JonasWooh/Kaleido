@@ -1,6 +1,6 @@
 import { Columns3, Expand, Eye, Heart, LayoutGrid, MessageCircle, Newspaper, Pin, RotateCcw, Shrink, Volume2, VolumeX, X } from '@icons'
 import type { LiveStatus } from '@shared/types'
-import { orderWallRooms, swapWallOrder, wallLayout, type WallLayoutKind, type WallRect } from '@shared/wallLayout'
+import { isSmallWallTile, orderWallRooms, swapWallOrder, wallLayout, type WallLayoutKind, type WallRect } from '@shared/wallLayout'
 import { readingOrder, wallAdmission } from '@shared/wallAdmission'
 import {
   dragWallGutter, equalizeWallSplit, layoutWallTiles, moveWallRoom, nudgeWallGutter, reconcileWallTree, seedWallTree, swapWallRooms,
@@ -148,7 +148,7 @@ function WallSlotMenu({ roomId, title, onChoose }: { roomId: number; title: stri
 }
 
 const WallTile = memo(function WallTile({
-  room, rect, cover, index, selected, admitted, sleepPaused, main, listening, playing, replaying, playingCount, limit, movable, moving, wallOnly, parked, onSelect, onFocus, onPromote, onMoveStart, onRemove, onKeepAsColumn, onReconnect,
+  room, rect, cover, index, selected, admitted, sleepPaused, main, startSmall, listening, playing, replaying, playingCount, limit, movable, moving, wallOnly, parked, onSelect, onFocus, onPromote, onMoveStart, onRemove, onKeepAsColumn, onReconnect,
   selfUid, historyLimit, sendFloating, sendFocus, onSendToggle, onSendClose, onSendDrop, onSendPick, onSendLeave, onSendGone,
 }: {
   room: RoomView
@@ -177,6 +177,7 @@ const WallTile = memo(function WallTile({
   admitted: boolean
   sleepPaused: boolean
   main: boolean
+  startSmall: boolean
   listening: boolean
   playing: boolean
   replaying: boolean
@@ -263,7 +264,7 @@ const WallTile = memo(function WallTile({
     onPointerDown={movable ? event => onMoveStart(room.info.roomId, event) : undefined}
   >
     {room.info.anchorFace && <img className="wall-tile-backdrop" src={room.info.anchorFace} alt="" draggable={false} />}
-    {showPlayer && <PlayerSurface variant="wall" roomId={room.info.roomId} liveStatus={liveStatus} onFocus={() => onFocus(room.info.roomId)} barSlot={setBarSlot}/>}
+    {showPlayer && <PlayerSurface variant="wall" startSmall={startSmall} roomId={room.info.roomId} liveStatus={liveStatus} onFocus={() => onFocus(room.info.roomId)} barSlot={setBarSlot}/>}
     <div className="wall-tile-info">
       {parked && <div className="wall-tile-state" role="status">{room.status.state === 'connecting'
         ? <strong>正在连接…</strong>
@@ -307,7 +308,7 @@ const WallTile = memo(function WallTile({
   previous.room.status.state === next.room.status.state && previous.room.status.message === next.room.status.message &&
   previous.parked === next.parked && previous.onReconnect === next.onReconnect &&
   previous.rect === next.rect && previous.cover === next.cover && previous.index === next.index &&
-  previous.sleepPaused === next.sleepPaused && previous.selected === next.selected && previous.admitted === next.admitted && previous.main === next.main &&
+  previous.sleepPaused === next.sleepPaused && previous.selected === next.selected && previous.admitted === next.admitted && previous.main === next.main && previous.startSmall === next.startSmall &&
   previous.listening === next.listening && previous.playing === next.playing && previous.replaying === next.replaying &&
   previous.playingCount === next.playingCount && previous.limit === next.limit &&
   previous.movable === next.movable && previous.moving === next.moving && previous.wallOnly === next.wallOnly &&
@@ -1099,6 +1100,7 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
           admitted={admitted}
           sleepPaused={!admitted && sleepPaused.has(room.info.roomId)}
           main={preferences.layout === 'spotlight' && index === 0}
+          startSmall={preferences.smallQuality && isSmallWallTile(preferences.layout, rectangles, index)}
           listening={current?.listening ?? false}
           playing={current?.playing ?? false}
           replaying={current?.replaying ?? false}

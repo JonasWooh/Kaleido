@@ -1,4 +1,4 @@
-exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important', 'live-reply', 'history', 'follow', 'fit', 'hover', 'rooms', 'favorites', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'sleep', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'shiftspeed', 'seek']
+exports.background = ['storage', 'startup', 'shell', 'egg', 'chat', 'important', 'live-reply', 'history', 'follow', 'fit', 'hover', 'rooms', 'favorites', 'dynamics', 'recent', 'interaction', 'payment', 'preferences', 'player', 'wall', 'wall-quality', 'sleep', 'hoverplayer', 'overlay', 'round', 'hls', 'nopicture', 'stall', 'retry', 'shift', 'shiftlive', 'shifthls', 'shiftspeed', 'seek']
 // Run the design review explicitly.
 exports.onRequest = ['tour']
 
@@ -30,6 +30,7 @@ const source = [
   [/^renderer\/src\/(liveReply|ImportantPanel|MessageActions|MessageMenu|DanmakuInput|drafts|sendEcho)\.tsx?$|^main\/(bili\/danmaku|room-replies)\.ts$/, ['live-reply']],
   [/^renderer\/src\/(ImportantPanel|importantMessages|highlightAlerts|useRooms)\.tsx?$|^shared\/display\.ts$/, ['important']],
   [/^renderer\/src\/(SleepTimerForm|PlaybackMenu)\.tsx$|^shared\/sleep\.ts$/, ['sleep']],
+  [/^renderer\/src\/(MonitorWall|PlayerSurface(InDom)?|LivePlayer|wallPreferences|playerRegistry|playerQuality|recorder)\.tsx?$|^shared\/wallLayout\.ts$/, ['wall-quality']],
   [/^renderer\/src\/(MonitorWall\.tsx|wallPeek\.ts)$|^shared\/wallAdmission\.ts$/, ['wall']],
   [/^main\/update-/, ['egg']],
   [/^renderer\/src\/(SettingsAbout|automaticUpdates|UpdateNotice|updateDownload)\./, ['egg']],

@@ -16,7 +16,7 @@ import { onPageVisibility, pageHidden } from './playerMode'
  */
 const RANK: Record<PlayerVariant, number> = { overlay: 5, popout: 4, focus: 3, wall: 2, column: 1 }
 
-interface Surface { id: string; variant: PlayerVariant; slot: HTMLElement | null; rendered: boolean; fullscreen: boolean; order: number }
+interface Surface { id: string; variant: PlayerVariant; startSmall?: boolean; slot: HTMLElement | null; rendered: boolean; fullscreen: boolean; order: number }
 export interface RoomSnapshot {
   roomId: number
   container: HTMLDivElement
@@ -180,6 +180,12 @@ function place(room: Room): void {
   report(room)
 }
 
+/** A player can be requested before its first slot is laid out, e.g. while
+ * entering the wall. Its initial quality must use the very same surface. */
+function target(room: Room): Surface | undefined {
+  return room.owner ?? [...room.surfaces.values()].sort((a, b) => RANK[b.variant] - RANK[a.variant] || b.order - a.order)[0]
+}
+
 /** Tells the main process which surface the room has now. Calls are sent in order, a batch at a time. */
 function report(room: Room): void {
   if (!rooms.has(room.roomId)) return
@@ -194,7 +200,7 @@ function report(room: Room): void {
   }
   const owner = room.owner, mirrored = Boolean(room.mirror)
   // A room with surfaces but none laid out (its column is hidden behind the wall, say) keeps playing, unseen.
-  const any = owner ?? [...room.surfaces.values()].sort((a, b) => RANK[b.variant] - RANK[a.variant] || b.order - a.order)[0]
+  const any = target(room)!
   const spec: PlayerSurfaceSpec = { id: specId(room.roomId), roomId: room.roomId, variant: any.variant, bounds: { x: 0, y: 0, width: 2, height: 2 },
     visible: Boolean(owner) && (mirrored || !pageHidden()), fullscreen: owner?.fullscreen ?? false, effect: 'clear' }
   const signature = JSON.stringify(spec)
@@ -249,6 +255,8 @@ function observeSlot(room: Room, surface: Surface, slot: HTMLElement | null): vo
 export interface SurfaceHandle {
   /** Where the picture goes inside this surface; nothing while the surface shows a notice instead. */
   setSlot(slot: HTMLElement | null): void
+  /** Read once by a new player. Changing a tile's role never reattaches its surface. */
+  setStartSmall(value: boolean): void
   setFullscreen(fullscreen: boolean): void
   /** The 播放 button of a surface whose room is not playing. */
   activate(): void
@@ -265,6 +273,7 @@ export function registerPlayerSurface(id: string, roomId: number, variant: Playe
   const mine = (): boolean => rooms.get(roomId) === room && room.surfaces.get(id) === surface
   return {
     setSlot(slot) { if (!mine() || surface.slot === slot) return; observeSlot(room, surface, slot); place(room) },
+    setStartSmall(value) { if (mine()) surface.startSmall = value },
     setFullscreen(fullscreen) { if (!mine() || surface.fullscreen === fullscreen) return; surface.fullscreen = fullscreen; report(room) },
     activate() { if (!mine()) return; room.activate = true; room.error = undefined; publish(room); report(room) },
     dispose() {
@@ -284,6 +293,10 @@ export function subscribePlayerRoom(roomId: number, listener: () => void): () =>
   roomListeners.set(roomId, listeners)
   listeners.add(listener)
   return () => { listeners.delete(listener); if (!listeners.size) roomListeners.delete(roomId) }
+}
+export function startsInSmallTile(roomId: number): boolean {
+  const room = rooms.get(roomId)
+  return !!room && target(room)?.startSmall === true
 }
 export const playerRoom = (roomId: number): RoomSnapshot | undefined => rooms.get(roomId)?.snapshot
 

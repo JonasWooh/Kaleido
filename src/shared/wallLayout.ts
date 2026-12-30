@@ -216,6 +216,14 @@ function spotlightLayout(count: number, width: number, height: number, gap: numb
     best === null || candidate.mainArea > best.mainArea ? candidate : best, null)?.rects ?? null
 }
 
+/** 一大多小 can end up with equal slots, including two rooms side by side.
+ * Only a tile that is already laid out and smaller than the main picture qualifies. */
+export function isSmallWallTile(kind: WallLayoutKind, rects: readonly WallRect[], index: number): boolean {
+  const main = rects[0], tile = rects[index]
+  return kind === 'spotlight' && index > 0 && !!main && !!tile && tile.width > 0 && tile.height > 0 &&
+    tile.width < main.width && tile.height < main.height
+}
+
 /** Returns integer, non-overlapping 16:9 rectangles in display order. */
 export function wallLayout(input: WallLayoutInput): WallRect[] {
   if (!Number.isSafeInteger(input.count) || input.count <= 0) return []

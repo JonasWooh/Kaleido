@@ -23,8 +23,8 @@ const PlayerHold = memo(function PlayerHold({ roomId }: { roomId: number }) {
  * gets a mirror instead. The controls are `PlayerChrome`; the overlay's are drawn by the overlay's own page, above its
  * picture (PlayerSurfaceRemote.tsx).
  */
-export function PlayerSurfaceInDom({ roomId, variant = 'column', liveStatus, onFocus, barSlot, picture }: {
-  roomId: number; variant?: PlayerVariant; liveStatus?: LiveStatus; onFocus?: () => void
+export function PlayerSurfaceInDom({ roomId, variant = 'column', startSmall = false, liveStatus, onFocus, barSlot, picture }: {
+  roomId: number; variant?: PlayerVariant; startSmall?: boolean; liveStatus?: LiveStatus; onFocus?: () => void
   barSlot?: (element: HTMLElement | null) => void
   /** The overlay's picture: the overlay's background behind the picture, and where the picture sits in the window. */
   picture?: { backdrop: number; position: OverlayVideoPosition }
@@ -44,6 +44,7 @@ export function PlayerSurfaceInDom({ roomId, variant = 'column', liveStatus, onF
     surface.setSlot(slotElement.current)
     return () => { handle.current = undefined; surface.dispose() }
   }, [id, roomId, variant])
+  useLayoutEffect(() => { handle.current?.setStartSmall(startSmall) }, [id, roomId, variant, startSmall])
   useLayoutEffect(() => {
     // In the picture window this is that window's document, with its own fullscreen element.
     const doc = root.current!.ownerDocument

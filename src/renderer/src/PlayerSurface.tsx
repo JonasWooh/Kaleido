@@ -3,7 +3,7 @@ import type { PlayerVariant } from '@shared/player'
 import { PlayerSurfaceInDom } from './PlayerSurfaceInDom'
 
 interface Props {
-  roomId: number; variant?: PlayerVariant; liveStatus?: LiveStatus; title?: string; subtitle?: string; onFocus?: () => void
+  roomId: number; variant?: PlayerVariant; startSmall?: boolean; liveStatus?: LiveStatus; title?: string; subtitle?: string; onFocus?: () => void
   /** Receives an element in the control bar to draw into, and null whenever the bar is not there (PlayerChrome). */
   barSlot?: (element: HTMLElement | null) => void
 }

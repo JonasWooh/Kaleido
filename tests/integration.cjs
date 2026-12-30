@@ -74,6 +74,7 @@ async function run(name, context) {
   // 回看 of a room that only offers HLS: saved by the real capture, listed again and played by hls.js.
   if (name === 'shifthls') return require('./player-integration.cjs')({ ...context, hlsFixture: true, roomIds: [201], fixture: { width: 320, height: 180, bitrate: 400000, gop: 100 },
     research: require('./integration/shifthls.cjs') })
+  if (name === 'wall-quality') return require('./integration/wall-quality.cjs')(context)
   if (name === 'wall') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202, 203, 204, 205], research: require('./integration/wall.cjs') })
   // Pointer-over states of the controls drawn over a picture (the other surfaces are integration/hover.cjs).
   if (name === 'hoverplayer') return require('./player-integration.cjs')({ ...context, roomIds: [201, 202], research: require('./integration/hover-player.cjs') })
