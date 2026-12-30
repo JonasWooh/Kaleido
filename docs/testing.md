@@ -257,4 +257,6 @@ bun tests/research/video-in-dom.cjs e3 --local --unseen --streams=4 --scenario=w
 KALEIDO_WATCH_ROOMS=1 KALEIDO_WATCH_SEED=1000000 KALEIDO_WATCH_RATE=8 KALEIDO_WATCH_PAGES=100 KALEIDO_WATCH_SECONDS=35 KALEIDO_WATCH_INTERVAL=15 bun run test:integration -- --suite=archive-watch
 ```
 
-`RATE` 是每房每秒条数，`PAGES` 是每轮页数，`SECONDS` 是建库后的时长，`INTERVAL` 是两轮开始时间的间隔。并行录像用 `KALEIDO_WATCH_RECORDINGS=2`，不得超过房间数。把 `KALEIDO_UI_SHOTS` 指向每次试验独立目录，保存截图和 `samples.jsonl`。未指定时只写 `test-results/archive-watch` 下的采样日志。测量从发起查询或翻页到结果挂载后两个显示帧，另记数据库保存和查询的往返时间。多路离屏环境、真实显卡和公网直播各自记录。
+`RATE` 是每房每秒条数，`PAGES` 是每轮页数，`SECONDS` 是建库后的时长，`INTERVAL` 是两轮开始时间的间隔。并行录像用 `KALEIDO_WATCH_RECORDINGS=2`，不得超过房间数。使用实际录像服务，同一临时目录内奇数路定时分段，偶数路连续写入。`KALEIDO_WATCH_SPLIT_MINUTES` 默认 30，设为 1 可在两分钟内观察分段。停播时先关闭房间，核对仍在写入的录像连接，再停录并逐个检查片段顺序、文件大小、缺口与录像列表。录像列表最后一次查询后会再等约一分钟，观察其工作线程空闲退出和数据库日志清空。
+
+把 `KALEIDO_UI_SHOTS` 指向每次试验独立目录，保存截图和 `samples.jsonl`。未指定时只写 `test-results/archive-watch` 下的采样日志。测量从发起查询或翻页到结果挂载后两个显示帧，另记数据库保存和查询的往返时间。多路离屏环境、真实显卡和公网直播各自记录。
