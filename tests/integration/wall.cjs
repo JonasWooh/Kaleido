@@ -5,7 +5,8 @@ const { until } = require('../support/ui.cjs')
 const shot = require('../support/shots.cjs')
 
 module.exports = async context => {
-  const { built, dir, port } = context
+  const { built, dir, port, win } = context
+  const zoom = win.webContents.getZoomFactor()
   const { captureFlv } = require(join(built, 'main/recorder/capture.js'))
   const stop = new AbortController(), bytes = new Map(), closing = []
   const records = [203, 205].map(id => captureFlv([`http://127.0.0.1:${port}/live/${id}`], {
@@ -18,6 +19,7 @@ module.exports = async context => {
     const before = new Map(bytes)
     await until(() => [203, 205].every(id => bytes.get(id) > before.get(id)), 'both recordings keep growing after the swap')
   } finally {
+    win.webContents.setZoomFactor(zoom)
     stop.abort()
     const ended = await Promise.all(records)
     await Promise.all(closing)
@@ -98,6 +100,33 @@ async function checkSwap({ win, views, ui, faults, roomConnections, upstreamActi
     return state?.buffer && !state.starting
   }), 'all three players have started their clocks')
   await checkPeek({ win, ui, heard, playingIds, roomConnections, upstreamActive })
+
+  // Lift the limit while a waiting room has become restricted. Its message and Retry share
+  // the short row between the name and player controls. A real press should restart that room.
+  faults.unplayable = { roomId: 204, reason: 'restricted', message: '这间直播间暂时无法播放，请稍后再试' }
+  win.setSize(900, 600)
+  win.webContents.setZoomFactor(1.25)
+  await ui.fill('.wall-layout-choice select', 'spotlight', 'HTMLSelectElement')
+  views.setLimit(null)
+  const retry = tile(204) + ' .live-player-overlay button'
+  await ui.wait(`document.querySelector('${retry}')`)
+  await ui.evaluate(`document.querySelector('${retry}').focus()`)
+  await ui.settled('.wall-tile')
+  assert.ok(await ui.evaluate(`(() => {
+    const action = document.querySelector('${retry}'), tile = action.closest('.wall-tile')
+    const top = tile.querySelector('.wall-tile-tag').getBoundingClientRect().bottom
+    const bottom = tile.querySelector('.live-player-bar').getBoundingClientRect().top
+    const text = [...tile.querySelectorAll('.live-player-overlay span, .live-player-overlay small')].find(e => e.offsetWidth > 1)
+    const r = action.getBoundingClientRect()
+    return text && text.getBoundingClientRect().top >= top && text.getBoundingClientRect().bottom <= bottom &&
+      r.top >= top && r.bottom <= bottom && r.height >= 26 &&
+      [r.top + 2, r.bottom - 2].every(y => action.contains(document.elementFromPoint(r.left + r.width / 2, y)))
+  })()`), 'the message and retry button fit between the name and controls')
+  if (process.env.KALEIDO_UI_SHOTS) await shot(ui, 'wall-retry')
+  faults.unplayable = undefined
+  await ui.pointerClick(retry)
+  await until(() => playing(204), 'retry starts the failed stream')
+  assert.deepEqual(heard(), [201])
 }
 
 async function checkPeek({ win, ui, heard, playingIds, roomConnections, upstreamActive }) {
