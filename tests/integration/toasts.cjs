@@ -138,5 +138,64 @@ async function exercise({ win, ui, join, data, send }) {
   win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
   await ui.wait(`window.toastAction===${JSON.stringify(warning + ' 0')}`)
   await clear()
-  console.log('PASS: notices clear visible chat actions at 100–200%, three rooms, horizontal scroll, growing draft, long text and all twelve buttons in two crowded corners.')
+  // A menu's footer used to sit behind the notice sent by saving a
+  // layout. Cover a live corner and a recording warning at the same time.
+  const page = win.webContents
+  page.debugger.attach()
+  try {
+    await page.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await ui.click('.layout-chip')
+    await ui.wait('document.querySelector(".layout-save input")')
+    await ui.settled('.layout-popover')
+    await ui.evaluate('document.querySelector(".layout-save input").focus()')
+    for (let i = 0; i < 3; i++) {
+      await notify(warning + ' · ' + i)
+      await notify('开播 ' + i + ' · ' + '夜间电台'.repeat(10), 'live')
+    }
+    await ui.wait('document.querySelectorAll(".toast").length===6')
+    const hit = `(() => { const el=document.activeElement, r=el.getBoundingClientRect()
+      return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)) })()`
+    await settle()
+    assert(await ui.evaluate(`document.activeElement.matches(".layout-save input") && ${hit}`), 'focused field remains visible below the list')
+    assert(await ui.evaluate(`(()=>{
+      const p=document.querySelector('.layout-popover').getBoundingClientRect()
+      return [...document.querySelectorAll('.toast-stack')].every(el=>{
+        const r=el.getBoundingClientRect()
+        return r.top>=p.bottom && r.height>=el.querySelector('.toast').offsetHeight-1
+      })
+    })()`), 'each corner has space for a complete notice below the open menu')
+    await photo('layout')
+    await ui.evaluate('document.querySelector(".toast-action").focus()')
+    await ui.wait('!document.querySelector(".layout-popover")')
+    await settle()
+    assert(await ui.evaluate(`document.activeElement===document.querySelector('.toast-action') && ${hit}`), 'older focused notice stays visible when the menu closes')
+    await resize(720, 480, 1.25)
+    await ui.click('.layout-chip')
+    await ui.wait('document.querySelector(".layout-popover")')
+    await ui.settled('.layout-popover')
+    await settle()
+    const target = await ui.evaluate(`(()=>{
+      const b=[...document.querySelectorAll('.toast-action')].find(el=>{
+        const r=el.getBoundingClientRect()
+        return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+      })
+      if (!b) return null
+      const r=b.getBoundingClientRect(), px=x=>Math.round(x*${page.getZoomFactor()})
+      window.toastAction=undefined
+      return { x:px(r.x+r.width/2), y:px(r.y+r.height/2), label:b.closest('.toast').querySelector('.toast-text').textContent }
+    })()`)
+    assert(target, 'notice is clickable while the menu is open')
+    const { x, y, label } = target
+    page.sendInputEvent({ type: 'mouseMove', x, y })
+    page.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 })
+    try {
+      await ui.wait('!document.querySelector(".layout-popover")')
+      await ui.frames()
+    } finally {
+      page.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 })
+    }
+    await ui.wait(`window.toastAction===${JSON.stringify(label)}`, 'closing the list does not move a pressed button')
+    await clear()
+  } finally { page.debugger.detach() }
+  console.log('PASS: notices clear visible chat actions at 100–200%, three rooms, horizontal scroll, growing draft, long text, all twelve buttons in two crowded corners and the open layout menu. A press survives menu dismissal.')
 }

@@ -173,7 +173,7 @@
   .topbar { flex: none; flex-wrap: wrap; height: auto; row-gap: 4px; padding-block: 4px; }
   .join-form { min-width: 0; max-width: none; }
   .account { flex: 0 0 100%; justify-content: space-between; gap: 2px; }
-  .topbar :is(.reserve-popover, .layout-popover) { max-height: min(70vh, calc(100vh - 100% - 16px)); }
+  .topbar :is(.reserve-popover, .layout-popover) { max-height: min(70vh, calc(100vh - 100% - 16px), var(--notice-limit, 100vh)); }
 }
 @media (max-height: 360px) and (max-width: 664px) {
   .topbar { --bar-control: 30px; padding-block: 2px; row-gap: 2px; }
@@ -251,6 +251,17 @@
   .toast-text { max-height: 2lh; }
   .toast { gap: 4px; padding-left: 8px; }
   .toast .toast-action { padding-inline: 4px; }
+}
+/* In an open list, keep the menu and its current action above the
+   notices. Give each corner its own scrollable column. */
+.topbar :is(.reserve-popover, .layout-popover) { scroll-padding-block: 6px; }
+.toast-region[data-menu] { flex-direction: row; }
+.toast-region[data-menu] .toast-stack { position: static; align-self: flex-end; min-width: 0; }
+.toast-region[data-menu] .toast-stack:not(:only-child) { max-width: min(380px, calc(50cqw - 4px)); }
+.toast-region[data-menu] .toast-stack[data-position$='left'] { margin-right: auto; }
+@container (max-width: 608px) {
+  .toast-region[data-menu] .toast-stack:not(:only-child) .toast > span { display: block; }
+  .toast-region[data-menu] .toast-stack:not(:only-child) .toast-text { max-height: 2lh; }
 }
 .toast.is-leaving { animation: toast-out 160ms var(--ease-out) forwards; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(var(--toast-enter-y, 8px)) scale(0.98); } to { opacity: 1; transform: none; } }
