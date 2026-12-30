@@ -19,6 +19,9 @@
 .composer-summary.warn { color: var(--warn-text); }
 .composer-reveal { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 180ms var(--ease-out); }
 .composer.is-collapsed .composer-reveal { grid-template-rows: 0fr; }
+/* An explicit request for the keyboard has to reveal the field before the browser
+   scrolls to it. Opening by the handle still follows the normal transition. */
+.composer-reveal:focus-within, .composer-reveal:focus-within .composer-body { transition: none; }
 .composer-clip { min-height: 0; overflow: hidden; }
 .composer:not(.is-collapsed) .composer-clip { overflow: visible; }
 .composer-body { position: relative; padding: 10px var(--composer-gutter) 12px; opacity: 1; transform: translateY(0); transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }

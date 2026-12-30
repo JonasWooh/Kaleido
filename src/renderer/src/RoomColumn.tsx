@@ -293,7 +293,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
       <Suspense fallback={<div className="focus-stage" aria-busy="true" />}><RoomPlayer focus={{ info, status, title, uid: selfUid, onRevenue: openRevenue, onRevenueIntent: warmRevenue, revenueSource: activeRevenue,
       onRefresh: () => void refresh(), refreshing, onExit: () => onFocusChange(roomId, false), navigation: focusNavigation }}/></Suspense></ErrorBoundary>}
     {focused && <FocusDivider axis="width"/>}
-    <section ref={columnRef} data-column-picture={columnPicture || undefined} className={`room-column ${live ? 'is-live' : ''}${preferences.chatCompact ? ' density-compact' : ''}${preferences.showMessageTime ? '' : ' hide-message-time'}`} data-custom-self-bubble={preferences.selfBubbleColor ? '' : undefined}
+    <section ref={columnRef} className={`room-column ${live ? 'is-live' : ''}${preferences.chatCompact ? ' density-compact' : ''}${preferences.showMessageTime ? '' : ' hide-message-time'}`} data-custom-self-bubble={preferences.selfBubbleColor ? '' : undefined}
       style={{ '--chat-font': `${preferences.chatFontSize}px`, ...(preferences.selfBubbleColor ? { '--self-bubble-bg': preferences.selfBubbleColor, '--self-bubble-fg': bubbleTextColor(preferences.selfBubbleColor) } : {}) } as CSSProperties} onClick={event=>{
       const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-user-uid]')
       const uid=Number(button?.dataset.userUid)

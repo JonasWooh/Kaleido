@@ -46,6 +46,9 @@ export const RoomComposer = memo(function RoomComposer({ roomId, children }: { r
     const target = root.current?.querySelector<HTMLTextAreaElement>('.danmaku-input textarea:not(:disabled)')
       ?? root.current?.querySelector<HTMLButtonElement>('.composer-toggle')
     target?.focus({ preventScroll: true })
+    // Keep the recipient and the send button in view together, including in a short column.
+    const row = target?.closest('.danmaku-input') ?? target
+    row?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
   }, [collapsed, focusRequest])
   useEffect(() => {
     // A programmatic collapse must not leave focus in an inert descendant.

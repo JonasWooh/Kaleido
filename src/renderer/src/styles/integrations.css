@@ -23,12 +23,10 @@ html:not(.overlay-page) body::before { content: ''; position: fixed; inset: 0; z
    from, as the player is for the stage. */
 /* If the column is short, borrow room from the picture first. Leave the
    configured height intact and scroll only when all minima cannot fit. */
-.room-column[data-column-picture] { overflow-y: auto; scroll-padding-block: 8px; }
 .room-column > .player-surface.variant-column { flex-shrink: 1; min-height: 108px; }
 .room-column > .player-surface.variant-column:has(> .audio-only) { min-height: 84px; }
 .player-surface.variant-column > .live-player { height: 100%; }
 .live-player.variant-column > .live-player-stage:not(:fullscreen) { max-height: calc(100% - 12px); }
-.room-column > .player-surface.variant-column ~ .event-list { min-height: 48px; }
 .player-surface-hold { display: block; container-type: inline-size; }
 .player-surface-hold > span { display: block; height: calc(min(var(--player-h, 200px), 56.25cqw, 70vh) + 12px); }
 .player-surface.is-active { background: transparent; }

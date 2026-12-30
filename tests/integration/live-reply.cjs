@@ -53,6 +53,7 @@ exports.run = async ({ ui, win, room, send, data, join }) => {
   await active(456, 90); await value(456, '几点呀')
   await ui.click('.toast [aria-label=关闭通知]')
   await press(456, 'Escape'); await value(456, '原来的草稿')
+  win.setSize(720, 480)
   win.webContents.setZoomFactor(1.25)
   await ui.frames()
   await ui.click(slot(457) + ' .composer-toggle')
@@ -69,6 +70,30 @@ exports.run = async ({ ui, win, room, send, data, join }) => {
   assert.deepEqual(await ui.evaluate(`[${query(field(456))}.value, ${query(field(457))}.value]`), ['原来的草稿', 'Q'])
   await active(457, 107374182412345)
   await ui.wait(`(()=>{const r=${query(slot(457) + ' .reply-target')}.getBoundingClientRect();return r.x>=0 && r.right<=innerWidth && r.bottom<=innerHeight})()`)
+  // With no picture, a short column can still overflow. The recipient and
+  // input must be visible together, and the viewer can scroll to either end.
+  await ui.wait('!document.querySelector(".important-panel")')
+  await ui.settled(slot(457))
+  const reachable = selector => ui.evaluate(`(()=>{
+    const control=${query(slot(457) + ' ' + selector)}, box=control.getBoundingClientRect()
+    const col=control.closest('.room-column'), rect=col.getBoundingClientRect()
+    return box.top>=rect.top && box.bottom<=rect.bottom && box.left>=0 && box.right<=innerWidth &&
+      control.contains(document.elementFromPoint(box.x+box.width/2, box.y+box.height/2))
+  })()`)
+  assert(await reachable('.reply-target button'))
+  assert(await reachable('.send-btn'))
+  await picture('short')
+  await fill(457, '一行\n'.repeat(8))
+  await ui.frames()
+  const column = query(slot(457) + ' .room-column')
+  assert.ok(await ui.evaluate(`${column}.scrollHeight>${column}.clientHeight && getComputedStyle(${column}).overflowY==='auto'`))
+  for (const control of ['.action-sc', '.focus-toggle', '.danmaku-input textarea']) {
+    await ui.evaluate(`${query(slot(457) + ' ' + control)}.focus();void 0`)
+    await ui.frames()
+    assert(await reachable(control), 'keyboard can reach ' + control)
+  }
+  win.setSize(900, 640)
+  await ui.frames()
   await fill(457, '好的，明天见')
   await ui.click(slot(457) + ' .emoticon-toggle')
   await ui.wait('document.querySelector(".emoticon-item[aria-label=房间表情]:disabled")')
