@@ -129,6 +129,9 @@ async function exercise({ ui, views, dir, win, built, revealed, library, roomCon
   // A fresh movie must not speak over an audible broadcast. The document's
   // mute/restore command and sleep timer reach it even if no room is heard.
   assert.equal(await ui.evaluate(video + '.muted'), true)
+  const live = `document.querySelector('.live-source[data-room-id="201"] video')`
+  views.toggleMuteAll()
+  await ui.wait(live + '.muted')
   await ui.evaluate(`${video}.muted=false;void 0`)
   await until(() => local()?.status === 'sound', 'local recording joins the audible sources')
   const toggle = async muted => {
@@ -138,6 +141,21 @@ async function exercise({ ui, views, dir, win, built, revealed, library, roomCon
   }
   await toggle(true)
   await toggle(false)
+  await ui.frames()
+  assert.equal(await ui.evaluate(live + '.muted'), true, 'restore only the manually selected local recording')
+  await toggle(true)
+  await ui.evaluate('window.api.player.command({roomId:201,action:"mute"}).then(()=>true)')
+  await ui.wait('!' + live + '.muted')
+  views.toggleMuteAll()
+  await ui.wait(live + '.muted')
+  views.toggleMuteAll()
+  await ui.wait('!' + live + '.muted')
+  assert.equal(await ui.evaluate(video + '.muted'), true, 'manual live selection retires the old local restoration')
+  await ui.evaluate(`${video}.muted=false;void 0`)
+  await until(() => local()?.status === 'sound', 'both sources explicitly enabled')
+  await toggle(true)
+  await toggle(false)
+  await ui.wait('!' + live + '.muted')
   await ui.evaluate(`${video}.currentTime=${video}.duration-0.3;void 0`)
   await ui.wait(`document.querySelector('.recording-part[aria-current] b')?.innerText==='第 2 段' && ${video}.currentTime>0.1`)
   assert.equal(await ui.evaluate(video + '.muted'), false)

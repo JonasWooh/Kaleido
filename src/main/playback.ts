@@ -34,7 +34,8 @@ export class PlaybackPolicy {
   get soloRoom() { return this.solo }
   get canRestoreSound() { return this.silenced.size > 0 }
   isSelected(roomId: number) { return this.listening.has(roomId) }
-  private clearTemporary() { this.soundRevision++; this.solo = undefined; this.silenced.clear() }
+  forgetRestore(): void { this.soundRevision++; this.silenced.clear() }
+  private clearTemporary() { this.forgetRestore(); this.solo = undefined }
   private started = false
   snapshot() { return { mode: this.mode, playing: [...this.playing], listening: this.solo === undefined ? [...this.listening] : [this.solo] } }
   open(roomId: number): void {

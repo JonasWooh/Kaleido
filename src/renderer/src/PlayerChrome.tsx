@@ -25,10 +25,11 @@ type LatencyMode = PlayerUiState['latency']
 
 
 /** Controls and overlays over the room's picture, in the same DOM as all panels; the picture is moved into `slot`. */
-export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false, liveStatus, roomId, onFocus, slot, barSlot, showPictureDanmaku = false }: {
+export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false, liveStatus, roomId, onFocus, slot, barSlot, resumeAction, showPictureDanmaku = false }: {
   state?: PlayerUiState; variant: PlayerVariant; fullscreen?: boolean; liveStatus?: LiveStatus; roomId: number; onFocus?: () => void
   /** Receives an element in the control bar, after the sound controls, for the caller to draw into (a wall tile's input). */
   barSlot?: (element: HTMLElement | null) => void
+  resumeAction?: React.ReactNode
   /** Receives the element, under the controls and inside the stage, that the room's picture is moved into. */
   slot?: (element: HTMLDivElement | null) => void
   showPictureDanmaku?: boolean
@@ -107,6 +108,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
 
   const compact = phase === 'error' ? '播放失败' : phase === 'offline' ? '未开播'
     : phase === 'loading' ? (message ? '正在重连' : '正在连接') : phase === 'popped' ? '小窗' : undefined
+  const replace = phase === 'paused' && resumeAction
   const notice = overlay && <>
     <span title={variant === 'wall' ? overlay : undefined}>{overlay}</span>
     {(phase === 'error' || phase === 'yielded' || phase === 'paused') &&
@@ -182,12 +184,12 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       {showPictureDanmaku && showVideo && liveStatus === 1 && !round && !shift && <PictureDanmaku key={roomId} roomId={roomId} stage={stage}
         width={state?.videoSize?.width} height={state?.videoSize?.height}/>}
       <div className="player-hit-area" onDoubleClick={variant === 'overlay' || variant === 'wall' ? undefined : fullscreen}/>
-      {overlay && <div className={`live-player-overlay${shift && phase === 'loading' ? ' is-late' : ''}`} role="status">
+      {replace || (overlay && <div className={`live-player-overlay${shift && phase === 'loading' ? ' is-late' : ''}`} role="status">
         {variant === 'wall' ? <div className="wall-notice">
           {compact && <small aria-hidden="true" title={overlay}>{compact}</small>}
           {notice}
         </div> : notice}
-      </div>}
+      </div>)}
       {liveStatus === 2 && phase === 'playing' && !starting && !shift && !state?.shiftNotice && <span className="live-player-tag">轮播</span>}
       {state?.shiftNotice && <span className="live-player-tag shift-tag" role="status">{state.shiftNotice}</span>}
       {shift && timeline && !state?.shiftNotice && (phase === 'playing' || phase === 'loading' || phase === 'paused') && <span className="live-player-tag shift-tag"><ShiftLag key={timeline.tape} timeline={timeline} shift={shift}/></span>}
@@ -199,7 +201,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       {canShift && timeline && <PlayerSeek key={timeline.tape} timeline={timeline} shift={shift} always={phase !== 'playing'} onSeek={(value, tape) => send({ action: 'shift', value, tape })}/>}
       {phase === 'playing' || phase === 'loading'
         ? <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="暂停直播画面" title={shift ? '暂停' : '暂停（停止拉流）'} onClick={() => { send({action:'pause'}) }}><Pause size={16}/></button>
-        : <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="播放直播画面" title="播放" disabled={!live && phase !== 'error' && !shift} onClick={start}><Play size={16}/></button>}
+        : !replace && <button type="button" className={`icon-btn${variant === 'wall' ? ' wall-play-control' : ''}`} aria-label="播放直播画面" title="播放" disabled={!live && phase !== 'error' && !shift} onClick={start}><Play size={16}/></button>}
       {canShift && timeline && <button type="button" className="icon-btn shift-back" aria-label="后退 10 秒" title="后退 10 秒" onClick={back}><RotateCcw size={14}/><span aria-hidden>10</span></button>}
       {(variant === 'wall' || variant === 'focus') && <ListenButton roomId={roomId} labeled/>}
       <PlayerVolume roomId={roomId} volume={volume}/>

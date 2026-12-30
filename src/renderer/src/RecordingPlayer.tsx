@@ -83,6 +83,7 @@ function useOutput(video: React.RefObject<HTMLVideoElement | null>, id: string, 
       retireRecording(id)
     }
     if (control === 'held') { level.heldBy = id; level.muted = element.muted = true }
+    if (control === 'quiet' && level.heldBy === id) delete level.heldBy
     if (control === 'sound' && level.heldBy === id) { delete level.heldBy; level.muted = element.muted = false }
   }, [control, id, video, level])
 

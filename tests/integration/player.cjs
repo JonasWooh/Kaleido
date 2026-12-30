@@ -1424,7 +1424,7 @@ module.exports = async context => {
   await ui.wait(`${tileState(206)}.includes('已播放 3 路')`)
   await ui.evaluate('window.api.player.command({ roomId: 203, action: "pause" }).then(()=>true)')
   await until(() => views.uiState(203)?.phase === 'paused' && views.uiState(206)?.phase === 'playing', 'the paused slot goes to the waiting tile')
-  await ui.wait(`document.querySelector('.wall-tile[data-room-id="203"] .player-surface') && !${tileState(203)} && !${tileState(206)}`)
+  await ui.wait(`document.querySelector('.wall-tile[data-room-id="203"] .player-surface .wall-replace') && ${tileState(203)}.includes('已暂停') && !${tileState(206)}`)
   await inPlace(206, 'tile 206', 'the waiting tile shows its picture')
   // Back as it was: 206 paused (it keeps its picture), 203 playing in the slot that frees.
   await ui.evaluate('window.api.player.command({ roomId: 206, action: "pause" }).then(()=>true)')

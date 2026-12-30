@@ -27,7 +27,7 @@ module.exports = async context => {
   }
 }
 
-async function checkSwap({ win, views, ui, faults, roomConnections, upstreamActive, rooms }) {
+async function checkSwap({ win, views, ui, proxy, faults, roomConnections, upstreamActive, rooms }) {
   const tile = id => `.wall-tile[data-room-id="${id}"]`
   const video = id => `document.querySelector('.player-source[data-room-id="${id}"] video')`
   const playing = id => views.uiState(id)?.phase === 'playing'
@@ -100,6 +100,33 @@ async function checkSwap({ win, views, ui, faults, roomConnections, upstreamActi
     return state?.buffer && !state.starting
   }), 'all three players have started their clocks')
   await checkPeek({ win, ui, heard, playingIds, roomConnections, upstreamActive })
+
+  // Both tiles have sessions now. Switching back must reuse the paused surface without admitting 204.
+  const swapBack = async () => {
+    const prior = tile(203) + ' .player-surface .wall-replace'
+    const choices = tile(203) + ' .pop-menu:popover-open'
+    await ui.settled('.wall-tile')
+    await ui.pointerClick(prior)
+    await ui.wait(`document.querySelectorAll('${choices} button').length===4`)
+    await ui.settled(choices)
+    if (process.env.KALEIDO_UI_SHOTS) await shot(ui, 'wall-swap-back')
+    await ui.pointerClick(choices + ' button[aria-label*="（205）"]')
+  }
+  proxy.stop(203) // Expire the previous connection so returning must ask for a new address.
+  faults.unplayable = { roomId: 203, reason: 'restricted', message: '直播间已加密' }
+  await swapBack()
+  await ui.wait('document.querySelector(".toast-stack")?.textContent.includes("正在恢复")')
+  await until(() => playing(205) && views.uiState(203)?.phase === 'paused', 'failed return keeps the paused session')
+  assert.deepEqual(playingIds(), [201, 202, 205])
+  await ui.click('.toast-stack [aria-label="关闭通知"]')
+  faults.unplayable = undefined
+  await swapBack()
+  await until(() => playing(203) && views.uiState(205)?.phase === 'paused', 'previous tile gets its exact slot back')
+  await ui.wait(`${video(203)}?.currentTime>0 && ${video(203)}.muted && !${video(201)}.muted`)
+  assert.deepEqual(playingIds(), [201, 202, 203])
+  assert.deepEqual(heard(), [201])
+  assert.equal(roomConnections.get(204), undefined)
+  assert.deepEqual([roomConnections.get(201), roomConnections.get(202)], original)
 
   // Lift the limit while a waiting room has become restricted. Its message and Retry share
   // the short row between the name and player controls. A real press should restart that room.

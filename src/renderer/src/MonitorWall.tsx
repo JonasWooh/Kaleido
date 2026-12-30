@@ -264,7 +264,12 @@ const WallTile = memo(function WallTile({
     onPointerDown={movable ? event => onMoveStart(room.info.roomId, event) : undefined}
   >
     {room.info.anchorFace && <img className="wall-tile-backdrop" src={room.info.anchorFace} alt="" draggable={false} />}
-    {showPlayer && <PlayerSurface variant="wall" startSmall={startSmall} roomId={room.info.roomId} liveStatus={liveStatus} onFocus={() => onFocus(room.info.roomId)} barSlot={setBarSlot}/>}
+    {showPlayer && <PlayerSurface variant="wall" startSmall={startSmall} roomId={room.info.roomId} liveStatus={liveStatus}
+      onFocus={() => onFocus(room.info.roomId)} barSlot={setBarSlot}
+      resumeAction={!playing && liveStatus === 1 && playingCount === limit && playingCount > 0 &&
+        <div className="wall-tile-info"><div className="wall-tile-state" role="status">
+          <strong>已暂停</strong><WallSlotMenu roomId={room.info.roomId} title={title} onChoose={activate}/>
+        </div></div>}/>}
     <div className="wall-tile-info">
       {parked && <div className="wall-tile-state" role="status">{room.status.state === 'connecting'
         ? <strong>正在连接…</strong>
@@ -1105,9 +1110,9 @@ export function MonitorWall({ rooms, wallOnly, connecting, changed, hidden, dyna
           listening={current?.listening ?? false}
           playing={current?.playing ?? false}
           replaying={current?.replaying ?? false}
-          // Only a tile left without a slot says how many play: a picture paused or played elsewhere renders it alone.
-          playingCount={admitted ? 0 : playingCount}
-          limit={admitted ? null : playback.limit}
+          // Paused pictures also need to know when resuming requires a swap.
+          playingCount={current?.playing ? 0 : playingCount}
+          limit={current?.playing ? null : playback.limit}
           movable={movable}
           moving={moving?.room === room.info.roomId}
           wallOnly={wallOnly.has(room.info.roomId)}
