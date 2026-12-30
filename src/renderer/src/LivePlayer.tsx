@@ -813,6 +813,20 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
     if (command.roomId !== roomId) return
     switch (command.action) {
       case 'play': start(); break
+      case 'wake-replay': {
+        const el = video.current
+        if (!wanted || !requested || phase !== 'playing' || shift?.tape !== command.tape ||
+            shiftRef.current !== shift || !el?.paused || el.ended || el.error || !el.isConnected) break
+        // Keep the existing decoder, speed and buffered samples. Only if it
+        // refuses playback reopen the same tape at the last shown frame.
+        const at = shiftSeen ? shiftSeen.startMs + el.currentTime * 1000 : shiftNow.current ?? shift.at
+        void el.play().catch(() => {
+          if (mounted.current && phaseNow.current === 'playing' && shiftRef.current === shift && el.paused && !el.ended) {
+            lookBack({ tape: shift.tape, at })
+          }
+        })
+        break
+      }
       case 'pause': {
         nextAlternate.current = undefined
         const place = shift ? { tape: shift.tape, at: shiftSeen && video.current

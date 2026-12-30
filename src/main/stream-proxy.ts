@@ -383,9 +383,10 @@ export class StreamProxy {
     // A live FLV only: an address kept from the room's round-play (or its HLS) is another stream whatever its quality.
     if (source.liveStatus !== 1 || source.format !== undefined) return undefined
     const tap = this.deps.liveTap?.(roomId)
-    if (!tap || !tap.ready(this.now()) || tap.qn !== source.qn || (tap.codec ?? '') !== (source.codec ?? '')) return undefined
+    const picture = !prepared || (prepared.picture && !prepared.soundOnly)
+    if (!tap || !tap.ready(this.now(), picture) || tap.qn !== source.qn || (tap.codec ?? '') !== (source.codec ?? '')) return undefined
     // A player that decodes a picture is not started from a recording of the sound alone.
-    if ((prepared ? prepared.picture && !prepared.soundOnly : true) && !tap.picture) return undefined
+    if (picture && !tap.picture) return undefined
     return tap
   }
 
@@ -493,7 +494,7 @@ export class StreamProxy {
     const replay = this.replay?.source.roomId === roomId ? this.replay : undefined
     const reuse = replay && !prepared?.avoidHost && this.sameStream(replay.source, source) &&
       (source.liveTime === undefined || replay.source.liveTime === undefined || source.liveTime === replay.source.liveTime) &&
-      (replay.flv?.ready || replay.media)
+      (replay.flv?.ready(!prepared || (prepared.picture && !prepared.soundOnly)) || replay.media)
     if (replay && !reuse) replay.changed()
     if (prepared?.picture && !prepared.soundOnly && source.format === 'hls') entry.source = source
     if (source.format === 'hls') return this.hlsPlaylist(request, this.openHls(entry, source, key, cacheSource, prepared?.deferLast ?? false, qn, profile, prepared?.avoidHost))

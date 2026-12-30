@@ -289,3 +289,26 @@ test('only an active replay accepts its own speed choices, even when paused', ()
   expect(commands()).toEqual([choose, { ...choose, value: 1.5 }, { ...choose, value: 1 }])
   expect(service.uiState(201)?.phase).toBe('paused')
 })
+
+test('a system resume targets only requested replays and checks the sleep deadline first', () => {
+  const { service, page, spec, attach, commands } = setup()
+  attach(spec(1), spec(2))
+  const replay = (roomId: number) => service.report(page as never, { roomId, phase: 'playing', shift: { tape: 'part-' + roomId } } as never)
+  replay(1)
+  service.report(page as never, { roomId: 2, phase: 'playing' } as never)
+  const wake = { action: 'wake-replay', tape: 'part-1', roomId: 1 } as const
+  service.command(page as never, wake)
+  expect(commands()).toEqual([])
+  service.systemResumed()
+  expect(commands()).toEqual([wake])
+  service.command(page as never, { roomId: 1, action: 'pause' })
+  replay(1) // A stale frame notification does not overrule the viewer's pause.
+  service.systemResumed()
+  expect(commands()).toEqual([wake, { roomId: 1, action: 'pause' }])
+  replay(2)
+  const timer = service.setSleep({ minutes: 1, action: 'stop', fade: true }, null).sleep!
+  service.systemResumed(timer.at + 100)
+  expect(commands().slice(2)).toEqual([{ roomId: 2, action: 'pause' }])
+  expect(service.state(2).requested).toBe(false)
+  service.dispose()
+})

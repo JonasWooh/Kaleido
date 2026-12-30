@@ -118,10 +118,11 @@ export function createMirror(container: HTMLElement, slot: HTMLElement): Mirror 
   // What the watchdog goes by: frames this window has actually presented, not frames the element merely received.
   let sourceFrames = -1, sourceMovedAt = 0, presentedAt = 0, shownAt = 0, presented = 0
   let recaptured = 0, remade = 0, attempts = 0, nextAttemptAt = 0
+  let attached: MediaStream | null = null, resumed = false
   const follow = (element: HTMLVideoElement): void => {
     const frame = (): void => {
       if (disposed || element !== video) return
-      presented++; presentedAt = performance.now(); attempts = 0
+      presented++; presentedAt = performance.now(); attempts = 0; resumed = false
       element.requestVideoFrameCallback(frame)
     }
     element.requestVideoFrameCallback(frame)
@@ -130,7 +131,8 @@ export function createMirror(container: HTMLElement, slot: HTMLElement): Mirror 
   const show: Viewer = track => {
     if (disposed) return
     shownAt = presentedAt = performance.now()
-    video.srcObject = track ? new MediaStream([track]) : null
+    attached = track ? new MediaStream([track]) : null
+    video.srcObject = attached
     if (track) void video.play().catch(() => { /* the watchdog looks again */ })
   }
   const attach = (): void => {
@@ -161,6 +163,15 @@ export function createMirror(container: HTMLElement, slot: HTMLElement): Mirror 
     // A window that is not being drawn (covered by a full-screen program, the screen locked) presents nothing either;
     // that is not the mirror's fault and passes by itself.
     if (slot.ownerDocument.visibilityState !== 'visible') return
+    // The mirror has no independent pause action. If the compositor let go
+    // of its element, the original captured track is still live. Reattach it
+    // once, without adding another captureStream listener to the source.
+    if (!resumed && (video.paused || video.srcObject !== attached || !attached?.active)) {
+      resumed = true
+      if (video.srcObject !== attached || !attached?.active) show(capture.track)
+      else void video.play().catch(() => { /* the normal watchdog still runs */ })
+      return
+    }
     if (now - presentedAt <= STALLED_MS || now - shownAt <= STALLED_MS || now < nextAttemptAt) return
     // Stalled although the source runs and a live track is attached. First a new capture; if the picture still does
     // not come, a new element; then again, less and less often.

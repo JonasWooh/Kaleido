@@ -1,19 +1,29 @@
 // A live picture that loses its stream, on the real player (mpegts.js through the real StreamProxy, decoding the local
-// fixture) with the upstream misbehaving the two ways a real one does:
+// fixture) with interruptions at the sender:
 //   stall: the sender stops sending but keeps the connection open. Nothing reports an error; the picture is reconnected
 //          from the watch on its buffer.
+//   video-loss: drop video tags only while the picture shares the connection with a temporary replay.
 //   retry: the sender refuses every connection. Three quick tries, then the error with its slow tries; when the network
 //          is back the picture does not wait out the half minute.
 const assert = require('node:assert/strict')
 const { until } = require('../support/ui.cjs')
 
 module.exports = mode => {
-  const control = { generation: 0, quietUpTo: 0, refuse: false, refused: 0, open: new Set() }
+  const missing = mode === 'video-loss'
+  const control = { video: 0, audio: 0, generation: 0, quietUpTo: 0, refuse: false, refused: 0, open: new Set() }
   const hook = (_req, response) => {
     if (control.refuse) { control.refused++; response.writeHead(503); response.end(); return true }
     const generation = ++control.generation, write = response.write.bind(response)
-    // A quiet sender: the fixture goes on "sending", nothing reaches the socket, the connection stays open.
-    response.write = (...args) => generation <= control.quietUpTo ? true : write(...args)
+    // liveFlv writes each tag whole. Keep the connection and the sound
+    // running during video loss. The next connection is healthy.
+    response.write = (...args) => {
+      if (generation <= control.quietUpTo) {
+        if (!missing) return true
+        if (args[0][0] === 9) { control.video++; return true }
+        if (args[0][0] === 8) control.audio++
+      }
+      return write(...args)
+    }
     control.open.add(response); response.once('close', () => control.open.delete(response))
     return false
   }
@@ -26,7 +36,12 @@ module.exports = mode => {
     try {
       await moving('the picture moves before anything goes wrong')
       const connections = roomConnections.get(room)
-      if (mode === 'stall') {
+      if (missing) {
+        await ui.evaluate('window.api.recorder.replay(201,30)')
+        await until(async () => (await ui.evaluate('window.api.recorder.get()')).replay?.ms >= 3300, 'warm temporary replay', 10000)
+      }
+      if (mode === 'stall' || missing) {
+        const interruptAt = await clock()
         const started = performance.now()
         control.quietUpTo = control.generation
         // The buffered second or so plays out; eight seconds without new data later the connection is given up.
@@ -39,6 +54,16 @@ module.exports = mode => {
         assert.ok(!phases.some(entry => entry.phase === 'error'), `one quiet connection is not an error: ${JSON.stringify(phases)}`)
         assert.equal(roomConnections.get(room), connections + 1, 'one new connection')
         await until(() => upstreamActive() === 1, 'the quiet connection was closed')
+        if (missing) {
+          const replay = (await ui.evaluate('window.api.recorder.get()')).replay
+          assert(control.video > 100 && control.audio > 200, 'only sound continued on the stale connection')
+          assert(replay.ms > 0 && replay.message, 'the old partial recording is kept, with its interruption marked')
+          const frames = await ui.evaluate(`${video}.getVideoPlaybackQuality().totalVideoFrames`)
+          assert(frames > 5, 'the replacement really has picture')
+          console.log('PASS: video-loss', JSON.stringify({ interruptAt, receivedAudio: control.audio, droppedVideo: control.video,
+            reconnect: Math.round(noticed), moving: Math.round(performance.now() - started), frames, connections: roomConnections.get(room) }))
+          return
+        }
         // The room is refreshed and now has nothing to play (a password, here): said once, and not tried again. Whether
         // it is retried goes by the kind the main process hands back, not by the words (2026-12-17).
         faults.unplayable = { reason: 'restricted', message: '直播间已加密' }
@@ -74,5 +99,6 @@ module.exports = mode => {
       assert.equal(control.refused, refusedAtError, 'no try was wasted on the refusing sender after the error')
     } finally { clearInterval(sampler) }
   }
+  run.withRecorder = missing
   return { hook, run }
 }

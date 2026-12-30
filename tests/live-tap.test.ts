@@ -490,6 +490,8 @@ test('ready: a keyframe kept and a tag finished within TAP_FRESH_MS on the tap c
   clock.now = 7400
   tap.push(sound(b, 0, 50))
   expect(tap.ready(7400 + TAP_FRESH_MS - 1)).toBe(true)
+  expect(tap.ready(6000 + TAP_FRESH_MS - 1, true)).toBe(true)
+  expect(tap.ready(6000 + TAP_FRESH_MS, true)).toBe(false)
   // Part of a tag is nothing new yet: the time is that of the newest finished tag.
   const next = picture(b, 51, 82)
   clock.now = 9000
@@ -498,6 +500,7 @@ test('ready: a keyframe kept and a tag finished within TAP_FRESH_MS on the tap c
   clock.now = 9100
   tap.push(next.subarray(20))
   expect(tap.lastAt).toBe(9100)
+  expect(tap.ready(9100, true)).toBe(true)
   tap.end()
   expect(tap.ready(9100)).toBe(false)
 })
