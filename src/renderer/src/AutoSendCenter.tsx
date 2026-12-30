@@ -58,7 +58,7 @@ export function AutoSendCenter({ names, onGoTo }: { names: (roomId: number) => s
   if (!active.length) return null
   return <div className="reserve-center auto-send-center" ref={root} onKeyDown={event => { if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false) } }}>
     <button type="button" className={`chip auto-send-chip${running ? ' is-running' : ''}`} aria-expanded={open} aria-label={`独轮车：${running} 个发送中，共 ${active.length} 个`} title="正在运行的独轮车" onClick={() => setOpen(value => !value)}>
-      <Repeat2 size={14} aria-hidden/><span>独轮车 {active.length}</span>
+      <Repeat2 size={14} aria-hidden/><span><span className="task-label">独轮车 </span>{active.length}</span>
     </button>
     {presence.mounted && <div className="reserve-popover" role="dialog" aria-label="独轮车任务" data-closing={presence.closing || undefined} inert={presence.closing}>
       <div className="reserve-popover-head"><strong>独轮车</strong><span>关闭窗口或房间时会停止</span></div>

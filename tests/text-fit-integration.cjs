@@ -203,6 +203,27 @@ module.exports = async ({ ui, win, data, join, send }) => {
       await check('.community-backdrop:not([hidden]) .community-panel', `${at} remove favourite`)
       await ui.click('.community-backdrop:not([hidden]) .community-heading .icon-btn'); await ui.wait('!document.querySelector(".community-backdrop:not([hidden])")')
     }
+    const inspectBar = unconfirmed => ui.evaluate(`(()=>{
+      const top=document.querySelector('.topbar'),out=[]
+      if(top.scrollWidth>top.clientWidth+1)out.push('bar '+top.scrollWidth+' > '+top.clientWidth)
+      for(const button of top.querySelectorAll('button,.join-form input')){
+        if(!button.getClientRects().length)continue
+        const r=button.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
+        if(r.left<-0.5||r.right>innerWidth+0.5||!(button===hit||button.contains(hit)))out.push('button '+(button.getAttribute('aria-label')||button.textContent.trim())+' '+Math.round(r.left)+'…'+Math.round(r.right))
+        for(const icon of button.querySelectorAll(':scope > svg[width]')){
+          if(icon.getClientRects().length && icon.getBoundingClientRect().width+0.5<Number(icon.getAttribute('width')))out.push('squeezed icon in '+button.className)
+        }
+      }
+      const field=top.querySelector('.join-form input')
+      if(field.scrollWidth>field.clientWidth+1)out.push('room number does not fit')
+      if(!${unconfirmed})return [innerWidth,out]
+      const hint=top.querySelector('.account-hint.is-unconfirmed'),icon=hint?.querySelector('svg')?.getBoundingClientRect()
+      if(!icon||icon.width<15||icon.right>innerWidth||!hint.contains(document.elementFromPoint(icon.x+icon.width/2,icon.y+icon.height/2)))out.push('no 登录状态未确认')
+      else if(hint.title!=='登录状态未确认')out.push('no title')
+      return [innerWidth,out,hint&&hint.lastElementChild.scrollWidth<=hint.lastElementChild.clientWidth]})()`)
+
+    await ui.fill('.join-form input', '21452505')
+
     // 登录状态未确认 from the narrowest window to 900 css px, every 8 px: the bar never runs past the window, every button in
     // it is whole and is what a click at its centre reaches, and the state is shown at every width, down to its icon.
     // (At 761–815 px the words used to push the QR button up to 43 px past the bar; at 760 px and below they went with
@@ -219,24 +240,36 @@ module.exports = async ({ ui, win, data, join, send }) => {
       await ui.wait(`innerWidth!==${before}&&Math.abs(innerWidth-${cssWidth})<24`).catch(async error => { throw Error(`${error.message}: ${await ui.evaluate('innerWidth')}`) })
       pad += Math.round(await ui.evaluate('innerWidth') * scale) - Math.round(cssWidth * scale)
       await ui.frames()
-      const at = await ui.evaluate(`(()=>{
-        const top=document.querySelector('.topbar'),out=[]
-        if(top.scrollWidth>top.clientWidth+1)out.push('bar '+top.scrollWidth+' > '+top.clientWidth)
-        for(const button of top.querySelectorAll('button')){
-          if(!button.getClientRects().length)continue
-          const r=button.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
-          if(r.left<-0.5||r.right>innerWidth+0.5||!(button===hit||button.contains(hit)))out.push('button '+(button.getAttribute('aria-label')||button.textContent.trim())+' '+Math.round(r.left)+'…'+Math.round(r.right))
-        }
-        const hint=top.querySelector('.account-hint.is-unconfirmed'),icon=hint?.querySelector('svg')?.getBoundingClientRect()
-        if(!icon||icon.width<15||icon.right>innerWidth||!hint.contains(document.elementFromPoint(icon.x+icon.width/2,icon.y+icon.height/2)))out.push('no 登录状态未确认')
-        else if(hint.title!=='登录状态未确认')out.push('no title')
-        return [innerWidth,out,hint&&hint.lastElementChild.scrollWidth<=hint.lastElementChild.clientWidth]})()`)
+      const at = await inspectBar(true)
       if (shots && scale === zoom && [576, 760, 784, 896].includes(cssWidth)) { mkdirSync(shots, { recursive: true }); writeFileSync(path.join(shots, `top_bar_unconfirmed_${at[0]}css.png`), (await ui.capture()).toPNG()) }
       if (at[1].length) bar.push(`${at[0]} css px @${scale * 100}%: ${at[1].join(', ')}`)
       if (cssWidth >= 896 && !at[2]) bar.push(`${at[0]} css px: 登录状态未确认 cut short in a wide window`)
     }
     send('auth:changed', { loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } }); await ui.wait('document.querySelector(".account-chip")')
     if (bar.length) found.push(`top bar (login unconfirmed):\n    ${bar.join('\n    ')}`)
+
+    // Check all of the optional chips together. A long room and user name
+    // used to squeeze the layout icon and push logout beyond the window.
+    send('auth:changed', { loggedIn: true, user: { uid: 123, uname: '很长的名字'.repeat(8), face: '' } })
+    send('player:playback-changed', { mode: 'multi-single', limit: 8, revision: 2,
+      rooms: [{ roomId: 456, playing: true, listening: true, title: '连线直播间'.repeat(8) }] })
+    send('sc-reservation:changed', Array.from({ length: 10 }, (_, i) => ({
+      id: 'bar' + i, uid: 123, anchorUid: 789, roomId: 456, action: 'danmaku', text: '测试', phase: 'waiting',
+      anchorName: '测试主播', createdAt: Date.now(), trigger: { kind: 'time', at: Date.now() + 3600000, requireLive: false },
+    })))
+    for (let i = 0; i < 8; i++) send('auto-send:changed', { roomId: 500 + i, phase: 'paused', mode: 'text',
+      sentCount: 0, totalCount: 100, nextIndex: 0, chunkCount: 1, revision: 5, sending: false, nextText: '测试', maxLength: 30 })
+    await ui.wait(`document.querySelector('.auto-send-chip')?.textContent.includes('8') &&
+      document.querySelector('.reserve-chip')?.textContent.includes('10') && document.querySelector('.playback-summary')?.textContent.includes('连线')`)
+    for (const [width, scale] of [[720, 2], [720, zoom], [720, 1], [761, 1], [1024, 1], [1280, 1], [1680, 1]]) {
+      win.setContentSize(width, 480); view.setBounds({ x: 0, y: 0, width, height: 480 }); win.webContents.setZoomFactor(scale)
+      await ui.wait(`Math.abs(innerWidth-${width / scale})<24`); await ui.frames()
+      const [actual, issues] = await inspectBar(false)
+      if (issues.length) found.push(`busy bar at ${actual} css px: ${issues.join(', ')}`)
+      if (shots) writeFileSync(path.join(shots, `top_bar_busy_${actual}css.png`), (await ui.capture()).toPNG())
+    }
+
+    await ui.fill('.join-form input', '')
 
     // The longest logout question, with the 独轮车 and reservation chips it names, in a wide window too.
     win.setContentSize(1300, 820); view.setBounds({ x: 0, y: 0, width: 1300, height: 820 }); win.webContents.setZoomFactor(zoom)

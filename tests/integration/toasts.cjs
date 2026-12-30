@@ -8,7 +8,7 @@ exports.run = async fixture => {
   try { await exercise(fixture) } finally { page.setZoomFactor(zoom) }
 }
 
-async function exercise({ win, ui, join }) {
+async function exercise({ win, ui, join, data, send }) {
   const photo = label => process.env.KALEIDO_UI_SHOTS && shot(ui, 'toasts-' + label)
   const settle = async () => {
     await ui.frames()
@@ -76,6 +76,30 @@ async function exercise({ win, ui, join }) {
   }
   await resize(1100, 680, 1)
   await join(457); await join(458)
+  // Different header heights above neighbouring composers leave less
+  // shared space for a notice. Keep the recording switch reachable.
+  const resizeFirst = key => ui.evaluate(`document.querySelector('.col-resizer').dispatchEvent(
+    new KeyboardEvent('keydown',{key:'${key}',bubbles:true,cancelable:true}))`)
+  for (let i = 0; i < 4; i++) await resizeFirst('ArrowLeft')
+  await ui.wait('document.querySelector(".col-resizer").ariaValueNow==="340"')
+  send('room:status', { roomId: 456, state: 'connected', liveStatus: 1, audience: 1234567890 })
+  send('player:playback-changed', { mode: 'multi-single', limit: 8, revision: 2,
+    rooms: [{ roomId: 456, playing: true, listening: true, title: '电台' }] })
+  data.recorder.recordings = [{ roomId: 456, name: '电台', phase: 'recording', auto: true,
+    startedAt: Date.now(), bytes: 3300000000, ms: 36000123, files: 2, file: '/录像/测试.flv' }]
+  data.recorderPush()
+  await ui.wait('document.querySelector(".room-meta .listen-toggle") && document.querySelector(".video-record-time")')
+  for (const [w, h] of [[720, 480], [820, 604], [720, 800]]) {
+    await resize(w, h, 2)
+    await ui.evaluate('document.querySelector(".rooms").scroll({left:0,behavior:"instant"})')
+    await check()
+    await photo('recording-' + w + '-' + h)
+  }
+  await resizeFirst('Home')
+  send('player:playback-changed', { mode: 'multi-single', limit: 8, revision: 3, rooms: [] })
+  data.recorder.recordings = []
+  data.recorderPush()
+  await resize(1100, 680, 1)
   const last = '.room-slot[data-room-id="458"]'
   await ui.click(last + ' .composer-toggle')
   for (const left of [0, 5000]) {

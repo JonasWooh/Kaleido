@@ -6,5 +6,5 @@ import { useRoomAudience } from './useRooms'
 export function AudienceChip({ roomId }: { roomId: number }) {
   const audience = useRoomAudience(roomId)
   if (audience === undefined) return null
-  return <span className="chip" title={`房间观众 ${audience.toLocaleString('zh-CN')}`}><Users size={12} aria-hidden/>{compactCount(audience)}</span>
+  return <span className="chip room-audience" title={`房间观众 ${audience.toLocaleString('zh-CN')}`}><Users size={12} aria-hidden/>{compactCount(audience)}</span>
 }

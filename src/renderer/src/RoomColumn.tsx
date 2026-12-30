@@ -347,11 +347,11 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           {connection.value && <span className={`chip conn conn-${connection.value}`} data-leaving={connection.leaving || undefined}><span className="dot" />{CONN_TEXT[connection.value]}</span>}
           {!focused && <ListenButton roomId={info.roomId}/>}
           <AudienceChip roomId={info.roomId}/>
-          <button type="button" className="chip chip-toggle gift-ticker-toggle" aria-pressed={!giftsOff} onClick={() => onDisplayChange(current => withGiftsHidden(current, info.roomId, !giftsOff))}
+          <button type="button" className="chip chip-toggle gift-ticker-toggle" aria-label="礼物提示" aria-pressed={!giftsOff} onClick={() => onDisplayChange(current => withGiftsHidden(current, info.roomId, !giftsOff))}
             title={giftsOff ? '已隐藏他人礼物，点击恢复' : '隐藏当前房间的他人礼物'}>
-            <Gift size={12} aria-hidden />{giftsOff ? '礼物提示：关' : '礼物提示：开'}
+            <Gift size={12} aria-hidden /><span><span>礼物提示：</span>{giftsOff ? '关' : '开'}</span>
           </button>
-          <button type="button" className="chip display-filter-trigger" aria-label="打开显示设置" aria-haspopup="dialog" onClick={onFilters} title="屏蔽与高亮设置"><ShieldCheck size={12}/>屏蔽</button>
+          <button type="button" className="chip display-filter-trigger" aria-label="打开显示设置" aria-haspopup="dialog" onClick={onFilters} title="屏蔽与高亮设置"><ShieldCheck size={12}/><span>屏蔽</span></button>
           {/* This room's own record switch: lit while its messages are being saved to this computer. */}
           <button type="button" className="chip chip-toggle record-toggle" aria-pressed={recording === true} aria-label={recording ? '停止保存本房间的本地记录' : '保存本房间的本地记录'}
             title={recording ? '正在保存本地记录，点击停止' : `未保存本地记录，点击开启（内存仅留 ${room.limit.toLocaleString()} 条）`}

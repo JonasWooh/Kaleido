@@ -161,16 +161,32 @@
   }
   .settings-nav [role='tab'] { min-height: var(--tab-height); padding-block: 2px; scroll-snap-align: start; }
 }
+/* Keep the room controls in one row on short, narrow columns. A stale
+   audience count gives way to the connection status until reconnected. */
+@media (max-height: 540px) {
+  @container room-header (width < 410px) {
+    .room-column .room-meta { gap: 4px; }
+    .room-meta > .chip { padding-inline: 6px; }
+    .room-meta .conn ~ .room-audience { display: none; }
+    .gift-ticker-toggle > span > span, .display-filter-trigger > span { display: none; }
+  }
+}
 @media (max-height: 360px) {
-  /* At 720 × 480 and 200% keep the message viewport below both the
-     room strip and the header. Do not shrink the buttons. */
-  .room-strip { padding-block: 2px; }
+  /* At 200% zoom the two toolbar rows and the room strip still leave
+     space for chat. Put the programme title next to the room name. */
+  .room-strip { padding-block: 0; }
   .rooms { padding-block: 4px; }
-  .room-header { padding-block: 6px 4px; }
-  .room-avatar { width: 36px; height: 36px; }
+  .room-column .room-header { padding: 4px 10px; }
+  .room-header .room-identity { display: flex; gap: 8px; }
+  .room-header .drag-grip[data-alone] { margin-right: -8px; }
+  .room-header .drag-grip[data-alone] + .room-avatar { margin-left: 0; }
+  .room-header .room-avatar { width: 30px; height: 30px; }
+  .room-heading { display: flex; align-items: center; gap: 8px; }
+  .room-sub { flex: 1; line-height: 16px; }
+  .room-actions { align-self: center; }
+  .room-column .room-meta { margin-top: 6px; gap: 4px; }
+  .room-meta .listen-toggle { width: 26px; height: 26px; min-height: 26px; }
   .room-name { line-height: 20px; }
-  .room-sub { line-height: 16px; }
-  .room-meta { margin-top: 6px; }
   .room-avatar .live-badge { bottom: -4px; }
   .room-fold-bar { padding-block: 0; }
   .modal.settings-modal { max-height: calc(100vh - 32px); }
