@@ -25,7 +25,8 @@ module.exports = async ({ ui, views, port, dir, built, shift, hls }) => {
   const state = () => views.uiState(room)
   const sample = async () => ui.evaluate(`(() => { const v = ${video}
     return { time: v.currentTime, frames: v.getVideoPlaybackQuality().totalVideoFrames, paused: v.paused, rate: v.playbackRate, ready: v.readyState } })()`)
-  const onResume = () => views.systemResumed()
+  let resumeAt
+  const onResume = () => views.systemResumed(resumeAt)
   powerMonitor.on('resume', onResume)
   try {
     await until(() => tape.pieces().at(-1)?.to >= 16500, '16s of saved picture', 26500)
@@ -61,6 +62,39 @@ module.exports = async ({ ui, views, port, dir, built, shift, hls }) => {
     await ui.click(bar + ' [aria-label="播放直播画面"]')
     await until(() => state()?.shift?.moving, 'resume manually', 10000)
     assert(Math.abs(state().shift.at - at) < 1500, 'the manually paused place survived sleep')
+    // The timer expires while the OS has paused the element directly.
+    // Inspect play events too: checking the eventual mute state alone
+    // would miss an audible start before the registry applied the mute.
+    await ui.evaluate(`window.wakeStarts=[]
+      document.addEventListener('play',e=>{
+        if(e.target.matches('.player-source video'))window.wakeStarts.push(e.target.muted)
+      },true)`)
+    for (const action of ['mute', 'stop']) {
+      await ui.wait('!'+video+'.muted && !'+video+'.paused')
+      const timer = views.setSleep({ minutes: 1, action, fade: true }, null).sleep
+      const opened = shift.asked.length
+      powerMonitor.emit('suspend')
+      await ui.evaluate(`window.wakeStarts=[]; ${video}.pause()`)
+      await until(() => state()?.shift?.moving === false, 'paused during sleep')
+      resumeAt = timer.at + 1
+      powerMonitor.emit('resume')
+      powerMonitor.emit('resume')
+      assert.equal(views.playbackState().sleep, undefined)
+      if (action === 'mute') {
+        await until(() => state()?.shift?.moving, 'timer lets muted replay continue')
+        assert.deepEqual(await ui.evaluate('window.wakeStarts'), [true], 'mute applies before the first play event')
+        assert(await ui.evaluate(video+'.muted'))
+        views.toggleMuteAll()
+      } else {
+        await until(() => state()?.phase === 'paused', 'timer stops replay')
+        const saved = tape.pieces().at(-1).to
+        await until(() => tape.pieces().at(-1).to > saved, 'the recording keeps growing after a stop deadline', 10000)
+        assert.equal(state().phase, 'paused')
+        assert.equal(views.canStream(room), false)
+        assert.deepEqual(await ui.evaluate('window.wakeStarts'), [], 'a second wake cannot restart a stopped replay')
+      }
+      assert.equal(shift.asked.length, opened, 'no extra replay request on wake')
+    }
     console.log('PASS: resume replay', JSON.stringify({ format: hls ? 'hls' : 'flv', startMs: before.startMs, held, next, elapsed, requests, manual: at }))
   } finally {
     powerMonitor.off('resume', onResume)
