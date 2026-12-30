@@ -5,7 +5,13 @@ const shots = require('../support/shots.cjs')
 exports.run = async ({ ui, data, win, send, reload }) => {
   const tab = '.community-tabs [data-tab=recent]'
   const open = async () => { await ui.click('.follow-trigger'); await ui.click(tab) }
-  await open()
+  await ui.click('.tools-trigger')
+  await ui.button('.pop-menu:popover-open', '静音与快捷键')
+  await ui.wait('document.querySelector(".mute-shortcut")')
+  await ui.button('.settings-modal', '取消')
+  await ui.wait('!document.querySelector("dialog[open] .settings-modal")')
+  await ui.click('.tools-trigger')
+  await ui.click('.pop-menu:popover-open [aria-label="最近提醒"]')
   await ui.wait('document.querySelector(".recent-reminders h3")?.textContent==="暂无提醒"')
   await ui.click('.community-heading > .icon-btn')
   const name = '小楼听雨'

@@ -78,14 +78,14 @@
 .account > :is(button, .reserve-center, .layout-center),
 .account-chip > :is(.avatar, .icon-btn),
 .topbar :is(.playback-menu-trigger, .layout-chip) > svg { flex: none; }
-.account .playback-menu { flex: 0 1 auto; min-width: var(--bar-control); }
+.account .playback-menu { flex: none; }
 .topbar .playback-menu-trigger { max-width: 100%; height: var(--bar-control); min-height: var(--bar-control); }
 .account-chip, .wall-confirm, .account-confirm { min-width: 0; }
 .wall-trigger { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 /* Everything in the top bar is one height (it had four: 38, 34, 30 and 22 px) and one text size. What has a label is a
    pill; what is only an icon has no fill until the pointer is on it. */
 .topbar { --bar-control: 36px; }
-.topbar :is(.follow-trigger, .wall-trigger, .layout-chip, .reserve-chip, .auto-send-chip) { height: var(--bar-control); min-height: var(--bar-control); padding-block: 0; padding-inline: 12px; gap: 6px; font-size: 13px; }
+.topbar :is(.follow-trigger, .bar-menu, .wall-trigger, .layout-chip, .reserve-chip, .auto-send-chip) { height: var(--bar-control); min-height: var(--bar-control); padding-block: 0; padding-inline: 12px; gap: 6px; font-size: 13px; }
 .topbar :is(.layout-chip, .reserve-chip.is-idle) { color: var(--text); }
 .topbar :is(.dynamics-trigger, .account > .icon-btn) { width: var(--bar-control); height: var(--bar-control); min-height: var(--bar-control); }
 .wall-trigger svg { flex: none; }
@@ -129,10 +129,19 @@
   .topbar .account :is(.reserve-chip, .auto-send-chip) { gap: 4px; padding-inline: 6px; }
   .topbar .task-label { display: none; }
 }
+/* Keep the names of the menus in the same place. On a short bar the
+   two-character words take the space previously used for a single glyph. */
+@container bar-actions (width < 740px) {
+  .topbar .account :is(.bar-menu, .wall-trigger) { padding-inline: 8px; }
+  .topbar .account .bar-menu > svg { display: none; }
+}
 @container bar-actions (width < 600px) {
+  .topbar .account .bar-menu { width: var(--bar-control); padding-inline: 0; font-size: 12px; }
+  .topbar .account .wall-trigger { padding-inline: 4px; font-size: 12px; }
+  .topbar .account .wall-trigger > svg { display: none; }
   .account-hint:not(.is-unconfirmed) { display: none; }
-  .topbar .account :is(.wall-trigger, .layout-chip, .account-retry) { width: var(--bar-control); padding-inline: 0; }
-  .wall-trigger > span, .layout-chip-label, .account-retry > span { display: none; }
+  .topbar .account :is(.layout-chip, .account-retry) { width: var(--bar-control); padding-inline: 0; }
+  .layout-chip-label, .account-retry > span { display: none; }
 }
 @container bar-actions (width < 480px) {
   .account-name { display: none; }
@@ -155,13 +164,14 @@
 }
 @media (max-width: 1040px) {
   .topbar { gap: 8px; padding-inline: 12px; }
-  .topbar .follow-trigger { width: var(--bar-control); padding-inline: 0; }
-  .follow-trigger > span { display: none; }
+  .topbar .follow-trigger { padding-inline: 8px; }
+  .topbar .follow-trigger svg { display: none; }
   .account { gap: 6px; }
   .account-confirm { max-width: 200px; }
 }
 @media (max-width: 760px) {
   .topbar { gap: 6px; padding-inline: 8px; }
+  .topbar .follow-trigger { padding-inline: 4px; font-size: 12px; }
   .account { gap: 4px; }
   /* The layout or task list can be wider than the space to the left of its trigger. */
   .topbar .layout-center, .topbar .reserve-center { position: static; }

@@ -16,6 +16,10 @@
   min-height: 0;
 }
 
+@media (max-width: 368px) {
+  .rooms { padding-inline: 8px; }
+}
+
 .empty-state { margin: auto; max-width: 420px; text-align: center; animation: fade-up var(--dur-slow) var(--ease-out); }
 /* Leaving (FADE_EXIT_MS in usePresence.ts): out of the row's layout, in the same place, so the first column can take its slot. */
 .empty-state[data-leaving] { position: absolute; top: 50%; left: 50%; width: min(420px, calc(100% - 28px)); margin: 0; translate: -50% -50%; pointer-events: none; animation: fade-out 130ms var(--ease-out) forwards; }
@@ -224,7 +228,7 @@
 
 .room-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
 .room-meta .chip-toggle { margin-left: auto; }
-/* The record switch: just the icon, lit while this room is being saved. */
+/* The record switch lights up while this room's chat is being saved. */
 .room-meta .record-toggle { margin-left: 0; padding-inline: 6px; }
 .room-meta .record-toggle:not([aria-pressed='true']) { color: var(--text-3); }
 .conn .dot { position: relative; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }

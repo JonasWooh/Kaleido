@@ -225,6 +225,9 @@
 .wall-bar > button:disabled { opacity: .5; }
 .wall-bar .playback-menu { flex: none; }
 .wall-bar .playback-menu-trigger { display: inline-flex; align-items: center; justify-content: center; min-height: 30px; border: 1px solid rgb(255 255 255 / 22%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; }
+.wall-bar .playback-menu.is-compact .playback-label { display: inline; font-size: 12px; }
+.wall-bar .playback-label > span, .wall-bar .playback-menu-trigger > svg { display: none; }
+.wall-bar .playback-menu.is-compact .playback-menu-trigger { width: 36px; }
 .wall-bar .wall-exit { background: var(--brand); border-color: transparent; color: var(--accent-fg); }
 .wall-bar .wall-exit:hover:not(:disabled) { background: var(--brand-hover); }
 .wall-bar .playback-menu-trigger:hover:not(:disabled) { background: rgb(255 255 255 / 16%); }

@@ -319,6 +319,13 @@ exports.run = async ({ ui, win, send, data, join }) => {
   await ui.fill('[aria-label=查找设置]', '录制')
   await ui.click('.settings-matches [role=option]')
   await ui.wait('document.activeElement.textContent === "录像"')
+  for (const [query, title] of [['睡眠定时', '播放与声音'], ['保存刚才一分钟', '回看'], ['换一路', '监控室']]) {
+    await ui.fill('[aria-label=查找设置]', query)
+    await ui.wait(`document.querySelector('.settings-matches [role=option]')?.innerText.includes('${query}')`)
+    if (process.env.KALEIDO_UI_SHOTS && query === '睡眠定时') await require('../support/shots.cjs')(ui,'find-feature')
+    await ui.click('.settings-matches [role=option]')
+    await ui.wait(`document.activeElement.matches('.guide-list dt') && document.activeElement.textContent === '${title}'`)
+  }
   await ui.fill('[aria-label=查找设置]', '屏蔽抽奖')
   await ui.click('.settings-matches [role=option]')
   await ui.wait('document.activeElement.textContent === "屏蔽"')

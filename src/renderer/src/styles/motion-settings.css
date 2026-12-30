@@ -57,6 +57,9 @@
 .settings-matches button { width: 100%; justify-content: space-between; min-height: 36px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: transparent; font-size: 13px; }
 .settings-matches button[aria-selected='true'] { background: var(--accent-soft); color: var(--accent); }
 .settings-matches small, .settings-matches p { color: var(--text-3); font-size: 12px; }
+.settings-matches button > span { text-align: left; overflow-wrap: anywhere; }
+.settings-matches button > span small { display: block; margin-top: 2px; }
+.settings-matches button > small { flex: none; }
 .settings-matches p { margin: 8px; }
 .settings-group, .settings-body .archive-manager { margin: 0 0 16px; padding: 0 0 16px; border-bottom: 1px solid var(--border); }
 .settings-group:last-child, .settings-body .archive-manager:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
@@ -164,5 +167,9 @@
   .pop-menu button:focus-visible { outline-color: Highlight; }
 }
 .tools-trigger { position: relative; }
+.tools-trigger[aria-expanded='true'] { color: var(--accent); background: var(--accent-soft); }
+.tools-trigger + .pop-menu { width: min(256px, calc(100vw - 16px)); }
+.pop-menu .menu-section { color: var(--text-3); font-size: 11px; }
+.pop-menu button + .menu-section { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--border); }
 .tools-trigger.is-recording::after { content: ''; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border: 1.5px solid var(--surface-1); border-radius: 50%; background: var(--brand); animation: fade-in 200ms; }
 .focus-overlay-toggle { gap: 6px; }
