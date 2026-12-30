@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { AudioLines, CircleAlert, CircleCheck, FolderOpen, HardDrive, Info, LoaderCircle, RotateCcw, Save, Square, Timer, Video } from '@icons'
-import { REPLAY_SECONDS, MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, recordQualityName, savedQuality, splitLabel, takesPlace, type RecordPreview, type RecorderSnapshot, type ReplaySeconds } from '@shared/recorder'
+import { REPLAY_SECONDS, MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, recordQualityName, savedQuality, splitLabel, takesPlace, type RecordPreview, type RecordingSpace, type RecorderSnapshot, type ReplaySeconds } from '@shared/recorder'
 import { toast } from './toasts'
+import { spaceLine } from './recorderRoom'
 import { recorderAct, retryOptions, useRecorderRoom, useReplayState, useRoomReplay } from './recorder'
 import { ConfirmActions } from './ConfirmActions'
 
@@ -89,7 +90,7 @@ const folderOf = (path: string): string => path.replace(/[\\/][^\\/]*$/, '')
  */
 export function RecordVideoButton({ roomId }: { roomId: number }) {
   // This room's part only: a push about another room's growing file does not draw this button again.
-  const { ready, state, listed, last, full, crowded, qn: settingsQn, splitMinutes: settingsSplit, folder, held } = useRecorderRoom(roomId)
+  const { ready, state, space, listed, last, full, crowded, qn: settingsQn, splitMinutes: settingsSplit, folder, held } = useRecorderRoom(roomId)
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false)
@@ -254,6 +255,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
           <dl className="record-panel-details">
             <div><dt>画质</dt><dd title={savedQuality(state, settingsQn)}>{savedQuality(state, settingsQn)}</dd></div>
             <div><dt>分段</dt><dd>{splitLabel(state.splitMinutes ?? settingsSplit)}</dd></div>
+            {state.phase === 'recording' && <SpaceLine space={space}/>}
             {state.file && <div><dt>文件</dt><dd className="is-file" title={state.file}>{fileName(state.file)}{state.files > 1 ? `（第 ${state.files} 个）` : ''}</dd></div>}
             {state.auto && <div><dt>来源</dt><dd>开播自动录像</dd></div>}
           </dl>
@@ -309,4 +311,13 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
       </>}
     </div>
   </>
+}
+
+function SpaceLine({ space }: { space?: RecordingSpace }) {
+  const { time, tone, detail } = spaceLine(space)
+  return <div><dt>可录</dt>
+    <dd className={`recorder-space${tone}`} title={detail && `${detail}，已预留 1 GB`}>
+      {time}{space && space.rooms.length > 1 && ` · 同盘 ${space.rooms.length} 路`}
+    </dd>
+  </div>
 }

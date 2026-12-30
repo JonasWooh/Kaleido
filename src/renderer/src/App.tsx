@@ -27,6 +27,7 @@ import { ScReservationCenter } from './ScReservationCenter'
 import { LayoutMenu, type LayoutMenuHandle } from './LayoutMenu'
 import type { SavedLayout } from './layouts'
 import { useShortcuts } from './shortcuts'
+import { watchRecordings } from './recorder'
 import { errorMessage, toast, Toaster } from './toasts'
 import { PaymentLockProvider } from './paymentLock'
 import { ImageViewer } from './ImageViewer'
@@ -199,6 +200,8 @@ export default function App() {
   const focusNavigation = useMemo(() => <><button type="button" ref={navigationTrigger} className="icon-btn focus-navigation-toolbar" aria-label="切换直播导航" title="直播导航（Ctrl+L）" aria-controls="focus-navigation" aria-expanded={navigationOpen}
     onClick={e => navigationOpen ? closeNavigation(e.detail === 0) : setNavigationRequest({ open: true, instant: e.detail === 0 })}><PanelLeftOpen size={16}/></button><PlaybackMenu compact/></>, [navigationOpen, closeNavigation])
   const changeFocus = useCallback((roomId: number, on: boolean) => switchFocus(on ? roomId : undefined), [switchFocus])
+  // Automatic recordings can be the only thing running, with no room open.
+  useEffect(watchRecordings, [])
   useEffect(() => window.api.history.onError((message) => toast(message)), [])
   useEffect(() => window.api.ledger.onError((message) => toast(message)), [])
   useEffect(() => { window.api.settings.get().then(({ muteShortcutUnavailable, ...current }) => {

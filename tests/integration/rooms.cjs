@@ -510,7 +510,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   // While it runs the chip opens what is being saved; it does not stop anything by itself.
   await ui.click(video); await ui.wait(`document.querySelector('${panelOpen}')?.dataset.positioned === ''`)
   assert.equal(data.recorder.calls.some(call => call[0] === 'stop'), false, 'a click on the chip stops nothing')
-  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} .record-panel-status').textContent, ...[...document.querySelectorAll('${panelOpen} dd')].map(dd => dd.textContent)]`), ['正在录像 12:34 · 88.0 MB', '高清（所选超清不可用）', '每 1 小时', 'a.flv'])
+  assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} .record-panel-status').textContent, ...[...document.querySelectorAll('${panelOpen} dd')].map(dd => dd.textContent)]`), ['正在录像 12:34 · 88.0 MB', '高清（所选超清不可用）', '每 1 小时', '正在估算…', 'a.flv'])
   if (shots) await shots(ui, 'record-video-panel-running')
   // The automatic list is switched from here too while it records: nothing is stopped by it.
   await ui.click(autoSwitch)

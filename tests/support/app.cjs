@@ -31,6 +31,7 @@ module.exports = async ({ dir, built, url }, { guide = false, shell = false, pay
     recorder: { settings: { qn: 10000, splitMinutes: 0, autoRooms: [] }, folder: 'C:\\Users\\测试\\Videos\\Kaleido', custom: false, recordings: [], finished: [], preview: { liveStatus: 1, freeBytes: 256 * 1073741824 }, calls: [], refuse: '' } }
   const recorderSnapshot = () => ({ settings: { ...data.recorder.settings, autoRooms: [...data.recorder.settings.autoRooms], ...(data.recorder.custom ? { folder: data.recorder.folder } : {}) },
     folder: data.recorder.folder, defaultFolder: 'C:\\Users\\测试\\Videos\\Kaleido', recordings: data.recorder.recordings.map(item => ({ ...item })), finished: data.recorder.finished.map(item => ({ ...item })),
+    ...(data.recorder.space && { space: data.recorder.space }),
     ...(data.recorder.watched ? { watched: data.recorder.watched.map(item => ({ ...item })) } : {}), ...(data.recorder.liveCheck ? { liveCheck: { ...data.recorder.liveCheck } } : {}) })
   data.recorderPush = () => send('recorder:changed', recorderSnapshot())
   const channels = [], checks = [], settingsStore = new (load('settings').SettingsStore)(join(dir, 'settings.json'))

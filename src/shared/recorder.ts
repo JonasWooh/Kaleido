@@ -154,7 +154,32 @@ export interface WatchedRoom { roomId: number; name?: string; state?: 'offline' 
 export interface LiveCheckFailure { resumeAt?: number }
 /** Below this much free where the files go nothing is recorded: a full system disk does worse than end a recording. */
 export const MIN_RECORD_FREE_BYTES = 1 << 30
+/** One estimate for all active writers on a volume. The free space includes
+ * the reserve, whereas the time until automatic stop excludes it. */
+export interface RecordingSpace {
+  rooms: number[]
+  unavailable?: boolean
+  freeBytes?: number
+  rate?: number
+  remainingMs?: number
+  /** Increasing only when a new warning is due. */
+  warning?: number
+}
+
+export const SPACE_WARNING_MS = 30 * 60_000
+export const SPACE_URGENT_MS = 5 * 60_000
+
+export function timeLeft(ms: number): string {
+  const mins = Math.floor(ms / 60_000)
+  if (mins < 1) return '不足 1 分钟'
+  if (mins < 60) return `约 ${mins} 分钟`
+  const hours = Math.floor(mins / 60)
+  if (hours >= 24) return `约 ${Math.floor(hours / 24)} 天` + (hours % 24 ? ` ${hours % 24} 小时` : '')
+  return `约 ${hours} 小时` + (mins % 60 ? ` ${mins % 60} 分钟` : '')
+}
+
 export interface RecorderSnapshot {
+  space?: RecordingSpace[]
   libraryRevision?: number
   replay?: ReplayState
   waitingSaveError?: string

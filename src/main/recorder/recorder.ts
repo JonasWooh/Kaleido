@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { RecordingLibrary } from '../recording-library'
 import { transportIndex } from './transport-index'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { type Capacity, type DiskSpace, type diskSpace, SpaceEstimates, WriteRate } from './space'
 import { NoStreamAddressError, StreamOfflineError, StreamUnplayableError, UnsupportedStreamError, type StreamSource } from '../bili/stream'
 import type { RoomBase } from '../bili/room'
 import { MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, fileStamp, roomFolderName, type FinishedRecording, type LiveCheckFailure, type RecordOptions, type RecorderSettings, type RecordingState, type ShiftTimeline, type WaitingRecording, type WatchedRoom } from '../../shared/recorder'
@@ -59,8 +60,8 @@ export interface RecorderDeps {
   settings: () => RecorderSettings
   /** The folder in use. */
   folder: () => string
-  /** Bytes free on the disk holding `folder`; nothing when that cannot be told. */
-  freeBytes?: (folder: string) => Promise<number | undefined>
+  /** The chosen root before recording, the actual output directory while writing. */
+  diskSpace?: typeof diskSpace
   exists: (path: string) => boolean
   /** Something the pages show has changed. */
   changed: () => void
@@ -102,6 +103,7 @@ interface Session {
   options: RecordOptions
   /** The save location its files go to: the one whose free space matters to it, whatever the settings say by now. */
   folder?: string
+  rate?: WriteRate
   /** Started by hand and there was no broadcast to record: it ends, and the room waits for its next one (see `Waiting`). */
   waits?: boolean
   /** When the wait it came out of began, if it did: kept when it goes back to waiting. */
@@ -184,6 +186,7 @@ export class Recorder {
   /** Save locations last seen with enough room, and when; and those being looked at (see `roomFor`). */
   private readonly roomy = new Map<string, number>()
   private readonly looking = new Set<string>()
+  private readonly estimates = new SpaceEstimates()
   private readonly now: () => number
   private readonly wait: (ms: number, signal: AbortSignal) => Promise<void>
   private timer?: ReturnType<typeof setInterval>
@@ -267,6 +270,7 @@ export class Recorder {
     if (live !== undefined) { before.live = live; before.look = look }
     return changed
   }
+  space() { return this.estimates.current }
   recording(roomId: number): boolean { return this.sessions.has(roomId) }
   /** Rooms, listed or waiting for their broadcast, that are live but not recorded because as many as allowed are being recorded. */
   waitingForPlace(): number[] { return [...this.crowded] }
@@ -474,6 +478,7 @@ export class Recorder {
     const { roomId } = session.state
     if (session.state.files) this.deps.library?.record({ type: 'finish', showId: session.id, error: session.failure })
     if (this.sessions.get(roomId) === session) this.sessions.delete(roomId)
+    this.estimates.invalidate(roomId, true)
     if (!this.sessions.size) this.issued.clear()
     // 回看: nothing adds to it now. Stopped by hand or by an error the broadcast goes on, and so may the recording;
     // ended by itself, the room was seen offline.
@@ -553,6 +558,8 @@ export class Recorder {
         // default changed since is not taken for what this connection wanted.
         if (source.qn > 0) { state.actualQn = source.qn; state.actualName = source.qualities.find(quality => quality.qn === source.qn)?.name; state.askedQn = asked }
         const result = await this.capture(session, source).catch((error): CaptureResult => ({ end: 'disk', error: text(error), ms: 0 }))
+        delete session.rate
+        this.estimates.invalidate(roomId)
         // Files closed in the background (splits) and the last one: a failure to write any of them ends the session.
         const files = session.closings.splice(0)
         const closed = await Promise.allSettled(files.map(file => file.done))
@@ -619,8 +626,13 @@ export class Recorder {
     tape.liveTime ??= source.liveTime
     tape.overAt = undefined; tape.stoppedAt = undefined; tape.offline = false; tape.growing = true
     session.tape = tape
+    const add = tape.join(state.actualName)
     const deps: CaptureDeps = {
-      shift: tape.join(state.actualName),
+      shift: part => {
+        add(part)
+        session.rate ??= new WriteRate(dirname(part.path))
+        session.rate.track(part)
+      },
       fetch: this.deps.fetch, userAgent: this.deps.userAgent, now: this.now, wait: this.wait, stallMs: this.deps.stallMs,
       // Asked at every keyframe, so a change of splitting holds for the file being written too: lowered, that file is
       // cut at the next keyframe once it is as long; raised, it goes on to the new length. Not only from the next break.
@@ -631,6 +643,12 @@ export class Recorder {
         const wanted = this.deps.folder()
         if (wanted !== session.folder && (session.folder === undefined || this.roomFor(wanted))) session.folder = wanted
         const root = session.folder ?? wanted, folder = join(root, roomFolderName(state.name, state.roomId))
+        // Retire the old estimate before the first notification names a
+        // file on another disk. Only a file with actual media gets a meter.
+        if (session.rate && session.rate.directory !== folder) {
+          delete session.rate
+          this.estimates.invalidate(state.roomId)
+        }
         const stamp = fileStamp(new Date(this.now()))
         for (let n = 0; ; n++) {
           const path = join(folder, `${stamp}${n ? `-${n + 1}` : ''}.${extension}`)
@@ -665,6 +683,7 @@ export class Recorder {
                 startedAt: state.startedAt, kind: state.auto ? 'auto' : 'manual' } })
             connected = true
           }
+          if (!update.opened) session.rate?.noteWrite(this.now())
           current = update.bytes; currentMs = update.ms
         }
         state.bytes = session.doneBytes + current; state.ms = session.doneMs + currentMs
@@ -703,11 +722,18 @@ export class Recorder {
   /** 回到最新: the room's recording connection as it comes in, while one is open. */
   liveTap(roomId: number): LiveTap | undefined { return this.taps.get(roomId) }
 
-  /** Too little room where `folder` is. Each answer is noted for `roomFor`; one that cannot be had is not held against it. */
+  private async checkSpace(folder: string, writing?: string, capacity?: Capacity): Promise<DiskSpace | undefined> {
+    try { return await this.deps.diskSpace?.(folder, writing, capacity) }
+    catch { return }
+  }
+
+  // Only a read of the root itself qualifies it for a move. A room's
+  // subdirectory can be a link or mount with a different amount of space.
   private async lowSpace(folder: string): Promise<boolean> {
-    let low = false
-    if (this.deps.freeBytes) { try { const free = await this.deps.freeBytes(folder); low = free !== undefined && free < MIN_FREE_BYTES } catch { /* unknown */ } }
-    if (low) this.roomy.delete(folder); else this.roomy.set(folder, this.now())
+    const disk = await this.checkSpace(folder)
+    const low = disk?.freeBytes !== undefined && disk.freeBytes < MIN_FREE_BYTES
+    if (low) this.roomy.delete(folder)
+    else this.roomy.set(folder, this.now())
     return low
   }
 
@@ -717,9 +743,42 @@ export class Recorder {
    * tick while something records), and the file goes where the last one went.
    */
   private roomFor(folder: string): boolean {
-    if (!this.deps.freeBytes || this.now() - (this.roomy.get(folder) ?? -Infinity) < FRESH_MS) return true
+    if (!this.deps.diskSpace || this.now() - (this.roomy.get(folder) ?? -Infinity) < FRESH_MS) return true
     if (!this.looking.has(folder)) { this.looking.add(folder); void this.lowSpace(folder).finally(() => this.looking.delete(folder)) }
     return false
+  }
+
+  /** Check each output directory once. A slow device cannot delay stopping
+   * the other disks. A late result cannot stop a file that moved meanwhile. */
+  private async checkWriters(): Promise<void> {
+    const sessions = [...this.sessions.values()]
+    const capacity: Capacity = new Map()
+    const checks = new Map<string, Promise<DiskSpace | undefined>>()
+    const readings = await Promise.all(sessions.map(async session => {
+      const { folder, rate } = session
+      if (!folder) return
+      const key = rate?.directory ?? folder
+      let check = checks.get(key)
+      if (!check) { check = this.checkSpace(folder, rate?.directory, capacity); checks.set(key, check) }
+      const disk = await check
+      if (this.closing || session.abort.signal.aborted || folder !== session.folder || rate !== session.rate) return
+      if (disk?.freeBytes !== undefined && disk.freeBytes < MIN_FREE_BYTES) {
+        session.failure ??= '磁盘剩余空间不足 1 GB，录像已停止'
+        session.abort.abort()
+        return
+      }
+      if (rate) return { session, rate, disk }
+    }))
+    if (this.closing) return
+    const now = this.now(), previous = this.estimates.current.length
+    this.estimates.update(readings.flatMap(row => {
+      if (!row || row.session.rate !== row.rate || row.session.abort.signal.aborted) return []
+      return [{ roomId: row.session.state.roomId, disk: row.disk, rate: row.rate.sample(now, row.disk?.device) }]
+    }), now)
+    if (previous || this.estimates.current.length) this.notify(false)
+    // A new save location is checked before a split can move any recording there.
+    const wanted = this.deps.folder()
+    if ([...this.sessions.values()].some(s => s.folder && s.folder !== wanted)) await this.lowSpace(wanted)
   }
 
   /** Every ten seconds while anything is recording, listed or waiting for its broadcast: the disk, and the rooms that may have gone live. */
@@ -727,15 +786,8 @@ export class Recorder {
     if (this.closing || this.ticking) return
     this.ticking = true
     try {
-      // Each recording answers for the disk its own file is on: a save location chosen since then is not where it writes.
-      const folders = new Set([...this.sessions.values()].flatMap(session => session.folder ?? []))
-      for (const folder of folders) {
-        if (!await this.lowSpace(folder) || this.closing) continue
-        for (const session of this.sessions.values()) if (session.folder === folder) { session.failure ??= '磁盘剩余空间不足 1 GB，录像已停止'; session.abort.abort() }
-      }
-      // A save location the recordings have not moved to yet is looked at ahead, so their next file can (`roomFor`).
-      const wanted = this.deps.folder()
-      if (this.sessions.size && !folders.has(wanted)) await this.lowSpace(wanted)
+      if (this.sessions.size) await this.checkWriters()
+      if (this.closing) return
       if (this.ticks++ % AUTO_EVERY === 0) await this.checkAuto()
     } finally { this.ticking = false }
   }
