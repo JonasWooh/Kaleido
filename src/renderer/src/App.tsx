@@ -864,7 +864,7 @@ export default function App() {
               </>
             ) : (
               <>
-                <span className="account-hint">未登录时部分用户名会打码</span>
+                <span className="account-hint" title="未登录时部分用户名会打码">未登录时部分用户名会打码</span>
                 <button type="button" className="primary" onClick={showLogin}>
                   <QrCode size={16} aria-hidden />扫码登录
                 </button>

@@ -352,30 +352,6 @@ button.rank-name:hover { color: var(--accent); }
   .community-backdrop:not([hidden]) .profile-panel { transform: translateY(12px) scale(0.98); }
   .entry-hint:not([hidden]) { opacity: 0; transform: translateY(-6px); }
 }
-@media (max-width: 1000px) {
-  .topbar { gap: 8px; }
-  /* Its icon alone, square like 动态 beside it. As weighty as the bar's common rule (app-shell.css), which it follows. */
-  .topbar .topbar-lists > .follow-trigger { width: var(--bar-control); padding-inline: 0; }
-  .follow-trigger > span { display: none; }
-  .join-submit-label { display: none; }
-  .join-form button { width: 30px; padding: 0; }
-  .layout-chip { max-width: 96px; }
-}
-/* The narrowest windows (the app allows 720 px): the words next to icons that say the same (监控室, the layout's name,
-   the account name, which is the chip's title) give way, so the top bar never runs past the window and the menus opened
-   from it stay inside. Before, it needed about 710 px and pushed the account and the 布局 menu off the right edge.
-   After the 1000 px and 980 px steps (messages.css), which it narrows further. */
-@media (max-width: 760px) {
-  .topbar { gap: 6px; padding-inline: 8px; }
-  .account { gap: 4px; }
-  .wall-trigger > span, .layout-chip-label, .account-name { display: none; }
-  /* 登录状态未确认 stays: it narrows to its icon as needed (app-shell.css). */
-  .join-form { min-width: 132px; }
-  /* Their popovers hang from the bar's right edge rather than from their chip: the 400 px 布局 menu under a chip about
-     400 px from the left ran out of the window on the left. */
-  .topbar .layout-center, .topbar .reserve-center { position: static; }
-  .topbar .layout-popover, .topbar .reserve-popover { right: 8px; }
-}
 @media (max-height: 600px) {
   .community-heading { padding-top: 16px; padding-bottom: 12px; }
   .community-body { padding-top: 12px; }

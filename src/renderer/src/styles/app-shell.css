@@ -46,8 +46,7 @@
   align-items: center;
   gap: 8px;
   flex: 1;
-  /* Without a floor of its own the box could not go below the input's built-in width (about 280 px in all), and a full
-     top bar (a 预约 chip, a long account name) ran past the window instead. */
+  /* Leave room for the number itself beside both buttons. */
   min-width: 200px;
   max-width: 460px;
   height: var(--bar-control);
@@ -64,21 +63,36 @@
 .join-form button { height: 30px; min-height: 30px; padding: 0 14px; font-size: 13px; }
 .join-form .join-paste { flex: 0 0 30px; width: 30px; padding: 0; border-radius: 50%; }
 
-.account { display: flex; align-items: center; gap: 10px; margin-left: auto; white-space: nowrap; }
+/* The field and the actions share the space after the two lists. A room,
+   account or saved layout name never changes the width of the group. */
+.account {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex: 1 1 420px;
+  min-width: 0;
+  white-space: nowrap;
+  container: bar-actions / inline-size;
+}
+.account > :is(button, .reserve-center, .layout-center),
+.account-chip > :is(.avatar, .icon-btn),
+.topbar :is(.playback-menu-trigger, .layout-chip) > svg { flex: none; }
+.account .playback-menu { flex: 0 1 auto; min-width: var(--bar-control); }
+.topbar .playback-menu-trigger { max-width: 100%; height: var(--bar-control); min-height: var(--bar-control); }
+.account-chip, .wall-confirm, .account-confirm { min-width: 0; }
 .wall-trigger { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 /* Everything in the top bar is one height (it had four: 38, 34, 30 and 22 px) and one text size. What has a label is a
    pill; what is only an icon has no fill until the pointer is on it. */
 .topbar { --bar-control: 36px; }
-.topbar :is(.follow-trigger, .wall-trigger, .account > .playback-menu-trigger, .layout-chip, .reserve-chip, .auto-send-chip) { height: var(--bar-control); min-height: var(--bar-control); padding-block: 0; padding-inline: 12px; gap: 6px; font-size: 13px; }
+.topbar :is(.follow-trigger, .wall-trigger, .layout-chip, .reserve-chip, .auto-send-chip) { height: var(--bar-control); min-height: var(--bar-control); padding-block: 0; padding-inline: 12px; gap: 6px; font-size: 13px; }
 .topbar :is(.layout-chip, .reserve-chip.is-idle) { color: var(--text); }
 .topbar :is(.dynamics-trigger, .account > .icon-btn) { width: var(--bar-control); height: var(--bar-control); min-height: var(--bar-control); }
 .wall-trigger svg { flex: none; }
-.account-hint { color: var(--text-3); font-size: 12px; }
-/* 登录状态未确认 gives way as the bar narrows, after the address box has: its words end in an ellipsis, then only its icon
-   is left (the words are its title). It used to go at one width (760 px), so a narrower window had nothing to say it,
-   and a little wider (761–815 px) it pushed the QR button past the bar's end. The account area may shrink for it. */
-.account:has(> .account-hint.is-unconfirmed) { min-width: 0; }
-.account-hint.is-unconfirmed { display: inline-flex; align-items: center; gap: 4px; min-width: 16px; overflow: hidden; }
+.account-hint { color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+/* Keep the warning icon and QR action visible when 登录状态未确认
+   shrinks to its icon. The title always carries the full wording. */
+.account-hint.is-unconfirmed { display: inline-flex; align-items: center; gap: 4px; min-width: 16px; }
 .account-hint.is-unconfirmed > svg { flex: none; }
 .account-hint.is-unconfirmed > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Logging in or out swaps these in place. */
@@ -105,11 +119,65 @@
 .account.is-asking > :not(.wall-confirm) { display: none; }
 .wall-confirm { display: flex; align-items: center; gap: 8px; }
 .account-confirm { max-width: 360px; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); font-size: 12px; animation: fade-in var(--dur) var(--ease-out); }
-@media (max-width: 980px) { .account-confirm { max-width: 200px; } }
-/* A stored login not confirmed yet keeps 重试 to its icon in the narrowest windows, beside the QR icon. */
+
+/* Keep the active task counts, even when there is only room for the
+   icons. The playback summary has its own step in player.css. */
+@container bar-actions (width < 900px) {
+  .topbar .layout-chip { max-width: 96px; }
+}
+@container bar-actions (width < 824px) {
+  .topbar .account :is(.reserve-chip, .auto-send-chip) { gap: 4px; padding-inline: 6px; }
+  .topbar .task-label { display: none; }
+}
+@container bar-actions (width < 600px) {
+  .account-hint:not(.is-unconfirmed) { display: none; }
+  .topbar .account :is(.wall-trigger, .layout-chip, .account-retry) { width: var(--bar-control); padding-inline: 0; }
+  .wall-trigger > span, .layout-chip-label, .account-retry > span { display: none; }
+}
+@container bar-actions (width < 480px) {
+  .account-name { display: none; }
+  .topbar .account :is(.reserve-chip, .auto-send-chip) { padding-inline: 4px; }
+}
+@container bar-actions (width < 408px) {
+  .account > * { --bar-control: 30px; }
+  .account-chip { gap: 4px; padding: 2px; }
+  .account > .primary { padding-inline: 8px; }
+  .account-chip .avatar { width: 24px; height: 24px; }
+  .account-chip .icon-btn { width: 26px; height: 26px; min-height: 26px; }
+  .account .account-retry { height: var(--bar-control); min-height: var(--bar-control); }
+  .topbar .account :is(.reserve-chip, .auto-send-chip) { gap: 2px; font-size: 12px; }
+}
+
+@media (max-height: 360px) { .topbar { height: 44px; } }
+@media (max-width: 1200px) {
+  .join-submit-label { display: none; }
+  .join-form button[type='submit'] { width: 30px; padding: 0; }
+}
+@media (max-width: 1040px) {
+  .topbar { gap: 8px; padding-inline: 12px; }
+  .topbar .follow-trigger { width: var(--bar-control); padding-inline: 0; }
+  .follow-trigger > span { display: none; }
+  .account { gap: 6px; }
+  .account-confirm { max-width: 200px; }
+}
 @media (max-width: 760px) {
-  .account-retry { width: var(--bar-control); padding: 0; }
-  .account-retry > span { display: none; }
+  .topbar { gap: 6px; padding-inline: 8px; }
+  .account { gap: 4px; }
+  /* The layout or task list can be wider than the space to the left of its trigger. */
+  .topbar .layout-center, .topbar .reserve-center { position: static; }
+  .topbar .layout-popover, .topbar .reserve-popover { right: 8px; }
+}
+/* At high zoom, keep the address field and its two neighbours together.
+   The other actions move as a single row in keyboard order. */
+@media (max-width: 664px) {
+  .topbar { flex: none; flex-wrap: wrap; height: auto; row-gap: 4px; padding-block: 4px; }
+  .join-form { min-width: 0; max-width: none; }
+  .account { flex: 0 0 100%; justify-content: space-between; gap: 2px; }
+  .topbar :is(.reserve-popover, .layout-popover) { max-height: min(70vh, calc(100vh - 100% - 16px)); }
+}
+@media (max-height: 360px) and (max-width: 664px) {
+  .topbar { --bar-control: 30px; padding-block: 2px; row-gap: 2px; }
+  .topbar .join-form button { min-height: 26px; height: 26px; }
 }
 
 /* App-wide notices; live-start notices can use any corner (toasts.tsx). */
@@ -176,8 +244,9 @@
 .toast-ok > svg { color: var(--ok-text); }
 .toast-info > svg { color: var(--text-2); }
 .toast .toast-action { display: block; flex: none; min-height: 26px; padding: 2px 6px; margin: 0; border: 0; background: transparent; color: var(--accent); font-size: 11px; }
-@media (max-height: 360px) {
-  .topbar { height: 44px; }
+/* A third line no longer fits between the fold button and the composer
+   when even a single 380px notice has to shrink to the window. */
+@media (max-height: 360px), (max-height: 540px) and (max-width: 412px) {
   .toast-region[data-app-notice] { inset: 8px 8px 4px; }
   .toast-text { max-height: 2lh; }
   .toast { gap: 4px; padding-left: 8px; }

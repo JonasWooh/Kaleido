@@ -509,11 +509,7 @@ html.popout-root:not(.overlay-page) body::before { background: #000; }
 .focus-stage { container-type: inline-size; }
 @container (max-width: 600px) { .focus-bar .focus-avatar, .focus-bar > .chip { display: none; } .focus-bar { gap: 6px; padding-inline: 10px; } }
 .popout-bar > .listen-toggle { -webkit-app-region: no-drag; }
-@media (max-width: 1200px) {
-  .join-submit-label { display: none; }
-  .join-form button[type='submit'] { width: 30px; padding: 0; }
-}
-@media (max-width: 1000px) {
+@container bar-actions (width < 720px) {
   .topbar .playback-menu-trigger { width: var(--bar-control); padding: 0; }
   .topbar .playback-summary, .topbar .playback-menu-trigger > svg:nth-of-type(2) { display: none; }
   .topbar .playback-menu-trigger > .sound-bars { position: absolute; right: 1px; bottom: 2px; height: 8px; padding: 2px; border-radius: var(--radius-2xs); background: var(--surface-1); }
