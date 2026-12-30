@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from 'bun:test'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -649,7 +649,10 @@ function world(dir: string, settings: Partial<RecorderSettings> = {}) {
     playInfo: async (roomId, qn) => { asked.playInfo++; asked.qn.push(qn); if (playInfoFails > 0) { playInfoFails--; throw new Error('没有取到直播流，请稍后重试') } if (live.get(roomId) !== 1) throw new Error('主播未开播'); return source(roomId, qn) },
     rooms: async ids => { asked.rooms++; return new Map(ids.map(id => [id, { roomId: id, anchorName: `主播${id}`, title: '', liveStatus: (live.get(id) ?? 0) as 0 | 1 | 2 }])) },
     fetch: async (url, init) => { const roomId = Number(/(\d+)\.flv/.exec(url)![1]); const next = feed(); (feeds.get(roomId) ?? feeds.set(roomId, []).get(roomId)!).push(next); return next.fetch(url, init) },
-    userAgent: 'test', settings: () => current, folder: () => folder, freeBytes: async at => freeOf.get(at) ?? free, exists: existsSync, changed: () => { changes++ },
+    userAgent: 'test', settings: () => current, folder: () => folder, diskSpace: async at => {
+      const freeBytes = freeOf.get(at) ?? free
+      return freeBytes === undefined ? undefined : { device: 1n, freeBytes }
+    }, exists: existsSync, changed: () => { changes++ },
     wait: async (_ms, signal) => { if (!signal.aborted) await pause(5) }, stallMs: 60_000,
   }
   const recorder = new Recorder(deps)
@@ -814,6 +817,84 @@ test('a room\'s own "went live" push starts at once and rides out the first seco
     await w.recorder.stopAll()
     expect(w.files(7).length).toBe(1)
   } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('all eight streams share one estimate from confirmed writes, then a stop, read failure and low-space stop retire it', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-space-'))
+  const w = world(dir)
+  let now = 1_700_000_000_000
+  const recorder = new Recorder({ ...w.deps, now: () => now })
+  try {
+    const rooms = Array.from({ length: MAX_RECORDINGS }, (_, i) => i + 1)
+    for (const id of rooms) { w.live.set(id, 1); recorder.start(id) }
+    const feeds = await Promise.all(rooms.map(id => w.feedOf(id)))
+    for (const stream of feeds) stream.push(liveFlv(0, 0.1))
+    await until(() => recorder.list().every(item => item.files === 1), 'eight FLV files')
+    // The metadata and first frame are in memory. They are not yet disk usage.
+    expect(recorder.list().every(item => item.bytes > 0 && !existsSync(item.file!))).toBe(true)
+    w.free = MIN_FREE_BYTES + 1
+    await recorder.tick()
+    expect(recorder.space()[0].warning).toBeUndefined()
+    now += 1500
+    for (const stream of feeds) stream.push(frame(1500, false))
+    await until(() => recorder.list().every(item => item.ms === 1500), 'first batches')
+    const total = () => recorder.list().reduce((sum, item) => sum + statSync(item.file!).size, 0)
+    const initial = total()
+    now += 10000
+    feeds.forEach((stream, i) => stream.push(frame(11500, true, 20000 * (i + 1))))
+    await until(() => recorder.list().every(item => item.ms === 11500), 'second batches')
+    const rate = (total() - initial) / 10
+    w.free = MIN_FREE_BYTES + 1200 * rate
+    await recorder.tick()
+    expect(recorder.space()).toEqual([{ rooms, freeBytes: MIN_FREE_BYTES + 1200 * rate, rate, remainingMs: 1_200_000, warning: 1 }])
+    await recorder.stop(1)
+    expect(recorder.space()).toEqual([])
+    w.free = undefined
+    now += 10000
+    await recorder.tick()
+    expect(recorder.space().every(item => item.remainingMs === undefined)).toBe(true)
+    expect(recorder.list().filter(item => item.phase === 'recording')).toHaveLength(7)
+    w.free = MIN_FREE_BYTES - 1
+    await recorder.tick()
+    await until(() => recorder.list().every(item => item.phase === 'error'), 'original low-space cutoff')
+    expect(recorder.space()).toEqual([])
+    expect(recorder.list().every(item => statSync(item.file!).size > 0)).toBe(true)
+  } finally { await recorder.stopAll(); await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a slow low-space response from before a split cannot stop a writer that moved to another volume', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-rec-moving-'))
+  const first = join(dir, 'first'), next = join(dir, 'second'), w = world(dir)
+  let report!: (bytes: number) => void
+  const earlier = new Promise<number>(resolve => { report = resolve })
+  let checked = false, delayed = false
+  w.folder = first
+  w.deps.diskSpace = async (folder, writing) => {
+    if (delayed && folder === first && writing) { checked = true; return { device: 1n, freeBytes: await earlier } }
+    return { device: folder === first ? 1n : 2n, freeBytes: 2 * MIN_FREE_BYTES }
+  }
+  try {
+    w.live.set(1, 1)
+    w.recorder.start(1, { splitMinutes: 1 })
+    const feed = await w.feedOf(1)
+    const whole = liveFlv(0, 75, 4000), head = liveFlv(0, 5, 4000).length
+    feed.push(whole.subarray(0, head))
+    await until(() => !!w.recorder.shift(1)?.parts[0]?.written, 'first file on disk')
+    w.folder = next
+    await w.recorder.tick()
+    delayed = true
+    const checking = w.recorder.tick()
+    await until(() => checked, 'old volume being checked')
+    feed.push(whole.subarray(head))
+    await until(() => !!w.recorder.shift(1)?.parts[1]?.written, 'new file on disk')
+    expect(w.state(1)?.file?.startsWith(next)).toBe(true)
+    report(0)
+    await checking
+    expect(w.recorder.space()).toEqual([])
+    await w.recorder.tick()
+    expect(w.recorder.space()[0]).toMatchObject({ rooms: [1], freeBytes: 2 * MIN_FREE_BYTES })
+    expect(w.state(1)?.phase).toBe('recording')
+  } finally { report(0); await w.recorder.stopAll(); await rm(dir, { recursive: true, force: true }) }
 })
 
 test('the disk: too little room refuses and stops, a folder that cannot be written is said once', async () => {

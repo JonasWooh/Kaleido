@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { clock, megabytes, savedQuality, type RecordOptions, type RecorderSnapshot, type ReplayState, type ShiftTimeline } from '@shared/recorder'
+import { clock, megabytes, savedQuality, SPACE_URGENT_MS, timeLeft, type RecordOptions, type RecorderSnapshot, type ReplayState, type ShiftTimeline } from '@shared/recorder'
 import { RecorderRoomViews, type RecorderRoomView } from './recorderRoom'
 import { errorMessage, toast } from './toasts'
 
@@ -20,10 +20,31 @@ const announced = new Set<string>()
 const retry = new Map<number, RecordOptions>()
 /** Rooms seen waiting for their next broadcast: the recording that wait leads to begins with nobody pressing anything. */
 const awaited = new Set<number>()
+let warned = 0
 const FRESH_MS = 15_000
 const reveal = (roomId: number) => ({ label: '在文件夹中显示', run: () => void recorderAct(() => window.api.recorder.reveal(roomId)) })
 
+// The toast stack is behind Chromium's top layer. The panel and settings
+// show the estimate directly. When they close, the next snapshot can still
+// deliver a warning if the disk is still low. No timer or repeated toast.
+function warnAboutSpace({ space }: RecorderSnapshot): void {
+  if (!space?.some(group => group.warning && group.warning > warned)) return
+  if (document.querySelector('dialog:modal, :popover-open:not(.app-tooltip)')) return
+  const pending = space.flatMap(({ rooms, warning, remainingMs }) =>
+    warning && warning > warned && remainingMs !== undefined ? [{ rooms, warning, remainingMs }] : [])
+  if (!pending.length) return
+  const { rooms, remainingMs } = pending.sort((a, b) => a.remainingMs - b.remainingMs)[0]
+  warned = Math.max(...pending.map(group => group.warning))
+  // Eight different disks can cross the threshold together. Don't evict
+  // another error or cover the whole view with individual notices.
+  const subject = pending.length > 1 ? `${pending.length} 个磁盘空间紧张，直播间 ${rooms[0]}`
+    : `直播间 ${rooms[0]}` + (rooms.length > 1 ? ` 等 ${rooms.length} 路` : '')
+  toast(`${subject}还可录${timeLeft(remainingMs)}（不足 1 GB 时停录）`,
+    remainingMs <= SPACE_URGENT_MS ? 'error' : 'info', { duration: 12_000, action: reveal(rooms[0]) })
+}
+
 function accept(next: RecorderSnapshot): void {
+  warnAboutSpace(next)
   if (next.waitingSaveError && snapshot?.waitingSaveError !== next.waitingSaveError) toast(next.waitingSaveError, 'error')
   // A recording that just failed is said once, wherever the user is looking: it may have started by itself.
   for (const item of next.recordings) {
@@ -79,14 +100,17 @@ function listen<T>(onChange: (fn: (value: T) => void) => () => void, get: () => 
   void get().then(initial => { if (!pushed) receive(initial) }).catch(() => { /* Future pushes still apply. */ })
 }
 
+export function watchRecordings(): void {
+  if (started) return
+  started = true
+  if (location.hash === '#overlay')
+    listen(window.api.player.onTimelinesChanged, window.api.player.timelines, acceptTimelines)
+  else listen(window.api.recorder.onChanged, window.api.recorder.get, accept)
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
-  if (!started) {
-    started = true
-    if (location.hash === '#overlay')
-      listen(window.api.player.onTimelinesChanged, window.api.player.timelines, acceptTimelines)
-    else listen(window.api.recorder.onChanged, window.api.recorder.get, accept)
-  }
+  watchRecordings()
   return () => { listeners.delete(listener) }
 }
 

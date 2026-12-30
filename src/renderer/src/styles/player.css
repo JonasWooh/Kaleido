@@ -725,6 +725,9 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 .record-panel .record-panel-check input[type='checkbox']::after { width: 12px; height: 12px; }
 .record-panel .record-panel-check input[type='checkbox']:checked::after { transform: translateX(12px); }
 @media (prefers-reduced-motion: reduce) { .record-panel { transition: none; } .record-panel-head.is-recording .record-panel-badge > i { animation: none; } }
+.recorder-space.is-low { color: var(--warn-text); }
+.recorder-space.is-urgent { color: var(--danger-text); }
+.recorder-space > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: 12px; }
 .settings-recorder { margin-top: 20px; }
 .settings-recorder h4:not(:first-child) { margin-top: 20px; }
 .recorder-options { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }

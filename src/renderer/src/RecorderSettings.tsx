@@ -2,6 +2,7 @@ import { FolderOpen, Plus, Square, Trash2, Video } from '@icons'
 import { useState } from 'react'
 import { MAX_AUTO_RECORD_ROOMS, MAX_RECORDINGS, RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, recordQualityName, savedQuality, splitLabel, takesPlace, type RecordingState } from '@shared/recorder'
 import { parseRoomInput } from '@shared/roomInput'
+import { spaceLine } from './recorderRoom'
 import { recorderAct, useRecorder } from './recorder'
 
 const PHASE: Record<RecordingState['phase'], string> = { waiting: '等待开播', connecting: '连接中', recording: '录像中', reconnecting: '重连中', error: '已停止' }
@@ -48,6 +49,20 @@ export function RecorderSettings() {
     {window.api.platform === 'darwin' && <p className="hint">录像时 Mac 不自动睡眠，等待开播时不阻止。</p>}
     <dl className="about-facts">
       <div><dt>保存位置</dt><dd className="about-path" title={recorder.folder}>{recorder.folder}{settings.folder ? '' : '（默认）'}</dd></div>
+      {recorder.space?.map(space => {
+        const { time, tone, detail } = spaceLine(space)
+        const names = space.rooms.map(id => {
+          const name = stateOf(id)?.name
+          return name ? `${name}（${id}）` : `直播间 ${id}`
+        }).join('、')
+        return <div key={space.rooms[0]}>
+          <dt>{space.unavailable ? '录像' : space.rooms.length > 1 ? `同盘 ${space.rooms.length} 路` : '单路录像'}</dt>
+          <dd className={`recorder-space${tone}`} title={names}>
+            {space.remainingMs !== undefined && '还可录'}{time}{detail && <small>{detail}</small>}
+            <span>{names}</span>
+          </dd>
+        </div>
+      })}
     </dl>
     <div className="about-actions">
       <button type="button" disabled={busy} onClick={() => void act(() => window.api.recorder.chooseFolder())}><FolderOpen size={14} aria-hidden/>更改保存位置…</button>

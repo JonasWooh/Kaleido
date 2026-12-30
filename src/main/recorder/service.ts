@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, open, readFile, statfs, unlink } from 'node:fs/promises'
+import { mkdir, open, readFile, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { atomicWrite } from '../atomic-file'
 import { IPC } from '../../shared/ipc'
@@ -9,6 +9,7 @@ import { validRecordingId, validRecordingQuery } from '../../shared/recordingLib
 import type { RecordingLibrary } from '../recording-library'
 import { fileState, recordedMedia } from './media'
 import type { StreamProxy } from '../stream-proxy'
+import { diskSpace } from './space'
 import { ReplayCache } from './replay'
 import { Recorder, type RecorderDeps } from './recorder'
 
@@ -65,10 +66,7 @@ export async function writableFolder(folder: string, io: FolderIo = { mkdir, ope
 
 /** Free bytes where `folder` is or will be: asked of the nearest folder that exists. */
 async function freeBytes(folder: string): Promise<number | undefined> {
-  let at = folder
-  while (!existsSync(at)) { const parent = dirname(at); if (parent === at) return undefined; at = parent }
-  const stats = await statfs(at)
-  return Number(stats.bavail) * Number(stats.bsize)
+  return (await diskSpace(folder))?.freeBytes
 }
 
 interface Options {
@@ -112,8 +110,8 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
   })
   const shifts = () => replay.timelines(recorder.shifts())
   const snapshot = (): RecorderSnapshot => {
-    const liveCheck = recorder.liveCheck(), temporary = replay.state
-    return { ...(library && { libraryRevision: library.revision }), ...(waitingSaveError ? { waitingSaveError } : {}), settings: store.get(), folder: folder(), defaultFolder, recordings: recorder.list(), crowded: recorder.waitingForPlace(), finished: recorder.finished(), shifts: shifts(), ...(temporary ? { replay: temporary } : {}),
+    const liveCheck = recorder.liveCheck(), temporary = replay.state, space = recorder.space()
+    return { ...(space.length && { space }), ...(library && { libraryRevision: library.revision }), ...(waitingSaveError ? { waitingSaveError } : {}), settings: store.get(), folder: folder(), defaultFolder, recordings: recorder.list(), crowded: recorder.waitingForPlace(), finished: recorder.finished(), shifts: shifts(), ...(temporary ? { replay: temporary } : {}),
       watched: recorder.watched(), ...(liveCheck ? { liveCheck } : {}) }
   }
   // The rooms waiting for their next broadcast are written behind the recorder, which knows them first; a request that
@@ -152,7 +150,7 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
       void relist(roomId).catch(error => console.warn(`[recorder] room ${roomId} could not be looked up`, error))
     }
   }
-  const recorder: Recorder = new Recorder({ playInfo, rooms, userAgent, fetch: (url, init) => fetch(url, init), settings: () => store.get(), folder, freeBytes, exists: existsSync,
+  const recorder: Recorder = new Recorder({ playInfo, rooms, userAgent, fetch: (url, init) => fetch(url, init), settings: () => store.get(), folder, diskSpace, exists: existsSync,
     changed: () => {
       // An automatic or manual recording assumes the room's own timeline.
       const old = replay.state
