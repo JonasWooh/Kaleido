@@ -8,6 +8,7 @@ import { CHAT_FONT_SIZE, GIFT_TICKER_SECONDS, SENT_HISTORY_LIMIT, type DisplayPr
 import { giftThresholdYuan, parseGiftThresholdYuan } from '@shared/giftDisplay'
 import { HistoryManager } from './HistoryManager'
 import { RecorderSettings } from './RecorderSettings'
+import { useWallPreferences, updateWallPreferences } from './wallPreferences'
 import { Modal, type ModalHandle } from './Modal'
 import { SettingsAbout } from './SettingsAbout'
 import { UpdateMark } from './UpdateNotice'
@@ -78,6 +79,8 @@ export function SettingsDialog({ settings, muteUnavailable, preferences, theme, 
   const [muteKey, setMuteKey] = useState(settings.muteShortcut ?? null)
   const modifiers = muteKey?.slice(0, muteKey.lastIndexOf('+')) ?? ''
   const keyName = muteKey?.slice(muteKey.lastIndexOf('+') + 1) ?? 'M'
+  const wall = useWallPreferences()
+  const [smallQuality, setSmallQuality] = useState(wall.smallQuality)
   const [fullSpeed, setFullSpeed] = useState(settings.backgroundFullSpeed === true)
   const [sentLimit, setSentLimit] = useState(String(preferences.sentHistoryLimit))
   const [enabled, setEnabled] = useState(settings.saveDanmaku)
@@ -156,7 +159,7 @@ export function SettingsDialog({ settings, muteUnavailable, preferences, theme, 
   // Everything 保存 writes, as typed. Esc or a click on the backdrop with any of it changed asks first (取消 does not:
   // it says what it does). Compared only when asked to close, so typing costs nothing.
   const draft = [blockedWords, blockedPeople, markedWords, markedPeople, chatFont, compact, showTime, restorePlayers, systemPause, mentions, alerts, fullSpeed, muteKey,
-    sentLimit, enabled, blockLotteryDanmaku, seconds, keepDays, messageLimit, hints, merge, mergeSeconds, minCount, maxGap, giftMode, giftThreshold,
+    smallQuality, sentLimit, enabled, blockLotteryDanmaku, seconds, keepDays, messageLimit, hints, merge, mergeSeconds, minCount, maxGap, giftMode, giftThreshold,
     ticker, tickerFree, tickerSeconds, lotteryIcon, lotteryPopup, customBubble, bubbleColor, reminders, pollSeconds, dynamicReminders, dynamicPoll]
   const [openedDraft] = useState(() => JSON.stringify(draft))
   const latestDraft = useRef(draft)
@@ -217,6 +220,7 @@ export function SettingsDialog({ settings, muteUnavailable, preferences, theme, 
       await onSave(patch, normalizeDisplay({...preferences,selfBubbleColor:customBubble?bubbleColor:null,entryHints:hints,mergeRepeated:merge,mergeWindowSeconds:Number(mergeSeconds),mergeMinCount:Number(minCount),mergeMaxGap:Number(maxGap),giftDisplayMode:giftMode,giftInlineMinGold:inlineMinGold ?? preferences.giftInlineMinGold,giftTicker:ticker,giftTickerFree:tickerFree,giftTickerSeconds:validTicker?Number(tickerSeconds):preferences.giftTickerSeconds,lotteryIcon,lotteryPopup,chatFontSize:chatFont,chatCompact:compact,showMessageTime:showTime,restorePlayers,highlightMentions:mentions,highlightAlerts:alerts,
         sentHistoryLimit:Number(sentLimit),blockedKeywords:parseWords(blockedWords),blockedUsers:knownUsers(parsedBlocked),highlightKeywords:parseWords(markedWords),highlightUsers:knownUsers(parsedMarked)}))
       saveSystemPause(systemPause)
+      if (smallQuality !== wall.smallQuality) updateWallPreferences({ smallQuality })
       close()
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
     finally { setBusy(false) }
@@ -376,6 +380,9 @@ export function SettingsDialog({ settings, muteUnavailable, preferences, theme, 
               <h4>流畅度</h4>
               <label className="entry-setting"><span><strong>不在前台时保持全速</strong><small>窗口在后台静音掉帧时再开启；更费电，关闭后需重启生效</small></span><input type="checkbox" aria-label="不在前台时保持全速" checked={fullSpeed} disabled={busy} onChange={e=>setFullSpeed(e.target.checked)}/></label>
             </>}
+            <h4>监控室</h4>
+            <label className="entry-setting"><span><strong>静音小格起播时节省流量</strong><small>「一大多小」里的静音小格优先用超清，手选画质和录像不变</small></span>
+              <input type="checkbox" aria-label="静音小格起播时节省流量" checked={smallQuality} disabled={busy} onChange={e => setSmallQuality(e.target.checked)}/></label>
           </section><RecorderSettings/></>}
 
           {section === 'reminders' && <>

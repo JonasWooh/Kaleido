@@ -14,6 +14,7 @@ export const STORAGE_KEYS = {
   systemPause: 'player.systemPause.v1',
   /** 超分: the strength last chosen, for every room (never the mode: that is off until chosen again). Belongs to this computer's graphics card, so the settings transfer does not carry it. */
   wallLayout: 'wall.layout.v1',
+  wallSmallQuality: 'wall.smallQuality.v1',
   wallMain: 'wall.main.v1',
   wallLiveOnly: 'wall.liveOnly.v1',
   wallTiles: 'wall.tiles.v1',

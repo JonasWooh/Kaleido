@@ -84,6 +84,11 @@ async function layers(session, ab) {
 }
 
 module.exports = async ({ harness, report, save, option, roomIds, real, realSource, output }) => {
+  if (option('scenario') === 'wall-quality') {
+    assert.ok(!real && [4, 6].includes(Number(option('streams'))), 'wall-quality requires --local and 4 or 6 rooms')
+    if (process.platform === 'darwin') assert.ok(report.args.includes('--unseen'), 'wall-quality requires --unseen on macOS')
+    return require('./wall-quality.cjs')({ harness, report, option, gpuTimes, gpuWork })
+  }
   // Same four-stream timing probe as the offscreen replay, on the production renderer. No screen capture.
   if (option('scenario') === 'motion') {
     assert.ok(!real && report.args.includes('--streams=4'), 'motion requires --local --streams=4')

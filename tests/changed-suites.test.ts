@@ -81,7 +81,7 @@ test('video controls, seek, capture and shared replay have different scenarios',
   expect(forChanges(['src/main/recorder/service.ts'])).toEqual(['startup'])
   expect(forChanges(['src/renderer/src/PlayerSeek.tsx'])).toEqual(['seek'])
   expect(forChanges(['src/renderer/src/PlayerChrome.tsx'])).toEqual(['hoverplayer', 'shiftspeed', 'seek'])
-  expect(forChanges(['src/renderer/src/MonitorWall.tsx'])).toEqual(['hover', 'wall', 'hoverplayer'])
+  expect(forChanges(['src/renderer/src/MonitorWall.tsx'])).toEqual(['hover', 'wall', 'wall-quality', 'hoverplayer'])
   expect(forChanges(['src/renderer/src/PlayerVolume.tsx'])).toEqual(['interaction', 'hoverplayer'])
   expect(forChanges(['src/renderer/src/mediaKeys.ts'])).toEqual(['shift'])
   expect(forChanges(['src/renderer/src/shiftPlayback.ts'])).toEqual(['shift', 'shifthls'])
@@ -89,7 +89,8 @@ test('video controls, seek, capture and shared replay have different scenarios',
   // main page places (overlay).
   expect(forChanges(['src/main/player-view.ts'])).toEqual(['player', 'overlay', 'shift', 'shifthls'])
   expect(forChanges(['src/renderer/src/PlayerSurfaceRemote.tsx'])).toEqual(['fit', 'hover', 'player', 'overlay'])
-  expect(forChanges(['src/renderer/src/playerRegistry.ts'])).toEqual(['player', 'overlay'])
+  expect(forChanges(['src/renderer/src/playerRegistry.ts'])).toEqual(['player', 'wall-quality', 'overlay'])
+  expect(forChanges(['src/renderer/src/playerQuality.ts'])).toEqual(['player', 'wall-quality'])
   expect(forChanges(['src/renderer/src/childWindow.ts'])).toEqual(['player', 'overlay'])
 })
 

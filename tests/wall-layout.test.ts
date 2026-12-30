@@ -1,6 +1,6 @@
 import { peekScale } from '../src/renderer/src/wallPeek'
 import { expect, test } from 'bun:test'
-import { orderWallRooms, parseWallOrder, swapWallOrder, wallLayout, type WallLayoutInput, type WallRect } from '../src/shared/wallLayout'
+import { isSmallWallTile, orderWallRooms, parseWallOrder, swapWallOrder, wallLayout, type WallLayoutInput, type WallRect } from '../src/shared/wallLayout'
 
 const aspect = 16 / 9
 const sizes = [
@@ -64,6 +64,23 @@ test('grid layouts fit every supported room count and window size', () => {
         )
         expect(selectedArea).toBeGreaterThanOrEqual(largestIntegerTileArea(tileWidth, tileWidth / aspect))
       }
+    }
+  }
+})
+
+test('opening quality follows the rendered geometry, including a spotlight that fits only equal tiles', () => {
+  const slots = (count: number, width = 1100, height = 820) => wallLayout({ count, width, height, kind: 'spotlight' })
+  expect(isSmallWallTile('spotlight', slots(2), 1)).toBe(false)
+  expect(isSmallWallTile('spotlight', slots(10, 1440, 450), 9)).toBe(false)
+  expect(isSmallWallTile('spotlight', slots(6, 0, 0), 1)).toBe(false)
+  expect(isSmallWallTile('spotlight', slots(6), 0)).toBe(false)
+  expect(isSmallWallTile('spotlight', slots(6), 6)).toBe(false)
+  for (const size of [4, 6]) for (const [width, height] of [[720, 480], [1100, 820]]) {
+    const rects = slots(size, width, height)
+    for (let i = 1; i < size; i++) {
+      expect(isSmallWallTile('spotlight', rects, i)).toBe(true)
+      expect(isSmallWallTile('grid', rects, i)).toBe(false)
+      expect(isSmallWallTile('free', rects, i)).toBe(false)
     }
   }
 })

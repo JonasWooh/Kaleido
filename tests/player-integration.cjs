@@ -13,6 +13,7 @@ const { generate, generateMp4, liveFlv, liveHls } = require('./flv-fixture.cjs')
 // `hlsFixture`: every room only offers HLS (fMP4 H.264 on two hosts, from tests/flv-fixture.cjs's liveHls).
 // `soundOnlyFlv(roomId)`: that room's FLV holds sound alone; 'hls' also offers the same quality over HLS (needs
 // `hlsFixture`), 'alone' offers nothing else. Other rooms are untouched.
+// `fixture.savedPreferences`: reopen the isolated profile after the first-launch guide with these local settings.
 // `connectionClock`: each FLV connection numbers its tags from its own first picture, as Bilibili's do (see liveFlv).
 // `upstreamHook(req, response, roomId, answer)`: true takes the request; `answer()` serves it the usual way later (a
 // slow host), from the keyframe current at that moment.
@@ -318,6 +319,13 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
     }
     await ui.wait('document.querySelector(".account-name")')
     await ui.click('.tour-skip'); await ui.wait('!document.querySelector(".tour")')
+    if (fixture.savedPreferences) {
+      // Reopen the same isolated profile with existing viewer preferences before joining any room.
+      await ui.evaluate(`Object.entries(${JSON.stringify(fixture.savedPreferences)}).forEach(([key, value]) => localStorage.setItem(key, value))`)
+      await win.loadURL(url)
+      await until(() => domHost.host === win.webContents, 'the page hosts its pictures after restoring preferences')
+      await ui.wait('document.querySelector(".account-name") && !document.querySelector(".tour")')
+    }
     await ui.evaluate('document.startViewTransition=undefined;void 0')
     // What follows checks one voice among several pictures; a new install starts with independent voices.
     assert.equal(views.playbackState().mode, 'multi-mix', 'a new install starts in 多画面 · 多声音')

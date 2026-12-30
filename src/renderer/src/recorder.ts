@@ -88,6 +88,11 @@ function subscribe(listener: () => void): () => void {
   return () => { listeners.delete(listener) }
 }
 
+/** Sampled only when opening a player. Keep the normal quality until the initial snapshot is available. */
+export function canStartSmall(roomId: number): boolean {
+  return !!snapshot && !snapshot.recordings.some(item => item.roomId === roomId && item.phase !== 'error')
+}
+
 export function useRecorder(): RecorderSnapshot | undefined { return useSyncExternalStore(subscribe, () => snapshot) }
 const roomViews = new RecorderRoomViews()
 /** One room's part of the state, drawn again only when that part changed (see `RecorderRoomViews`). */

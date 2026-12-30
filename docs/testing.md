@@ -220,6 +220,18 @@ GPU 增强、性能研究、真实公开源验证仍是按需专项，不属于�
 
 `tests/research/rife-probe.cjs` 量一个 RIFE 的 ONNX 模型在本机 WebGPU 上算一对帧要多久。它需要的推理库（`bun add -d onnxruntime-web`，测完再移除）和模型文件都不在仓库里，文件头写了怎么准备；结果写入 `test-results/interpolation/rife-report.json`。
 
+### 监控室小格起播
+
+`bun run test:integration -- --suite=wall-quality` 在离屏窗口检查保存和取消、原有声源、主画面、手选画质、独立录像、单档流、接管声音和手动升档。可设 `KALEIDO_UI_SHOTS` 截取设置页及切换前后的画面。
+
+性能对照用本地 FFmpeg 的 libx264 和 AAC 生成两档 25 帧仿直播源。Mac 在同一设备、同一屏幕运行以下命令，将 `--streams` 分别设为 4、6，`--quality` 分别设为 `original`、`small`。交错正反顺序，每组重复四次。计时前生成素材，计时后抽查画面、切换主位和手动切画质。窗口全透明，不接收键鼠。
+
+```sh
+bun tests/research/video-in-dom.cjs e3 --local --unseen --streams=4 --scenario=wall-quality --quality=original --seconds=32 --settle=5 --timeout=2
+```
+
+每次日志的 `Wall` 行含各房间起播请求、按实际送出字节计算的带宽、首帧、解码像素率、帧间隔统计、掉帧、停顿、抽样黑帧和切换耗时。脚本同时核对各阶段连接数。像素率反映解码工作量，不能据此推算硬解利用率或续航。
+
 ### 百万条记录与连续播放
 
 `KALEIDO_IDLE_SECONDS=43200 bun run test:integration -- --suite=idle-watch` 实等 12 小时。只跑 `idle-watch` 时默认一分钟。预热后不打开房间，每十分钟采样堆、DOM、监听器、进程和定时器，最后重开房间检查能否交互与关闭。设置 `KALEIDO_UI_SHOTS` 指定独立结果目录，采样保存在 `samples.jsonl`。测试进程主动请求回收，读数用于比较保留的对象。

@@ -1,4 +1,4 @@
-import { DEFAULT_QN, NO_PICTURE_STATUS, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, type PlayerUiState, type ShiftRate, streamUrl, shiftUrl, shiftListUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
+import { NO_PICTURE_STATUS, canEnhancePlayer, type StreamQuality, type PlayerCommand, type PlayerVariant, type EnhancementMode, type EnhancementStrength, type PlayerUiState, type ShiftRate, streamUrl, shiftUrl, shiftListUrl, type VideoDecoders, type StreamCodecPreference } from '@shared/player'
 import { sleepLevel } from '@shared/sleep'
 import type { LiveStatus } from '@shared/types'
 import type Mpegts from 'mpegts.js'
@@ -10,18 +10,19 @@ import {
   recordStall, segmentedTargets, START_BUFFER,
 } from './latencyController'
 import { errorMessage, toast } from './toasts'
-import { shiftTimeline, useShiftTape } from './recorder'
+import { canStartSmall, shiftTimeline, useShiftTape } from './recorder'
 import { claimMediaKeys, followSystemPause, onMac } from './mediaKeys'
 import { finishReopenedRecording, watchShift, type ShiftPosition } from './shiftPlayback'
 import { atLiveEdge, livePlace, ShiftClock, SHIFT_MIN_MS } from '@shared/shift-scale'
 import { STORAGE_KEYS } from '../../shared/storageKeys'
+import { openingQuality } from './playerQuality'
 import { awaitPlaybackStart } from './playbackStart'
 import { playRound, ROUND_START_TIMEOUT_MS } from './roundPlayback'
 import { probeAttempt, probeInstance, probeTick } from './playerProbe'
 import { onlineRetryDelay, planFailure, STABLE_PLAY_MS, starved, StreamRetries } from './streamRetry'
 import { enhancementBarText, showsProcessed } from './enhancementPolicy'
 import { type LatencyMode, playerLatency, useSharedPreference } from './playerPreferences'
-import { acceptPlayerUi, resumeFromKey } from './playerRegistry'
+import { acceptPlayerUi, resumeFromKey, startsInSmallTile } from './playerRegistry'
 
 type Phase = 'loading' | 'playing' | 'paused' | 'offline' | 'error' | 'yielded' | 'popped'
 type ShiftTarget = { tape: string; at: number }
@@ -43,9 +44,6 @@ function readVolume(roomId: number): number {
     const v = own === null ? JSON.parse(localStorage.getItem(VOLUME_KEY) ?? 'null')?.volume : Number(own)
     return typeof v === 'number' && v >= 0 && v <= 1 ? v : 0.6
   } catch { return 0.6 }
-}
-function readQn(roomId: number): number {
-  try { const qn = Number(localStorage.getItem(`${QN_KEY}.${roomId}`) ?? localStorage.getItem(QN_KEY)); return Number.isSafeInteger(qn) && qn > 0 ? qn : DEFAULT_QN } catch { return DEFAULT_QN }
 }
 
 const destroyed = new WeakSet<Mpegts.Player>()
@@ -188,7 +186,8 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   const [message, setMessage] = useState<string>()
   const [qualities, setQualities] = useState<StreamQuality[]>([])
   /** Requested quality; the server may answer with a lower one (`current`), e.g. 原画 without login. */
-  const [qn, setQn] = useState(() => readQn(roomId))
+  const [qn, setQn] = useState(() => openingQuality(roomId, variant === 'wall' && liveStatus === 1 && requested && !listening &&
+    !fullscreen && startsInSmallTile(roomId) && canStartSmall(roomId)))
   const [current, setCurrent] = useState<number>()
   const [audioOnly, setAudioOnly] = useState(false)
   const [round, setRound] = useState(false)
