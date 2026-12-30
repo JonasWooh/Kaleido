@@ -38,8 +38,20 @@ function Hit({ hit, inbox, filter, words, expanded, onToggle, onVisit, selfUid, 
     const box = context.current, viewport = box?.closest('.important-list')
     if (!expanded || !box || !viewport) return
     const target = box.querySelector<HTMLElement>('.is-hit')
-    if (box.offsetHeight <= viewport.clientHeight) box.scrollIntoView({ block: 'nearest', behavior: 'instant' })
-    else if (target) target.scrollIntoView({ block: target.offsetHeight > viewport.clientHeight ? 'start' : 'center', behavior: 'instant' })
+    const view = viewport.getBoundingClientRect(), bounds = box.getBoundingClientRect()
+    if (bounds.height <= view.height) {
+      box.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    } else if (target && box.lastElementChild) {
+      // Keep the hit centred, or start at its first line if it fills the viewport. When the
+      // following messages and actions also fit, bring the whole action row into reach.
+      const line = target.getBoundingClientRect()
+      const end = box.lastElementChild.getBoundingClientRect().bottom
+      const centred = line.top + Math.min(0, (line.height - view.height) / 2)
+      const top = end - line.top <= view.height
+        ? Math.max(centred, Math.min(line.top, bounds.bottom - view.height))
+        : centred
+      viewport.scrollBy({ top: top - view.top, behavior: 'instant' })
+    }
   }, [expanded])
   const categories = kinds.filter(k => hit.reasons & Highlight[k.value]).map(k => k.label).join('、')
   const show = line && filter.event(line)

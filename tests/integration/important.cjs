@@ -2,13 +2,14 @@ const assert = require('node:assert/strict')
 const { hoverAudit } = require('../support/hover.cjs')
 const shot = require('../support/shots.cjs')
 
-exports.run = async ({ ui, win, send, data, reload, join, settingsStore }) => {
+exports.run = async ({ ui, win, send, data, reload, join, settingsStore, room }) => {
   const prefs = { mergeRepeated: true, highlightKeywords: ['联动'], highlightUsers: [{ uid: 90, name: '小鹿' }],
     blockedUsers: [{ uid: 92, name: '不要看' }], blockedKeywords: ['屏蔽词'] }
   await settingsStore.update({ liveMessageLimit: 100 })
   await ui.evaluate(`localStorage.setItem('displayPreferences.v2', JSON.stringify(${JSON.stringify(prefs)}));void 0`)
   await reload()
   win.setSize(920, 680)
+  room.danmakuReply = true
   await join(456); await join(457)
   const important = '.important-panel'
   const count = n => ui.wait('document.querySelectorAll(".important-hit").length===' + n)
@@ -70,7 +71,7 @@ exports.run = async ({ ui, win, send, data, reload, join, settingsStore }) => {
   await ui.button('[aria-label=直播间操作]', '重要消息')
   await ui.wait('document.querySelector("[aria-label=筛选直播间]")?.value==="456"')
   await count(4)
-  incoming(456, Array.from({ length: 35 }, (_, i) => ({ ...say('联动 第' + i + '条 ' + '很长的内容'.repeat(35)), uname: '很长的名字'.repeat(15) })))
+  incoming(456, Array.from({ length: 35 }, (_, i) => ({ ...say('联动 第' + i + '条 ' + '很长的内容'.repeat(35)), uname: '很长的名字'.repeat(15), canReply: true, id: 'dm-' + (888888800 + i) })))
   await ui.wait('document.querySelector(".important-refresh").textContent.includes("有新消息")')
   await count(4)
   await ui.click('.important-refresh'); await count(30)
@@ -81,6 +82,22 @@ exports.run = async ({ ui, win, send, data, reload, join, settingsStore }) => {
   await ui.click('.important-hit')
   await fit()
   await ui.wait('(()=>{const hit=document.querySelector(".important-context .is-hit")?.getBoundingClientRect(),box=document.querySelector(".important-list").getBoundingClientRect();return hit && hit.top>=box.top-1 && hit.top<box.bottom})()')
+  // If the original and its actions fit together, a reader should not need to
+  // scroll again to reach Reply. On a shorter screen the original takes priority.
+  const placement = await ui.evaluate(`(() => {
+    const list = document.querySelector('.important-list').getBoundingClientRect()
+    const hit = document.querySelector('.important-context .is-hit').getBoundingClientRect()
+    const actions = [...document.querySelectorAll('.important-context .history-show')]
+    const bounds = actions.map(button => button.getBoundingClientRect())
+    const end = Math.max(...bounds.map(r => r.bottom))
+    return { labels: actions.map(b => b.textContent.trim()), fits: end - hit.top <= list.height,
+      visible: end <= list.bottom + 1 && actions.every((button, i) => {
+        const r = bounds[i]
+        return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+      }) }
+  })()`)
+  assert.deepEqual(placement.labels, ['回复', '转到直播间'])
+  if (placement.fits) assert.ok(placement.visible, 'show the actions with the original when they fit')
   if (process.env.KALEIDO_UI_SHOTS) await shot(ui, 'important-narrow')
   incoming(456, Array.from({ length: 100 }, () => say('普通消息')))
   await ui.wait('!document.querySelector(".important-context") && document.querySelectorAll(".important-hit:disabled").length===30')
