@@ -91,7 +91,8 @@ const run = async (name, command, args, env = process.env, timeout = 120000) => 
 }
 ;(async () => { try {
   save()
-  if (plan?.version) await run('version', 'bun', ['run', 'release', 'version'])
+  // macos-port publishes Mac releases even when signing or checking on another OS.
+  if (plan?.version) await run('version', 'bun', ['run', 'release', 'version', '--mac'])
   const full = mode === 'quick' || mode === 'all' || plan?.logic === 'all'
   if (full) await run('typecheck', 'bun', ['run', 'typecheck'])
   else if (plan?.typecheck) await run('typecheck', 'bun', ['run', 'tsc', '--noEmit', '-p', 'tsconfig.web.json'])
