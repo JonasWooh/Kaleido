@@ -1,4 +1,4 @@
-import { FolderOpen, Plus, Square, Trash2, Video } from '@icons'
+import { FolderOpen, Plus, Square, Trash2 } from '@icons'
 import { useState } from 'react'
 import { MAX_AUTO_RECORD_ROOMS, MAX_RECORDINGS, RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, recordQualityName, savedQuality, splitLabel, takesPlace, type RecordingState } from '@shared/recorder'
 import { parseRoomInput } from '@shared/roomInput'
@@ -44,7 +44,7 @@ export function RecorderSettings() {
   return <section className="settings-group settings-recorder">
     <h4>录像</h4>
     {settings.lastCloseError && <p className="hint about-path" role="alert">上次退出时录像保存失败<br/>{settings.lastCloseError}</p>}
-    <p className="hint">原样录制直播流，不打开画面也能录。点直播间标题栏 <Video size={12} aria-hidden/> 开始或停止。</p>
+    <p className="hint">在房间点「录像」，只看弹幕也能录。点计时可管理录像。</p>
     {/* recording-awake.ts. Waiting for a broadcast holds nothing, so the automatic list still needs the Mac to be awake. */}
     {window.api.platform === 'darwin' && <p className="hint">录像时 Mac 不自动睡眠，等待开播时不阻止。</p>}
     <dl className="about-facts">

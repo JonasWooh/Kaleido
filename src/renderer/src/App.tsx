@@ -2,7 +2,7 @@ import { keyLabel } from './keyLabel'
 import { isPaying } from './paymentGuard'
 import './styles.css'
 import type { AppSettings, AuthStatus, SessionStorageStatus, UserInfo } from '@shared/types'
-import { ArrowUpRight, Cctv, CircleAlert, Copy, Database, ExternalLink, Heart, History, LogOut, X, Medal, Monitor, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, RefreshCw, Search, Settings, Sparkles, Sun, Video, Wrench } from '@icons'
+import { ArrowUpRight, Bell, Cctv, CircleAlert, Copy, Database, ExternalLink, Heart, History, Keyboard, LogOut, X, Medal, Monitor, Moon, Newspaper, PanelLeftOpen, QrCode, ReceiptText, RefreshCw, Search, Settings, Sparkles, Sun, Video, Wrench } from '@icons'
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type SetStateAction, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CommunityTab } from './CommunityPanel'
 import type { DisplayPreferences } from '@shared/community'
@@ -11,7 +11,7 @@ import { configureSentHistory } from './sentHistory'
 import { AssetsProvider } from './styleAssets'
 import { readPalette, useTheme } from './theme'
 import { useColumnReorder } from './useColumnReorder'
-import { DEFAULT_COLUMN_WIDTH, useColumnWidths } from './useColumnWidths'
+import { useColumnWidths } from './useColumnWidths'
 import { type RoomView, liveMessageRoom, markRoomSeen, useRooms } from './useRooms'
 import { setSelfName } from './selfName'
 import { discardReplies, readReply } from './drafts'
@@ -394,7 +394,7 @@ export default function App() {
     row.addEventListener('wheel', wheel, { passive: false })
     return () => row.removeEventListener('wheel', wheel)
   }, [])
-  const columnWidths = useColumnWidths()
+  const columnWidths = useColumnWidths(roomsRef)
   const reorder = useColumnReorder(roomsRef, rooms.map((room) => room.info.roomId), move)
   // The columns are memoized, so what they are handed has to stay the same function between renders.
   const reorderRef = useRef(reorder)
@@ -733,7 +733,7 @@ export default function App() {
     : recordingCount === 0 ? (settings.saveDanmaku ? '新打开的房间会保存到本机' : '已暂停，可在房间栏单独开启')
     : `${recordingCount} / ${rooms.length} 个房间在保存，点击统一${settings.saveDanmaku ? '关闭' : '开启'}`
 
-  const roomWidth = (id?: number) => (id === undefined ? undefined : columnWidths.widths[id]) ?? DEFAULT_COLUMN_WIDTH
+  const roomWidth = (id?: number) => (id === undefined ? undefined : columnWidths.widths[id]) ?? columnWidths.defaultWidth
   // A closing room no longer counts, so the last column's drag grip folds away while its neighbour does, not after it.
   const alone = rooms.reduce((count, room) => count + (leaving.has(room.info.roomId) ? 0 : 1), 0) < 2
   const renderRoom = (room: RoomView) => {
@@ -793,7 +793,7 @@ export default function App() {
       }}>
         <header className="topbar" onPointerEnter={warmPanels} onFocus={warmPanels}>
           <div className="topbar-lists">
-            <button type="button" className="follow-trigger" aria-label="打开关注直播" title="收藏与 B 站关注" aria-expanded={communityTab==='following'} onClick={()=>{setCommunitySide('left');setCommunityTab('following')}}><Heart size={16}/><span>直播列表</span></button>
+            <button type="button" className="follow-trigger" aria-label="打开关注直播" title="直播列表、收藏与最近提醒" aria-expanded={communityTab==='following'} onClick={()=>{setCommunitySide('left');setCommunityTab('following')}}><Heart size={16}/><span>直播列表</span></button>
             <button type="button" className="dynamics-trigger" aria-label={dynamicsUnread ? `动态，${dynamicsUnread} 条新动态` : '动态'} title={`收藏主播的动态（${keyLabel('dynamics')}）`}
               aria-expanded={communityTab==='dynamics'} data-unread={dynamicsUnread > 0 || undefined} onClick={toggleDynamics}>
               <Newspaper size={16}/>{dynamicsUnread > 0 && <b key={dynamicsUnread} className="dynamics-count">{dynamicsUnread > 99 ? '99+' : dynamicsUnread}</b>}
@@ -809,7 +809,7 @@ export default function App() {
                 if (restore) toolbarFocus.request('wall')
                 setWallAsk(false)
               }}/>
-            </div> : <button type="button" className="wall-trigger" aria-label="进入监控室" title={`监控室（${keyLabel('wall')}）`} disabled={!anyRoom}
+            </div> : <button type="button" className="wall-trigger" aria-label="进入监控室" title={anyRoom ? `监控室（${keyLabel('wall')}）` : '打开直播间后可进入监控室'} disabled={!anyRoom}
               ref={toolbarFocus.ref('wall')}
               onPointerEnter={warmWall} onFocus={warmWall} onClick={() => void toggleWall()}><Cctv size={16}/><span>监控室</span></button>}
             <LayoutMenu ref={layoutMenu} widths={columnWidths.widths} apply={applyLayout}
@@ -820,15 +820,17 @@ export default function App() {
               if (focused !== undefined) switchFocus(roomId)
               else spotlightRoom(roomId)
             }}/>
-            <PopMenu className={`icon-btn tools-trigger${recordingCount > 0 ? ' is-recording' : ''}`} label="工具" title={recordingCount > 0 ? '工具（正在保存本地记录）' : '工具'} items={[
-              { label: '消费账本', ariaLabel: '打开消费账本', icon: <ReceiptText size={16}/>, onSelect: () => setLedgerId((current) => current ?? ++dialogOpens.current) },
-              { label: '重要消息', ariaLabel: '打开重要消息', note: '提到我、高亮用户和关键词', icon: <Sparkles size={16}/>, onSelect: () => openImportant() },
-              { label: '搜索与统计', ariaLabel: '打开本地记录工具', note: '搜索、单场统计和导出', icon: <History size={16}/>, onSelect: () => setHistoryToolsId((current) => current ?? ++dialogOpens.current) },
-              { label: '本地录像', ariaLabel: '打开本地录像', icon: <Video size={16}/>, onSelect: () => setRecordingPanelId(current => current ?? ++dialogOpens.current) },
+            <PopMenu className={`bar-menu tools-trigger${recordingCount > 0 ? ' is-recording' : ''}`} label="工具" title={recordingCount > 0 ? '工具（正在保存弹幕）' : '工具（消息、录像与快捷设置）'} items={[
+              { group: '消息与提醒', label: '重要消息', ariaLabel: '打开重要消息', note: '提到我、高亮用户和关键词', icon: <Sparkles size={16}/>, onSelect: () => openImportant() },
+              { label: '最近提醒', ariaLabel: '最近提醒', icon: <Bell size={16}/>, note: '开播和动态', onSelect: () => { setCommunitySide('right'); setCommunityTab('recent') } },
+              { group: '录像与弹幕', label: '本地录像', ariaLabel: '打开本地录像', note: '播放录像与回看片段', icon: <Video size={16}/>, onSelect: () => setRecordingPanelId(current => current ?? ++dialogOpens.current) },
+              { label: '搜索与统计', ariaLabel: '打开本地记录工具', note: '搜索、统计和导出弹幕', icon: <History size={16}/>, onSelect: () => setHistoryToolsId((current) => current ?? ++dialogOpens.current) },
+              { label: '全部保存弹幕', ariaLabel: '全部保存弹幕', note: recordingNote, icon: <Database size={16}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
+              { group: '账号与设置', label: '消费账本', ariaLabel: '打开消费账本', icon: <ReceiptText size={16}/>, onSelect: () => setLedgerId((current) => current ?? ++dialogOpens.current) },
               { label: '粉丝牌', ariaLabel: '管理粉丝牌', icon: <Medal size={16}/>, onSelect: () => { setCommunitySide('right'); setCommunityTab('medals') } },
-              { label: '全部保存本地记录', ariaLabel: '切换本地弹幕记录', note: recordingNote, icon: <Database size={16}/>, checked: settings?.saveDanmaku ?? false, disabled: !settings || savingSettings, onSelect: () => void toggleHistory() },
-            ]}><Wrench size={16} aria-hidden/></PopMenu>
-            <button type="button" className="icon-btn settings-trigger" aria-label="打开设置" title={`设置（${keyLabel('settings')}）`} disabled={!settings} onClick={() => openSettings()}><Settings size={16} /><UpdateMark/></button>
+              { label: '静音与快捷键', icon: <Keyboard size={16}/>, disabled: !settings, onSelect: () => openSettings('shortcuts') },
+            ]}><Wrench size={16} aria-hidden/><span>工具</span></PopMenu>
+            <button type="button" className="bar-menu settings-trigger" aria-label="打开设置" title={`设置（${keyLabel('settings')}）`} disabled={!settings} onClick={() => openSettings()}><Settings size={16} /><span>设置</span><UpdateMark/></button>
             <button type="button" className="icon-btn theme-toggle" onClick={cycle}
               title={`主题：${THEME_LABEL[preference]}（点击切换）`} aria-label={`切换主题，当前${THEME_LABEL[preference]}`}>
               <ThemeIcon size={16} />

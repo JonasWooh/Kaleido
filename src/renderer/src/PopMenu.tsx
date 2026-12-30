@@ -1,8 +1,9 @@
 import { POPOVER_EXIT_MS, usePresence } from './usePresence'
-import { type KeyboardEvent, type ReactNode, useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, type KeyboardEvent, type ReactNode, useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
 
 export interface PopMenuItem {
   label: string
+  group?: string
   id?: string
   title?: string
   icon?: ReactNode
@@ -91,12 +92,15 @@ export function PopMenu({ className, label, title, pressed, disabled, expandedLa
         setOpen(event.newState === 'open')
       }}>
       {mounted && heading && <div className="pop-menu-heading" role="presentation" title={heading}>{heading}</div>}
-      {mounted && (typeof items === 'function' ? items() : items).map(item => <button type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} aria-label={item.ariaLabel}
-        key={item.id ?? item.label} title={item.title} disabled={item.disabled} className={item.danger ? 'is-danger' : undefined}
-        onClick={() => { if (!item.keepOpen && panel.current?.matches(':popover-open')) panel.current.hidePopover(); item.onSelect() }}>
-        {item.icon}<span>{item.label}{item.note && <small>{item.note}</small>}</span>
-        {item.checked !== undefined && <i className={`pop-menu-switch${item.checked ? ' is-on' : ''}`} aria-hidden/>}
-      </button>)}
+      {mounted && (typeof items === 'function' ? items() : items).map(item => <Fragment key={item.id ?? item.label}>
+        {item.group && <div className="pop-menu-heading menu-section" role="presentation">{item.group}</div>}
+        <button type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={item.checked} aria-label={item.ariaLabel}
+          title={item.title} disabled={item.disabled} className={item.danger ? 'is-danger' : undefined}
+          onClick={() => { if (!item.keepOpen && panel.current?.matches(':popover-open')) panel.current.hidePopover(); item.onSelect() }}>
+          {item.icon}<span>{item.label}{item.note && <small>{item.note}</small>}</span>
+          {item.checked !== undefined && <i className={`pop-menu-switch${item.checked ? ' is-on' : ''}`} aria-hidden/>}
+        </button>
+      </Fragment>)}
     </div>
   </>
 }

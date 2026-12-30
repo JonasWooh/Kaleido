@@ -18,6 +18,15 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
     await ui.frames(); await ui.settled(`${column} .room-header`)
     assert.deepEqual(await ui.evaluate(`(()=>{const row=document.querySelector('${column} .room-identity'),face=row.querySelector('.room-avatar').getBoundingClientRect(),name=row.querySelector('.room-name-row').getBoundingClientRect()
       return [getComputedStyle(row).display,Math.round(face.left-row.getBoundingClientRect().left),Math.round(name.left-face.right)]})()`), ['grid', 0, 10], 'alone in a narrow column, the avatar is flush with the header')
+    for (const width of [320, 380, 500]) {
+      await ui.evaluate(`(()=>{const slot=document.querySelector('.room-slot');slot.style.flex='0 0 ${width}px';slot.style.width='${width}px'})()`)
+      await ui.frames()
+      assert.deepEqual(await ui.evaluate(`(()=>{const meta=document.querySelector('${column} .room-meta')
+        const [a,b]=['.replay-toggle','.video-record-toggle'].map(s=>meta.querySelector(s))
+        const first=a.getBoundingClientRect(),last=b.getBoundingClientRect()
+        return [a.innerText.trim(),b.innerText.trim(),first.top===last.top,first.right<=last.left,last.right<=meta.getBoundingClientRect().right+1]})()`),
+        ['回看','录像',true,true,true], 'named replay and recording controls at '+width)
+    }
     await ui.evaluate(`document.querySelector('.room-slot').setAttribute('style',${JSON.stringify(slotStyle)});void 0`)
     await ui.frames(); await ui.settled(`${column} .room-header`)
   }
@@ -409,7 +418,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   // all-rooms switch in 工具 says how the open rooms stand.
   const record = `${column} .record-toggle`
   assert.equal(await ui.evaluate(`document.querySelector('${record}').getAttribute('aria-pressed')`), 'false')
-  assert.equal(await ui.evaluate(`document.querySelector('${record}').textContent`), '', 'the record switch is only an icon')
+  assert.equal(await ui.evaluate(`document.querySelector('${record}').textContent`), '存弹幕', 'the room switch names the saved content')
   await ui.click(record)
   await until(() => settingsStore.get().recordRooms?.[456] === true, 'one room starts saving on its own')
   await ui.wait(`document.querySelector('${record}').getAttribute('aria-pressed')==='true'`)
@@ -426,9 +435,18 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   const panelOpen = '.record-panel:popover-open', panelButton = text => `[...document.querySelectorAll('${panelOpen} button')].find(b => b.textContent.trim() === '${text}')`
   const started = () => data.recorder.calls.filter(call => call[0] === 'start').length
   await ui.wait(`document.querySelector('${video}')`)
-  assert.deepEqual(await videoChip(), ['false', '录像', '', ''])
-  await ui.click(video)
-  await ui.wait(`document.querySelector('${panelOpen}')?.dataset.positioned === ''`)
+  assert.deepEqual(await videoChip(), ['false', '录像', '录像', ''])
+  const replayButton = column + ' .replay-toggle'
+  await ui.pointerClick(replayButton)
+  await ui.wait(`document.querySelector('.replay-panel:popover-open [aria-label="临时回看"]')?.disabled`)
+  assert.equal(await ui.evaluate(`document.querySelector('${panelOpen} .record-replay-save button').disabled`), true)
+  assert.equal(await ui.evaluate(`!!document.querySelector('${panelOpen} .record-panel-actions')`), false)
+  if (shots) await shots(ui, 'replay-inactive')
+  await ui.pointerClick(video)
+  // The app holds the native title while hovered. Leave the trigger before
+  // checking the updated recording title below.
+  win.webContents.sendInputEvent({ type: 'mouseMove', x: 1, y: 1 })
+  await ui.wait(`document.querySelector('${panelOpen} .record-panel-facts') && !document.querySelector('.replay-panel:popover-open')`)
   assert.equal(started(), 0, 'opening the panel records nothing')
   assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, document.querySelector('${panelOpen} [aria-label="这次录像的分段"]').value, document.querySelector('${panelOpen} .record-panel-folder code').textContent, document.querySelector('${panelOpen} .record-panel-check input').checked]`),
     ['10000', '0', 'C:\\Users\\测试\\Videos\\Kaleido', false], 'it starts from the settings')
@@ -442,7 +460,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   // 取消 closes it and nothing has happened.
   await ui.evaluate(`${panelButton('取消')}.click()`)
   await ui.wait(`!document.querySelector('${panelOpen}')`)
-  assert.deepEqual([started(), await videoChip()], [0, ['false', '录像', '', '']])
+  assert.deepEqual([started(), await videoChip()], [0, ['false', '录像', '录像', '']])
   // Chosen for this recording alone: the settings stay as they were.
   // Not live, and too little room: both are said where the button is, and read anew each time the form opens. Not
   // live is no warning: the button then says that it waits for the broadcast.
@@ -480,11 +498,11 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await until(() => !data.recorder.settings.autoRooms.includes(456), 'and took it off again')
   assert.deepEqual(data.recorder.calls.at(-1), ['auto', 456, false, true])
   await ui.wait(switched(false))
-  assert.deepEqual([started(), await ui.evaluate(`document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value`), await videoChip()], [0, '250', ['false', '录像', '', '']], 'the switch starts nothing and changes nothing else')
+  assert.deepEqual([started(), await ui.evaluate(`document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value`), await videoChip()], [0, '250', ['false', '录像', '录像', '']], 'the switch starts nothing and changes nothing else')
   data.recorder.refuse = '最多同时录 8 个直播间'
   await ui.evaluate(`${panelButton('开始录像')}.click()`)
   await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("最多同时录 8 个直播间"))')
-  assert.deepEqual(await videoChip(), ['false', '录像', '', ''], 'a refused start changes nothing')
+  assert.deepEqual(await videoChip(), ['false', '录像', '录像', ''], 'a refused start changes nothing')
   assert.equal(await ui.evaluate(`!!document.querySelector('${panelOpen}') && document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value`), '250', 'the panel stays, with what was chosen')
   data.recorder.refuse = ''
   await ui.wait(`!${panelButton('开始录像')}.disabled`)
@@ -564,7 +582,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   // After a failure the form starts from what that recording was asked to use, and says so; the switch shows that the room is on the list.
   assert.deepEqual(await ui.evaluate(`[document.querySelector('${panelOpen} [aria-label="这次录像的画质"]').value, document.querySelector('${panelOpen} [aria-label="这次录像的分段"]').value, [...document.querySelectorAll('${panelOpen} .hint')].some(p => p.textContent === '已沿用上次选择的画质和分段。'), document.querySelector('${autoSwitch}').checked]`), ['250', '60', true, true])
   await ui.evaluate(`${panelButton('关闭提示')}.click()`)
-  await ui.wait(`document.querySelector('${video}').textContent === '' && !document.querySelector('${panelOpen}')`)
+  await ui.wait(`document.querySelector('${video}').textContent === '录像' && !document.querySelector('${panelOpen}')`)
   assert.deepEqual(data.recorder.calls.at(-1), ['stop', 456])
   // The note is gone (dismissed here; a change of the settings, a new save location say, clears it too): the next try
   // still starts from what the failed one was asked to use, until the room is recorded again.
@@ -582,7 +600,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await new Promise(done => setTimeout(done, 150))
   assert.equal(await ui.evaluate('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("开始录像，画质蓝光"))'), false, 'no late announcement')
   data.recorder.recordings = []; data.recorderPush()
-  await ui.wait(`document.querySelector('${video}').textContent === ''`)
+  await ui.wait(`document.querySelector('${video}').textContent === '录像'`)
   // Not live: 开播后录像 is no error. The room waits for its next broadcast, which the chip and the panel say; the
   // main process starts that recording by itself, and the page says so when picture is being saved.
   data.recorder.preview = { liveStatus: 0, freeBytes: 256 * 1073741824 }
@@ -612,7 +630,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   Object.assign(data.recorder.recordings[0], { phase: 'recording', bytes: 1048576, ms: 5000, files: 1, file: 'C:\\x\\e.flv', actualQn: 10000, actualName: '原画' }); data.recorderPush()
   await ui.wait('[...document.querySelectorAll(".toast")].some(t=>t.textContent.includes("主播456 已开播，开始录像，画质原画"))')
   await ui.evaluate(`${panelButton('停止录像')}.click()`)
-  await ui.wait(`document.querySelector('${video}').textContent === '' && !document.querySelector('${panelOpen}')`)
+  await ui.wait(`document.querySelector('${video}').textContent === '录像' && !document.querySelector('${panelOpen}')`)
   // A wait is ended from its panel, and nothing is left on the chip but that the room is on the automatic list.
   data.recorder.startAs = { phase: 'waiting' }
   await ui.click(video); await ui.wait(`${panelButton('开播后录像')} && document.querySelector('${panelOpen}').dataset.positioned === ''`)
@@ -621,7 +639,7 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   delete data.recorder.startAs
   await ui.click(video); await ui.wait(`!!${panelButton('取消等待')}`)
   await ui.evaluate(`${panelButton('取消等待')}.click()`)
-  await ui.wait(`document.querySelector('${video}').textContent === '' && !document.querySelector('${panelOpen}')`)
+  await ui.wait(`document.querySelector('${video}').textContent === '录像' && !document.querySelector('${panelOpen}')`)
   assert.deepEqual([data.recorder.calls.at(-1), (await videoChip()).slice(0, 2), await ui.evaluate(`document.querySelector('${video}').classList.contains('has-auto')`)], [['stop', 456], ['false', '录像'], true])
   data.recorder.preview = { liveStatus: 1, freeBytes: 256 * 1073741824 }
   // 设置 → 直播画面 → 录像: folder, quality, splitting and the automatic list, each applied at once.
@@ -1334,14 +1352,17 @@ exports.run = async ({ ui, win, room, data, image, send, overlay, picture, join,
   await ui.wait(`document.querySelector('${column}:not(.is-leaving) .event-list')`)
   assert.equal(overlay.state().open, false, 'reopen does not restart the overlay')
   await ui.click(`${column} [aria-label=关闭直播间]`); await ui.wait(`!document.querySelector('${column}')`)
-  // A window under 1000 px: 直播列表 keeps only its icon, square like 动态 beside it (an older rule for the bar outweighed
-  // its own); under 980 px a login not yet confirmed still says so beside its 重试 (it was hidden with the anonymous note).
+  // Named entry points survive narrowing the bar. Keep the retry and the
+  // unconfirmed login state beside them, even with all the labels shown.
   const bounds = win.getBounds()
   try {
     win.setSize(900, bounds.height)
     await ui.wait('innerWidth<=980 && innerWidth>760')
     await ui.settled('.topbar')
-    assert.deepEqual(await ui.evaluate('(()=>{const a=document.querySelector(".follow-trigger").getBoundingClientRect(),b=document.querySelector(".dynamics-trigger").getBoundingClientRect();return [a.width,a.height,b.width].map(Math.round)})()'), [36, 36, 36], '直播列表 is a square icon button')
+    assert.deepEqual(await ui.evaluate(`['.follow-trigger','.playback-label','.wall-trigger','.tools-trigger','.settings-trigger'].map(selector=>{
+      const label=document.querySelector('.topbar '+selector), button=label.closest('button'), r=button.getBoundingClientRect()
+      return [label.innerText.trim(),Math.round(r.height),button.scrollWidth<=button.clientWidth+1]
+    })`), ['直播列表','播放','监控室','工具','设置'].map(s=>[s,36,true]), 'menu names remain visible and fit')
     send('auth:changed', { loggedIn: false, unconfirmed: true }); await ui.wait('document.querySelector(".account-retry")')
     await ui.settled('.topbar')
     assert.deepEqual(await ui.evaluate('(()=>{const hint=document.querySelector(".account-hint"),bar=document.querySelector(".topbar");return [hint?.textContent,hint?.getClientRects().length>0,bar.scrollWidth<=bar.clientWidth]})()'),

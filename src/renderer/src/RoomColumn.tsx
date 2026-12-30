@@ -12,7 +12,7 @@ import { bubbleTextColor, giftsHidden, withGiftsHidden } from './displayPreferen
 import { AutoSendControl } from './AutoSendControl'
 import { DanmakuReservationButton } from './DanmakuReservation'
 import { ListenButton } from './ListenButton'
-import { RecordVideoButton } from './RecordVideoButton'
+import { RecordVideoButton, ReplayButton } from './RecordVideoButton'
 import { EntryHint } from './EntryHint'
 import { memo, Suspense, type CSSProperties, type Dispatch, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RoomMessages } from './RoomMessages'
@@ -188,6 +188,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
   const [faceFailed, setFaceFailed] = useState(false)
   // Opening the picture is what starts pulling a stream; see playerOpen.ts for what is remembered.
   const showPlayer = usePlayerOpen(info.roomId)
+  const togglePicture = () => void morphPlayer(info.roomId, !showPlayer, () => setPlayerOpen(info.roomId, !showPlayer))
   const columnPicture = showPlayer && !leaving && !focused
   const [messageMenu, setMessageMenu] = useState<MessageMenuState>()
   const closeMessageMenu = useCallback(() => setMessageMenu(undefined), [])
@@ -329,7 +330,7 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
               title={focused ? '退出聚焦（Esc）' : `聚焦（${keyLabel('focus')} / 双击标题栏）`} aria-label={focused ? '退出聚焦' : '聚焦本直播间'}>
               {focused ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
-            <button type="button" className="icon-btn player-toggle" aria-pressed={showPlayer} onClick={() => void morphPlayer(info.roomId, !showPlayer, () => setPlayerOpen(info.roomId, !showPlayer))}
+            <button type="button" className="icon-btn player-toggle" aria-pressed={showPlayer} onClick={togglePicture}
               title={showPlayer ? '收起直播画面（停止拉流）' : '显示直播画面'} aria-label={showPlayer ? '收起直播画面' : '显示直播画面'}>
               <MonitorPlay size={16} />
             </button>
@@ -350,14 +351,17 @@ export const RoomColumn = memo(function RoomColumn({ room: initialRoom, inactive
           <AudienceChip roomId={info.roomId}/>
           <button type="button" className="chip chip-toggle gift-ticker-toggle" aria-label="礼物提示" aria-pressed={!giftsOff} onClick={() => onDisplayChange(current => withGiftsHidden(current, info.roomId, !giftsOff))}
             title={giftsOff ? '已隐藏他人礼物，点击恢复' : '隐藏当前房间的他人礼物'}>
-            <Gift size={12} aria-hidden /><span><span>礼物提示：</span>{giftsOff ? '关' : '开'}</span>
+            <Gift size={12} aria-hidden /><span><span>礼物<span>提示</span>：</span>{giftsOff ? '关' : '开'}</span>
           </button>
-          <button type="button" className="chip display-filter-trigger" aria-label="打开显示设置" aria-haspopup="dialog" onClick={onFilters} title="屏蔽与高亮设置"><ShieldCheck size={12}/><span>屏蔽</span></button>
+          <button type="button" className="chip display-filter-trigger" aria-label="屏蔽与高亮设置" aria-haspopup="dialog" onClick={onFilters} title="屏蔽与高亮设置"><ShieldCheck size={12}/><span>屏蔽</span></button>
           {/* This room's own record switch: lit while its messages are being saved to this computer. */}
-          <button type="button" className="chip chip-toggle record-toggle" aria-pressed={recording === true} aria-label={recording ? '停止保存本房间的本地记录' : '保存本房间的本地记录'}
-            title={recording ? '正在保存本地记录，点击停止' : `未保存本地记录，点击开启（内存仅留 ${room.limit.toLocaleString()} 条）`}
-            onClick={() => onRecordingChange?.(roomId, !recording)}><Database size={12} aria-hidden/></button>
-          <RecordVideoButton roomId={roomId}/>
+          <button type="button" className="chip chip-toggle record-toggle" aria-pressed={recording === true} aria-label={recording ? '停止存弹幕' : '存弹幕'}
+            title={recording ? '正在保存弹幕，点击停止' : `保存弹幕（内存仅留 ${room.limit.toLocaleString()} 条）`}
+            onClick={() => onRecordingChange?.(roomId, !recording)}><Database size={12} aria-hidden/><span>存弹幕</span></button>
+          <div className="room-capture">
+            <ReplayButton roomId={roomId} liveStatus={composerLiveStatus} showPicture={!focused && !showPlayer ? togglePicture : undefined}/>
+            <RecordVideoButton roomId={roomId}/>
+          </div>
         </div>
         {warning.value && <div className="room-warn" role="status" data-leaving={warning.leaving || undefined}>{warning.value}</div>}
       </header>

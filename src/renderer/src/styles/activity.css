@@ -287,8 +287,12 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border-st
 .directory-row .following-card:hover:not(:disabled) { box-shadow: none; transform: none; background: var(--surface-hover); }
 .directory-row .following-avatar { width: 39px; height: 39px; }
 .directory-row .following-copy strong { font-size: 12px; gap: 4px; }
-.favorite-tools { flex: none; display: flex; flex-direction: column; gap: 1px; padding-right: 6px; }
+.favorite-tools { flex: none; display: flex; flex-direction: column; align-items: center; gap: 1px; padding-right: 6px; }
 .favorite-tools .icon-btn { width: 26px; height: 26px; min-height: 26px; }
+/* The bell opens the same settings from the drawer and the focus navigation. */
+.favorite-tools .favorite-reminders { gap: 4px; padding: 0 6px; min-height: 26px; color: var(--text-2); font-size: 11px; }
+.favorite-tools .favorite-reminders[aria-expanded='true'] { color: var(--accent); background: var(--accent-soft); }
+.directory-caption button { flex: none; white-space: nowrap; }
 .directory-caption .favorite-sort { margin-left: auto; color: var(--text-2); }
 .favorite-pin-mark { flex: none; color: var(--accent); }
 .favorite-order-head { box-shadow: 0 1px 0 var(--border); }

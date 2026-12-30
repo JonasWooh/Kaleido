@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState, type RefObject } from 'react'
 
 export const MIN_COLUMN_WIDTH = 340
 export const MAX_COLUMN_WIDTH = 1400
@@ -19,7 +19,19 @@ function readWidths(): Widths {
   } catch { return {} }
 }
 
-export function useColumnWidths() {
+export function useColumnWidths(row: RefObject<HTMLElement | null>) {
+  // Only the default adapts. Keep explicit widths and saved layouts intact, and
+  // give keyboard and pointer resizing the same visible starting width.
+  const [defaultWidth, setDefaultWidth] = useState(DEFAULT_COLUMN_WIDTH)
+  useLayoutEffect(() => {
+    if (!row.current) return
+    const size = new ResizeObserver(([entry]) => {
+      setDefaultWidth(Math.max(MIN_COLUMN_WIDTH, Math.min(DEFAULT_COLUMN_WIDTH, Math.floor(entry.contentRect.width))))
+    })
+    size.observe(row.current)
+    return () => size.disconnect()
+  }, [row])
+
   const [widths, setWidths] = useState<Widths>(readWidths)
   useEffect(() => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(widths)) } catch { /* optional preference */ }
@@ -45,5 +57,5 @@ export function useColumnWidths() {
       return next
     })
   }, [])
-  return { widths, setWidth, assign }
+  return { widths, setWidth, assign, defaultWidth }
 }

@@ -9,7 +9,7 @@ const shot = require('../support/shots.cjs')
 
 module.exports = async ({ win, ui, views, roomConnections, upstreamActive, recorder, shift, dir, hls, built, revealed }) => {
   const column = id => `.room-slot[data-room-id="${id}"]`
-  const button = id => column(id) + ' .video-record-toggle'
+  const button = id => column(id) + ' .replay-toggle'
   const field = '.record-panel:popover-open [aria-label="临时回看"]'
   const choose = n => ui.fill(field, String(n), 'HTMLSelectElement')
   const snapshot = () => ui.evaluate('window.api.recorder.get()')
@@ -157,9 +157,13 @@ module.exports = async ({ win, ui, views, roomConnections, upstreamActive, recor
 
   await ui.fill('.join-form input', '202')
   await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
-  await ui.click(column(202) + ' .player-toggle')
-  await until(() => views.uiState(202)?.phase === 'playing', 'second picture')
   await ui.click(button(202))
+  await ui.wait(`document.querySelector('${field}')?.disabled && document.querySelector('.replay-show')`)
+  await picture('show-picture')
+  await ui.click('.replay-show')
+  await until(() => views.uiState(202)?.phase === 'playing', 'second picture from replay')
+  await ui.wait(`document.querySelector('${field}')?.disabled === false`)
+  assert.equal((await check()).tape, tape, 'showing a picture does not switch the cache')
   await choose(60)
   const confirm = '.record-replay .confirm-actions'
   await ui.wait(`document.querySelector('${confirm}')?.contains(document.activeElement)`)

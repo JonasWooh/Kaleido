@@ -318,13 +318,13 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
     {mode === 'discover' ? <LiveDiscovery key={uid} rooms={rooms} liveRooms={liveRooms} favorites={favorites} onOpen={onDiscoverOpen ?? onAddRoom} preview={preview} /> : <>
     <label className="community-search"><Search size={16}/><input value={query} onChange={e=>{setRemoveId(undefined);setQuery(e.target.value)}} placeholder="搜索主播、标题或房间号" aria-label="搜索关注直播"/></label>
     {mode==='favorites' && <div className="directory-caption"><small>收藏只保存在本机</small>
-      {favorites.length > 0 && <button ref={sortButton} type="button" className="favorite-sort" aria-label="收藏排序" disabled={busy||editing!==undefined} onClick={() => {
+      {favorites.length > 0 && <button ref={sortButton} type="button" className="favorite-sort" aria-label="置顶与排序" disabled={busy||editing!==undefined} onClick={() => {
         const scroller = scrollParent(modes.current)
         if (!scroller) return
         setRemoveId(undefined)
         const statuses = new Map(items.map(r => [r.roomId, r.liveStatus]))
         setOrder({ base: favorites, rows: favorites.map(r => ({ ...r, liveStatus: statuses.get(r.roomId) })), scroller })
-      }}>排序</button>}
+      }}>置顶与排序</button>}
       <button type="button" disabled={busy||editing!==undefined} onClick={()=>{setEditing(null);setInput('');setName('')}}><Plus size={14}/>添加收藏</button></div>}
     {editing!==undefined && mode==='favorites' && <form className="favorite-editor" onSubmit={e=>{e.preventDefault();void save()}}><div><strong>{editing===null?'添加直播间':'编辑收藏'}</strong><button type="button" className="icon-btn" aria-label="取消编辑收藏" disabled={busy} onClick={()=>setEditing(undefined)}><X size={14}/></button></div>
       <label>直播间号或链接<input aria-label="收藏直播间号或链接" autoFocus value={input} disabled={busy} onChange={e=>setInput(e.target.value)} maxLength={2048}/></label>
@@ -374,13 +374,13 @@ export function LiveDirectory({uid,rooms,liveRooms,onAddRoom,onDiscoverOpen,onCl
         </button>
         <div className="favorite-tools">{mode==='favorites'&&saved?<>
           <button type="button" className="icon-btn" aria-label={`编辑收藏 ${room.name}`} disabled={busy} onClick={()=>{setEditing(room.roomId);setInput(String(room.roomId));setName(room.name)}}><Pencil size={14}/></button>
-          <PopMenu className="icon-btn favorite-reminders" label={`${room.name} 的提醒`} disabled={busy}
+          <PopMenu className="favorite-reminders" label={`${room.name} 的提醒`} disabled={busy}
             title={saved.appOnly?'开播与动态提醒（仅应用内）':'设置开播与动态提醒'}
             items={[
               {label:'开播提醒',checked:saved.live!==false,note:liveNote,keepOpen:true,onSelect:()=>updateFavorite(saved,{live:saved.live===false})},
               {label:'动态提醒',checked:saved.dynamics!==false,note:dynamicNote,keepOpen:true,onSelect:()=>updateFavorite(saved,{dynamics:saved.dynamics===false})},
               {label:'仅在应用内提醒',checked:!!saved.appOnly,keepOpen:true,onSelect:()=>updateFavorite(saved,{appOnly:!saved.appOnly})},
-            ]}>{(saved.live===false || !live?.enabled || (!live.favorites && !live.opened)) && (saved.dynamics===false || !settings?.dynamicReminders.enabled)?<BellOff size={14}/>:<Bell size={14}/>}</PopMenu>
+            ]}>{(saved.live===false || !live?.enabled || (!live.favorites && !live.opened)) && (saved.dynamics===false || !settings?.dynamicReminders.enabled)?<BellOff size={14}/>:<Bell size={14}/>}<span>提醒</span></PopMenu>
           <button type="button" className="icon-btn danger" aria-label={`移除收藏 ${room.name}`} disabled={busy} title="移除收藏" onClick={()=>setRemoveId(room.roomId)}><Trash2 size={14}/></button>
         </>:<button type="button" className="icon-btn favorite-star" aria-label={`${saved?'取消收藏':'收藏'} ${room.name}`} aria-pressed={!!saved} disabled={busy}
           onClick={()=>saved?setRemoveId(room.roomId):addFromFollowing(room.roomId,room.name)}><Star size={16}/></button>}</div></article>

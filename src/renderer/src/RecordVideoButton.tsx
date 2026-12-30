@@ -4,116 +4,15 @@ import { REPLAY_SECONDS, MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, RECORD_QUALITIES
 import { toast } from './toasts'
 import { spaceLine } from './recorderRoom'
 import { recorderAct, retryOptions, useRecorderRoom, useReplayState, useRoomReplay } from './recorder'
+import { usePlayback } from './usePlayback'
 import { ConfirmActions } from './ConfirmActions'
 
-function TemporaryReplay({ roomId, busy, run, close }: {
-  roomId: number
-  busy: boolean
-  run: (action: Parameters<typeof recorderAct>[0]) => Promise<boolean>
-  close: () => void
-}) {
-  const replay = useReplayState()
-  const current = replay?.roomId === roomId ? replay : undefined
-  const hint = useId()
-  const field = useRef<HTMLSelectElement>(null)
-  const [change, setChange] = useState<{ seconds: ReplaySeconds; tape: string }>()
-  const asking = change && replay && replay.tape === change.tape
-  const apply = async (seconds: ReplaySeconds | 0): Promise<void> => {
-    if (await run(() => window.api.recorder.replay(roomId, seconds, replay?.tape)) && seconds && !current)
-      toast('缓存满 10 秒后可拖动回看', 'ok')
-    setChange(undefined)
-    field.current?.focus({ preventScroll: true })
-  }
-  const duration = current?.clipMs ?? 0
-  const available = Math.min(duration, (current?.seconds ?? 0) * 1000)
-  const saveLabel = available >= 60_000 ? '保存刚才一分钟' : available >= 1000 ? `保存刚才 ${Math.floor(available / 1000)} 秒` : '保存片段'
-  const save = async (): Promise<void> => {
-    if (!current || !duration || busy || current.saving) return
-    await run(async () => {
-      const clip = await window.api.recorder.saveClip(roomId, current.tape)
-      close()
-      toast(`已保存片段 · ${clock(clip.ms)} · ${megabytes(clip.bytes)}`, 'ok', {
-        duration: 8000, action: { label: '在文件夹中显示', run: () => void recorderAct(() => window.api.recorder.reveal(roomId, clip.id)) },
-      })
-    })
-  }
-  const other = replay?.name || `直播间 ${replay?.roomId}`
-  return <div className="record-panel-auto record-replay">
-    <label className="record-replay-choice">
-      临时回看
-      <select aria-label="临时回看" ref={field} aria-describedby={hint} disabled={busy}
-        value={asking ? change.seconds : current?.message ? 'ended' : current?.seconds ?? 0}
-        onChange={event => {
-          const seconds = Number(event.target.value) as ReplaySeconds | 0
-          if (seconds && replay && (!current || current.message)) setChange({ seconds, tape: replay.tape })
-          else void apply(seconds)
-        }}>
-        {current?.message && <option value="ended" disabled>已停止</option>}
-        <option value={0}>{current ? '关闭并清除' : '关闭'}</option>
-        {REPLAY_SECONDS.map(n => <option key={n} value={n}>{n < 60 ? `最近 ${n} 秒` : `最近 ${n / 60} 分钟`}</option>)}
-      </select>
-    </label>
-    <p id={hint} className="hint">
-      {asking ? current ? '重新开启会清除之前的缓存。' : <>将清除「<bdi title={`${other}（房间 ${replay.roomId}）`}>{other}</bdi>」的临时回看。</> :
-        current ? current.message ?? (current.ms >= 10_000 ? '关闭直播间或开始录像后清除。' : '正在缓存，满 10 秒可回看。')
-          : '播放时保留最近一段，关闭直播间后清除。'}
-    </p>
-    {asking ? <ConfirmActions label="清除旧缓存并开启临时回看" action={current ? '重新开启' : '换到这里'}
-      onCancel={() => { setChange(undefined); field.current?.focus({ preventScroll: true }) }} onConfirm={() => void apply(change.seconds)}/>
-      : current && <div className="record-replay-save">
-        <span className="record-panel-meter">{clock(current.ms)} · {megabytes(current.bytes)}</span>
-        <button type="button" disabled={!duration} aria-disabled={busy || current.saving} aria-busy={current.saving}
-          title={duration ? `从关键帧开始，约 ${clock(duration)}` : '正在等待画面'} onClick={() => void save()}>
-          {current.saving ? <><LoaderCircle size={14} aria-hidden className="spin"/>正在保存</>
-            : <><Save size={14} aria-hidden/>{saveLabel}</>}
-        </button>
-      </div>}
-  </div>
-}
-
-const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path
-const folderOf = (path: string): string => path.replace(/[\\/][^\\/]*$/, '')
-
-/**
- * 录像 for one room, in its header. The chip never starts or stops anything by itself: it opens a small panel. With
- * nothing being recorded the panel asks what this recording is to be (quality, splitting, where it goes), says whether
- * there is a broadcast to record and room to save it, and has the button that starts it; while one runs it says what
- * is being saved (at the quality the room really gave) and has the button that stops it. The quality and splitting
- * chosen here hold for this one recording; what recordings use otherwise is in 设置 → 直播画面.
- *
- * Started while the room has no broadcast, the recording is not refused: the room waits, and its next broadcast is
- * recorded once with what was chosen (2026-12-09; before, the start came back as "主播未开播"). While it waits the
- * panel says so and has the button that ends the wait.
- *
- * Whether the room is on the automatic list is a switch in every state of the panel, on or off at once, whatever else
- * the panel is doing (2026-12-09; before, a box that could only add the room, and only together with a start).
- */
-export function RecordVideoButton({ roomId }: { roomId: number }) {
-  // This room's part only: a push about another room's growing file does not draw this button again.
-  const { ready, state, space, listed, last, full, crowded, qn: settingsQn, splitMinutes: settingsSplit, folder, held } = useRecorderRoom(roomId)
+// Each panel has its own invoker. Opening 回看 never reads the recording
+// folder or mutates recording options. Only the open panel follows its anchor.
+function useRoomPanel() {
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null)
-  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false)
-  const replayHere = useRoomReplay(roomId)
-  const [qn, setQn] = useState<number>(RECORD_QUALITIES[0].qn), [splitMinutes, setSplitMinutes] = useState(0)
-  // The panel opened with what a failed recording was asked to use (see `retryOptions`), and says so.
-  const [kept, setKept] = useState(false)
-  // Pressing the chip while the panel is open light-dismisses it before `click` fires.
-  const openAtPress = useRef(false)
-  // `engaged`: the panel shows what is going on rather than the form. `active`: a stream is being saved or connected to.
-  const engaged = !!state && state.phase !== 'error', waiting = state?.phase === 'waiting', active = !!state && takesPlace(state)
-  // Read each time the form opens, and again when the save location changes: the answer of a minute ago is not shown.
-  const [preview, setPreview] = useState<RecordPreview | 'reading' | undefined>(undefined)
-  useEffect(() => {
-    if (!open || engaged) { setPreview(undefined); return }
-    let current = true
-    setPreview('reading')
-    window.api.recorder.preview(roomId).then(found => { if (current) setPreview(found) }, () => { if (current) setPreview({}) })
-    return () => { current = false }
-  }, [open, engaged, roomId, folder])
-  const liveStatus = preview && preview !== 'reading' ? preview.liveStatus : undefined
-  // No broadcast to record now: what the button does is wait for the next one, and it says so.
-  const early = liveStatus === 0 || liveStatus === 2
+  const [open, setOpen] = useState(false)
   const place = useCallback((): void => {
     const box = panel.current, anchor = trigger.current
     if (!box?.matches(':popover-open') || !anchor) return
@@ -145,11 +44,153 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
     window.addEventListener('resize', place); window.addEventListener('scroll', place, { capture: true, passive: true })
     return () => { observer.disconnect(); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
   }, [open, place])
+  const close = (): void => { if (panel.current?.matches(':popover-open')) panel.current.hidePopover() }
+  return { id, trigger, panel, open, setOpen, place, close }
+}
+
+interface ReplayProps {
+  roomId: number
+  liveStatus?: number
+  showPicture?: () => void
+}
+
+export function ReplayButton(props: ReplayProps) {
+  const { id, trigger, panel, open, setOpen, close } = useRoomPanel()
+  const here = useRoomReplay(props.roomId)
+  return <>
+    <button type="button" ref={trigger} className="chip chip-toggle replay-toggle" aria-label="临时回看" title="临时回看与保存片段"
+      aria-pressed={here} popoverTarget={id} aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>
+      <RotateCcw size={12} aria-hidden/>回看
+    </button>
+    <div id={id} ref={panel} popover="auto" role="dialog" aria-label="临时回看与保存片段" className="record-panel replay-panel"
+      onToggle={event => { if (event.newState === 'closed') delete event.currentTarget.dataset.positioned; setOpen(event.newState === 'open') }}>
+      {open && <TemporaryReplay {...props} close={close}/>}
+    </div>
+  </>
+}
+
+function TemporaryReplay({ roomId, liveStatus, showPicture, close }: ReplayProps & { close: () => void }) {
+  const { ready, state } = useRecorderRoom(roomId)
+  const picture = usePlayback().rooms.find(room => room.roomId === roomId)
+  const [busy, setBusy] = useState(false)
+  const run = async (action: Parameters<typeof recorderAct>[0]): Promise<boolean> => {
+    setBusy(true)
+    try { return await recorderAct(action) } finally { setBusy(false) }
+  }
+  const replay = useReplayState()
+  const current = replay?.roomId === roomId ? replay : undefined
+  // A retained clip stays accessible while the picture is stopped or
+  // a recording is connecting. The recorder clears it on the first write.
+  const recording = state && takesPlace(state)
+  const offline = !picture?.playing && (liveStatus === 0 || liveStatus === 2)
+  const reason = !ready ? '正在读取回看状态…'
+    : recording ? state.phase === 'recording' ? '录像中可直接拖动进度条回看' : '录像连接中，录制后可直接回看'
+    : offline ? '开播并播放画面后可开启回看'
+    : !picture?.playing ? '请先播放本房间的直播画面' : undefined
+  const hint = useId()
+  const field = useRef<HTMLSelectElement>(null)
+  const [change, setChange] = useState<{ seconds: ReplaySeconds; tape: string }>()
+  const asking = change && replay && replay.tape === change.tape
+  const apply = async (seconds: ReplaySeconds | 0): Promise<void> => {
+    if (await run(() => window.api.recorder.replay(roomId, seconds, replay?.tape)) && seconds && !current)
+      toast('缓存满 10 秒后可拖动回看', 'ok')
+    setChange(undefined)
+    field.current?.focus({ preventScroll: true })
+  }
+  const duration = current?.clipMs ?? 0
+  const available = Math.min(duration, (current?.seconds ?? 0) * 1000)
+  const saveLabel = available >= 60_000 ? '保存刚才一分钟' : available >= 1000 ? `保存刚才 ${Math.floor(available / 1000)} 秒` : '保存片段'
+  const save = async (): Promise<void> => {
+    if (!current || !duration || busy || current.saving) return
+    await run(async () => {
+      const clip = await window.api.recorder.saveClip(roomId, current.tape)
+      close()
+      toast(`已保存片段 · ${clock(clip.ms)} · ${megabytes(clip.bytes)}`, 'ok', {
+        duration: 8000, action: { label: '在文件夹中显示', run: () => void recorderAct(() => window.api.recorder.reveal(roomId, clip.id)) },
+      })
+    })
+  }
+  const other = replay?.name || `直播间 ${replay?.roomId}`
+  return <div className="record-replay">
+    <label className="record-replay-choice">
+      临时回看
+      <select aria-label="临时回看" ref={field} aria-describedby={hint} disabled={busy || (!current && !!reason)}
+        value={asking ? change.seconds : current?.message ? 'ended' : current?.seconds ?? 0}
+        onChange={event => {
+          const seconds = Number(event.target.value) as ReplaySeconds | 0
+          if (seconds && replay && (!current || current.message)) setChange({ seconds, tape: replay.tape })
+          else void apply(seconds)
+        }}>
+        {current?.message && <option value="ended" disabled>已停止</option>}
+        <option value={0}>{current ? '关闭并清除' : '关闭'}</option>
+        {REPLAY_SECONDS.map(n => <option key={n} value={n} disabled={!!reason && (!!current?.message || !!recording)}>{n < 60 ? `最近 ${n} 秒` : `最近 ${n / 60} 分钟`}</option>)}
+      </select>
+    </label>
+    <p id={hint} className="hint">
+      {asking ? current ? '重新开启会清除之前的缓存。' : <>将清除「<bdi title={`${other}（房间 ${replay.roomId}）`}>{other}</bdi>」的临时回看。</> :
+        current ? current.message ?? (current.ms >= 10_000 ? '拖动进度条回看，关房或开始录像后清除缓存' : '正在缓存，满 10 秒可回看')
+          : reason ?? '选择保留时长，满 10 秒可拖动回看。关房后清除缓存'}
+    </p>
+    {!current && !offline && ready && !picture?.playing && showPicture && <button type="button" className="replay-show" onClick={showPicture}>显示直播画面</button>}
+    {asking ? <ConfirmActions label="清除旧缓存并开启临时回看" action={current ? '重新开启' : '换到这里'}
+      onCancel={() => { setChange(undefined); field.current?.focus({ preventScroll: true }) }} onConfirm={() => void apply(change.seconds)}/>
+      : <div className="record-replay-save">
+        {current ? <span className="record-panel-meter">{clock(current.ms)} · {megabytes(current.bytes)}</span>
+          : <span className="hint">{recording ? '从「工具」查看本地录像' : '开启后可保存最近一分钟'}</span>}
+        <button type="button" disabled={!duration} aria-disabled={!duration || busy || current?.saving} aria-busy={current?.saving}
+          title={duration ? `从关键帧开始，约 ${clock(duration)}` : '正在等待画面'} onClick={() => void save()}>
+          {current?.saving ? <><LoaderCircle size={14} aria-hidden className="spin"/>正在保存</>
+            : <><Save size={14} aria-hidden/>{saveLabel}</>}
+        </button>
+      </div>}
+  </div>
+}
+
+const fileName = (path: string): string => path.split(/[\\/]/).pop() ?? path
+const folderOf = (path: string): string => path.replace(/[\\/][^\\/]*$/, '')
+
+/**
+ * 录像 for one room, in its header. The chip never starts or stops anything by itself: it opens a small panel. With
+ * nothing being recorded the panel asks what this recording is to be (quality, splitting, where it goes), says whether
+ * there is a broadcast to record and room to save it, and has the button that starts it; while one runs it says what
+ * is being saved (at the quality the room really gave) and has the button that stops it. The quality and splitting
+ * chosen here hold for this one recording; what recordings use otherwise is in 设置 → 直播画面.
+ *
+ * Started while the room has no broadcast, the recording is not refused: the room waits, and its next broadcast is
+ * recorded once with what was chosen (2026-12-09; before, the start came back as "主播未开播"). While it waits the
+ * panel says so and has the button that ends the wait.
+ *
+ * Whether the room is on the automatic list is a switch in every state of the panel, on or off at once, whatever else
+ * the panel is doing (2026-12-09; before, a box that could only add the room, and only together with a start).
+ */
+export function RecordVideoButton({ roomId }: { roomId: number }) {
+  // This room's part only: a push about another room's growing file does not draw this button again.
+  const { ready, state, space, listed, last, full, crowded, qn: settingsQn, splitMinutes: settingsSplit, folder, held } = useRecorderRoom(roomId)
+  const { id, trigger, panel, open, setOpen, place, close } = useRoomPanel()
+  const [busy, setBusy] = useState(false)
+  const [qn, setQn] = useState<number>(RECORD_QUALITIES[0].qn), [splitMinutes, setSplitMinutes] = useState(0)
+  // The panel opened with what a failed recording was asked to use (see `retryOptions`), and says so.
+  const [kept, setKept] = useState(false)
+  // Pressing the chip while the panel is open light-dismisses it before `click` fires.
+  const openAtPress = useRef(false)
+  // `engaged`: the panel shows what is going on rather than the form. `active`: a stream is being saved or connected to.
+  const engaged = !!state && state.phase !== 'error', waiting = state?.phase === 'waiting', active = !!state && takesPlace(state)
+  // Read each time the form opens, and again when the save location changes: the answer of a minute ago is not shown.
+  const [preview, setPreview] = useState<RecordPreview | 'reading' | undefined>(undefined)
+  useEffect(() => {
+    if (!open || engaged) { setPreview(undefined); return }
+    let current = true
+    setPreview('reading')
+    window.api.recorder.preview(roomId).then(found => { if (current) setPreview(found) }, () => { if (current) setPreview({}) })
+    return () => { current = false }
+  }, [open, engaged, roomId, folder])
+  const liveStatus = preview && preview !== 'reading' ? preview.liveStatus : undefined
+  // No broadcast to record now: what the button does is wait for the next one, and it says so.
+  const early = liveStatus === 0 || liveStatus === 2
   // Why the list leaves this broadcast alone, as the main process keeps it: also after the panel was closed and opened.
   // `next`: put on the list here while live and not recorded, so this broadcast is the button's (the main process
   // decides that by its own read; when that read is refused the list takes this broadcast, and the line says so).
   useLayoutEffect(() => { if (open) place() }, [open, engaged, state?.phase, preview, listed, crowded, held, place])
-  const close = (): void => { if (panel.current?.matches(':popover-open')) panel.current.hidePopover() }
   // What came of a start is said when it is known, not when the request was taken: "开始录像" once picture is being
   // saved (the first picture or sound is in a file), "等开播" once the room was found to have no broadcast. A full disk
   // answers a moment later too, and that answer must not follow a line that said it worked. The line belongs to this
@@ -192,7 +233,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
   const stop = async (): Promise<void> => { if (await run(() => window.api.recorder.stop(roomId))) close() }
   // The automatic list, on or off at once: nothing else in the panel is changed by it, and it waits for no other button.
   const setAuto = async (on: boolean): Promise<void> => { await run(() => window.api.recorder.auto(roomId, on, true)) }
-  const title = !state ? (listed ? '录像（已开启自动录像），点击管理' : replayHere ? '临时回看与录像设置' : '录像设置与开始') : state.phase === 'error' ? `录像已停止：${state.message ?? ''}`
+  const title = !state ? (listed ? '录像（已开启自动录像），点击管理' : '录像设置与开始') : state.phase === 'error' ? `录像已停止：${state.message ?? ''}`
     : state.phase === 'waiting' ? '等待开播录像，点击查看或取消'
     : state.phase === 'recording' ? `录像中 ${clock(state.ms)} · ${megabytes(state.bytes)}，点击管理` : state.phase === 'reconnecting' ? '录像断流重连中，点击管理' : `正在连接直播流${state.message ? `（${state.message}）` : ''}，点击管理`
   const status = !state ? '' : state.phase === 'waiting' ? '等待开播' : state.phase === 'recording' ? `正在录像 ${clock(state.ms)} · ${megabytes(state.bytes)}` : state.phase === 'reconnecting' ? `直播流中断，正在重新连接${state.message ? `（${state.message}）` : ''}` : state.message ? `直播流连接失败，重试中（${state.message}）` : '正在连接直播流…'
@@ -231,7 +272,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
         panel.current?.togglePopover()
       }}>
       {active ? <span className="video-record-dot" aria-hidden/> : waiting ? <Timer size={12} aria-hidden/> : state?.phase === 'error' ? <CircleAlert size={12} aria-hidden/> : <Video size={12} aria-hidden/>}
-      {state?.phase === 'recording' ? <span className="video-record-time">{clock(state.ms)}</span> : state?.phase === 'waiting' ? '等开播' : state?.phase === 'connecting' ? '连接中' : state?.phase === 'reconnecting' ? '重连中' : state?.phase === 'error' ? '录像出错' : null}
+      {state?.phase === 'recording' ? <span className="video-record-time">{clock(state.ms)}</span> : state?.phase === 'waiting' ? '等开播' : state?.phase === 'connecting' ? '连接中' : state?.phase === 'reconnecting' ? '重连中' : state?.phase === 'error' ? '录像出错' : '录像'}
     </button>
     <div id={id} ref={panel} popover="auto" role="dialog" aria-label={active ? '正在录像' : waiting ? '等待开播后录像' : '录像'} className="record-panel"
       onToggle={event => { if (event.newState === 'closed') delete event.currentTarget.dataset.positioned; setOpen(event.newState === 'open') }}>
@@ -306,7 +347,6 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
             <button type="button" className="primary" disabled={busy || !ready || (full && !early) || (low && liveStatus === 1)} title={early ? '预约在开播时自动录制本场' : undefined} onClick={() => void start()}>{early ? <Timer size={14} aria-hidden/> : <Video size={14} aria-hidden/>}{early ? '开播后录像' : '开始录像'}</button>
           </div>
         </div>
-        {open && (!early || replayHere) && <TemporaryReplay roomId={roomId} busy={busy || !ready} run={run} close={close}/>}
         {autoSwitch}
       </>}
     </div>

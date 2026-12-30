@@ -25,7 +25,9 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
   const sleepButton = useRef<HTMLButtonElement>(null), alignButton = useRef<HTMLButtonElement>(null)
   const returning = useRef<Page>(undefined)
   const sleepLabel = state.sleep && describeSleep(state.sleep)
+  const canAlign = state.referenceRoom !== undefined || state.rooms.filter(r => r.canAlign).length >= 2
   const calibrated = state.rooms.filter(r => r.delayMs).length
+  const alignmentNote = !canAlign ? '需同时播放两路直播画面' : calibrated > 0 ? `已调 ${calibrated} 路` : '同步多路画面'
   const back = () => { returning.current = page?.name; setPage(undefined) }
   useLayoutEffect(() => {
     if (!open || !panel.current) return
@@ -101,8 +103,8 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
     finally { setBusy(false) }
   }
   return <div className={`playback-menu${compact ? ' is-compact' : ''}`}>
-    <button type="button" ref={button} className={compact ? 'icon-btn playback-menu-trigger' : 'playback-menu-trigger'} popoverTarget={id} aria-label="播放模式" aria-haspopup="dialog" aria-controls={id} aria-expanded={open} title={`${PLAYBACK_MODES.find(m => m.value === state.mode)?.label} · ${label}${sleepLabel ? ` · ${sleepLabel}` : ''}`}>
-      <PanelsTopLeft size={16}/>{!compact && <><span className="playback-summary">{label}</span><ChevronDown size={12}/></>}
+    <button type="button" ref={button} className={compact ? 'icon-btn playback-menu-trigger' : 'playback-menu-trigger'} popoverTarget={id} aria-label="播放模式" aria-haspopup="dialog" aria-controls={id} aria-expanded={open} title={`播放 · ${PLAYBACK_MODES.find(m => m.value === state.mode)?.label} · ${label}${sleepLabel ? ` · ${sleepLabel}` : ''}`}>
+      <PanelsTopLeft size={16}/><span className="playback-label">播放<span>模式</span></span>{!compact && <><span className="playback-summary">{label}</span><ChevronDown size={12}/></>}
       {audible.length > 0 && <span className="sound-bars" aria-hidden><i/><i/><i/></span>}
     </button>
     <div id={id} ref={panel} className="playback-panel" popover="auto" role="dialog" aria-label="播放模式" style={position} onBeforeToggle={e => { setOpen(e.newState === 'open'); if (e.newState !== 'open') setConfirmSingle(false); else setPage(undefined) }}>
@@ -133,15 +135,15 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
         <input type="number" min={1} step={1} aria-label="自定义播放上限" value={customLimit} onChange={e => setCustomLimit(e.target.value)}/><small>路</small><button type="submit" disabled={busy || !validPlaybackLimit(Number(customLimit)) || Number(customLimit) === state.limit}>应用</button>
       </form>}
       {state.limit !== null && playing > state.limit && <p className="playback-limit-hint">已有画面继续播放</p>}
-      {(state.referenceRoom !== undefined || state.rooms.filter(r => r.canAlign).length >= 2) &&
-        <button type="button" ref={alignButton} className="playback-page playback-align" data-active={calibrated > 0 || undefined}
-          onClick={e => { setConfirmSingle(false); setPage({ name: 'align', instant: e.detail === 0 }) }}>
-          <Timer size={14} aria-hidden/>延迟校准<span>{calibrated > 0 && `已调 ${calibrated} 路`}</span><ChevronRight size={14} aria-hidden/>
-        </button>}
+      <button type="button" ref={alignButton} className="playback-page playback-align" data-active={calibrated > 0 || undefined}
+        aria-disabled={!canAlign} onClick={e => { if (canAlign) { setConfirmSingle(false); setPage({ name: 'align', instant: e.detail === 0 }) } }}>
+        <Timer size={14} aria-hidden/>延迟校准<span>{alignmentNote}</span>{canAlign && <ChevronRight size={14} aria-hidden/>}
+      </button>
       <button type="button" ref={sleepButton} className="playback-page playback-sleep" data-active={!!state.sleep || undefined}
         onClick={e => { setConfirmSingle(false); setPage({ name: 'sleep', instant: e.detail === 0, id: state.sleep?.id }) }}>
-        <Moon size={14} aria-hidden/>睡眠定时<span>{sleepLabel}</span><ChevronRight size={14} aria-hidden/>
+        <Moon size={14} aria-hidden/>睡眠定时<span>{sleepLabel ?? '静音或停止播放'}</span><ChevronRight size={14} aria-hidden/>
       </button>
+      {wall && <p className="playback-limit-hint">长按画面临时放大，达到上限后可换一路</p>}
       <div className="playback-sources"><div className="playback-sources-caption"><span>收听 · {audible.length ? `${audible.length} 路` : '未开启声音'}</span>
         {(restoreSound || audible.length > 0) && <button type="button" className="text-btn" onClick={() => void window.api.player.muteAll(restoreSound).catch(err => toast(errorMessage(err)))}>{restoreSound ? '恢复收听' : '全部静音'}</button>}</div>
         {state.rooms.filter(r => r.playing).map(room => <button type="button" className="playback-source" key={room.roomId} data-listen-room={room.roomId} title={`${room.roomId} · ${room.title}`} aria-pressed={room.listening} onClick={() => playerCommand(room.roomId, 'mute')}>

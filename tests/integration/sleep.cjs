@@ -35,6 +35,11 @@ module.exports = async ({ win, ui, views, upstreamActive, roomConnections, built
     await ui.click('.topbar .playback-menu-trigger')
     await ui.wait('document.querySelector(".playback-panel:popover-open .playback-sleep")')
     await ui.settled('.playback-panel:popover-open')
+    const alignment = menu + '.playback-align'
+    assert.deepEqual(await ui.evaluate(`(()=>{const row=document.querySelector('${alignment}')
+      return [row.getAttribute('aria-disabled'),row.innerText.includes('两路直播画面')]})()`), ['true', true])
+    await ui.pointerClick(alignment)
+    assert.equal(await ui.evaluate('!!document.querySelector(".alignment-form")'), false)
     await ui.pointerClick(menu + '.playback-sleep')
     await ui.wait('document.querySelector(".sleep-timer .segmented")')
     assert.deepEqual(await ui.evaluate('[...document.querySelectorAll(".sleep-timer .segmented:first-of-type button")].slice(0,4).map(b=>b.textContent)'), ['15','30','60','自定义'])

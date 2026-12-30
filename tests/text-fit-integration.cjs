@@ -185,8 +185,7 @@ module.exports = async ({ ui, win, data, join, send }) => {
       await check('dialog[open] .settings-modal', `${at} settings chat (payments off)`)
       await ui.evaluate('[...document.querySelectorAll(".settings-modal .modal-actions button")].find(b=>b.textContent.trim()==="取消").click()')
       await ui.wait('!document.querySelector(".settings-modal") && document.querySelector(".room-slot .action-gift[data-locked]")')
-      // At 480 px (below the app's 720 px minimum) the column itself is wider than the window, locked or not.
-      if (width !== 480) await check('.room-slot .revenue-actions', `${at} locked payment buttons`)
+      await check('.room-slot .revenue-actions', `${at} locked payment buttons`)
       await ui.click('.room-slot .action-gift'); await ui.wait('document.querySelector("dialog[open] .payment-unlock")')
       await check('dialog[open] .payment-unlock', `${at} payment unlock`)
       await ui.click('.payment-unlock-agree input'); await ui.button('.payment-unlock', '启用付款功能')
@@ -269,6 +268,13 @@ module.exports = async ({ ui, win, data, join, send }) => {
       win.setContentSize(width, 480); view.setBounds({ x: 0, y: 0, width, height: 480 }); win.webContents.setZoomFactor(scale)
       await ui.wait(`Math.abs(innerWidth-${width / scale})<24`); await ui.frames()
       const [actual, issues] = await inspectBar(false)
+      const visible = await ui.evaluate(`['.replay-toggle', '.video-record-toggle'].every(selector => {
+        const button = document.querySelector(selector)
+        const rect = button.getBoundingClientRect()
+        return rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight &&
+          button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+      })`)
+      if (!visible) issues.push('回看 or 录像 outside the visible room')
       if (issues.length) found.push(`busy bar at ${actual} css px: ${issues.join(', ')}`)
       if (shots) writeFileSync(path.join(shots, `top_bar_busy_${actual}css.png`), (await ui.capture()).toPNG())
     }

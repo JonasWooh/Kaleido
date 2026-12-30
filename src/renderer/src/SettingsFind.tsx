@@ -1,9 +1,10 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsSection } from './SettingsDialog'
+import { roomGuide } from './onboarding'
 import { onMac } from './mediaKeys'
 
 // Only the chosen section is mounted. Use its actual heading as the scroll target, plus familiar search terms.
-type Entry = [section: SettingsSection, heading: string, terms: string]
+type Entry = [section: SettingsSection, heading: string, terms: string | readonly string[]]
 const entries: Entry[] = [
   ['appearance', '主题', '深色 浅色 暗色 夜间 跟随系统'],
   ['appearance', '浅色配色', '颜色 配色方案'],
@@ -32,6 +33,10 @@ const entries: Entry[] = [
 if (onMac()) entries.push(['player', '音频设备', '耳机 音频输出 系统暂停键'])
 if (/Windows/.test(navigator.userAgent)) entries.push(['player', '流畅度', '后台 不在前台时保持全速 掉帧'])
 
+// Keep the descriptions in the same place as the guide. Actual settings
+// come first, followed by the matching instructions for in-room actions.
+for (const topic of roomGuide(window.api.platform)) entries.push(['guide', topic.title, topic.points])
+
 export function SettingsFind({ sections, label, select, busy }: {
   sections: { id: SettingsSection; label: string }[]; label: string; select: (id: SettingsSection) => void; busy: boolean
 }) {
@@ -39,7 +44,9 @@ export function SettingsFind({ sections, label, select, busy }: {
   const pending = useRef<Entry>(undefined), input = useRef<HTMLInputElement>(null), list = useId()
   const terms = text.trim().toLowerCase().split(/\s+/)
   const matches = text.trim() ? entries.filter(([id, title, keywords]) => {
-    const words = (sections.find(s => s.id === id)!.label + ' ' + title + ' ' + keywords).toLowerCase()
+    const words = (typeof keywords === 'string'
+      ? sections.find(s => s.id === id)!.label + ' ' + title + ' ' + keywords
+      : title + ' ' + keywords.join(' ')).toLowerCase()
     return terms.every(term => words.includes(term))
   }) : []
   const choose = (entry: Entry) => {
@@ -54,7 +61,7 @@ export function SettingsFind({ sections, label, select, busy }: {
     const entry = pending.current, panel = input.current?.closest('.settings-content')
     if (!entry || !panel) return
     pending.current = undefined
-    const target = [...panel.querySelectorAll('h4')].find(h => h.textContent === entry[1]) ?? panel.querySelector<HTMLElement>('.settings-title')
+    const target = [...panel.querySelectorAll<HTMLElement>('h4, .guide-list dt')].find(h => h.textContent === entry[1]) ?? panel.querySelector<HTMLElement>('.settings-title')
     if (!target) return
     target.tabIndex = -1; target.focus({ preventScroll: true })
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -64,7 +71,7 @@ export function SettingsFind({ sections, label, select, busy }: {
   }, [text, index, list, label])
   return <div className="settings-heading">
     <h3 className="settings-title">{label}</h3>
-    <input ref={input} disabled={busy} role="combobox" aria-label="查找设置" placeholder="查找设置" aria-expanded={!!text.trim()}
+    <input ref={input} disabled={busy} role="combobox" aria-label="查找设置" aria-description="也可输入功能名查找操作方法" placeholder="搜索设置或功能" aria-expanded={!!text.trim()}
       aria-controls={text.trim() ? list : undefined} aria-activedescendant={matches[index] ? list + index : undefined}
       value={text} onChange={e => { setText(e.target.value); setIndex(0) }} onBlur={() => { setText(''); setIndex(0) }}
       onKeyDown={e => {
@@ -79,11 +86,13 @@ export function SettingsFind({ sections, label, select, busy }: {
     {text.trim() && <div className="settings-matches" id={list} role="listbox" aria-label="设置搜索结果" onMouseDown={e => e.preventDefault()}>
       {matches.map((entry, i) => {
         const name = sections.find(s => s.id === entry[0])!.label
+        const points = entry[2]
+        const example = typeof points !== 'string' && points.find(point => terms.some(term => point.toLowerCase().includes(term)))
         return <button type="button" tabIndex={-1} role="option" key={entry[0] + entry[1]} id={list + i} aria-selected={i === index} onClick={() => choose(entry)}>
-          {entry[1] || name}{entry[1] && <small>{name}</small>}
+          <span>{entry[1] || name}{example && <small>{example}</small>}</span>{entry[1] && <small>{name}</small>}
         </button>
       })}
-      {!matches.length && <p role="status">没有找到相关设置</p>}
+      {!matches.length && <p role="status">没有找到相关设置或功能</p>}
     </div>}
   </div>
 }
