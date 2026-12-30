@@ -105,6 +105,16 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
     : phase === 'error' ? message ?? '播放失败'
     : audioOnly ? '仅播放声音' : soundOnly ? '当前清晰度仅有声音，请尝试切换清晰度' : undefined
 
+  const compact = phase === 'error' ? '播放失败' : phase === 'offline' ? '未开播'
+    : phase === 'loading' ? (message ? '正在重连' : '正在连接') : phase === 'popped' ? '小窗' : undefined
+  const notice = overlay && <>
+    <span title={variant === 'wall' ? overlay : undefined}>{overlay}</span>
+    {(phase === 'error' || phase === 'yielded' || phase === 'paused') &&
+      <button type="button" onClick={start}>{phase === 'error' ? <><RotateCw size={14}/>重试</> : <><Play size={14}/>播放</>}</button>}
+    {phase === 'popped' && <button type="button" disabled={transfer.busy} onClick={() => void transfer.run('收回小窗', () => window.api.popout.close())}>
+      <PictureInPicture2 size={14}/>收回到这里</button>}
+  </>
+
   const fullscreen = (): void => {
     // The stage's own document: in the picture window that is not this page's.
     const doc = stage.current?.ownerDocument ?? document
@@ -173,11 +183,10 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
         width={state?.videoSize?.width} height={state?.videoSize?.height}/>}
       <div className="player-hit-area" onDoubleClick={variant === 'overlay' || variant === 'wall' ? undefined : fullscreen}/>
       {overlay && <div className={`live-player-overlay${shift && phase === 'loading' ? ' is-late' : ''}`} role="status">
-        <span>{overlay}</span>
-        {(phase === 'error' || phase === 'yielded' || phase === 'paused') &&
-          <button type="button" onClick={start}>{phase === 'error' ? <><RotateCw size={14}/>重试</> : <><Play size={14}/>播放</>}</button>}
-        {phase === 'popped' && <button type="button" disabled={transfer.busy} onClick={() => void transfer.run('收回小窗', () => window.api.popout.close())}>
-          <PictureInPicture2 size={14}/>收回到这里</button>}
+        {variant === 'wall' ? <div className="wall-notice">
+          {compact && <small aria-hidden="true" title={overlay}>{compact}</small>}
+          {notice}
+        </div> : notice}
       </div>}
       {liveStatus === 2 && phase === 'playing' && !starting && !shift && !state?.shiftNotice && <span className="live-player-tag">轮播</span>}
       {state?.shiftNotice && <span className="live-player-tag shift-tag" role="status">{state.shiftNotice}</span>}

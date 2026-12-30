@@ -24,6 +24,41 @@
 .wall-tile .player-surface .audio-only .live-player-stage { background: transparent; }
 .wall-tile .player-surface { position: absolute; z-index: 1; inset: 0; min-height: 0; }
 .wall-tile .live-player-overlay { padding: 12px 14px 44px; background: rgb(0 0 0 / 22%); }
+/* The name, close action and bottom controls stay up when there is no picture. Fit the notice in the
+   remaining space below the floating toolbar. Fullscreen has neither a room name nor that toolbar. */
+.wall-tile .live-player-stage:not(:fullscreen) .live-player-overlay { padding: var(--wall-inset, 0px) 8px 0; container: wall-notice / size; }
+.wall-notice { display: contents; }
+.wall-notice small { display: none; }
+:where(.live-player-stage:not(:fullscreen)) {
+  .wall-notice { display: flex; width: 100%; height: 100%; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px; padding: 36px 0 var(--wall-controls, 36px); }
+  .wall-notice span { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.35; }
+  .wall-notice button { flex: none; }
+}
+/* Allow 36px for each control row, 26px for Retry and 6px between it and the text.
+   Once two lines no longer fit above Retry, put the action on the same line. */
+@container wall-notice (max-height: 160px) {
+  .wall-notice span { -webkit-line-clamp: 2; }
+}
+@container wall-notice (max-height: 141px) {
+  .wall-notice { flex-direction: row; }
+  .wall-notice span { min-width: 0; font-size: 12px; text-wrap: balance; }
+  .wall-notice button { padding-inline: 8px; }
+}
+@container wall-notice (max-height: 106px) {
+  .wall-notice { padding-block: 28px var(--wall-controls, 36px); }
+}
+@container wall-notice (max-height: 96px) {
+  .wall-notice span { -webkit-line-clamp: 1; }
+}
+@container wall-notice (max-height: 96px) or ((max-width: 176px) and (max-height: 141px)) {
+  .wall-notice small { display: inline; font-size: 12px; }
+  /* Keep the full explanation for assistive technologies and in the short label's tooltip. */
+  .wall-notice small + span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}
+@container wall-notice (max-height: 65px) {
+  .wall-notice { padding-block: 4px; }
+}
 .wall-tile-info { position: absolute; z-index: 3; inset: var(--wall-inset, 0px) 0 0; container: wall-info / size; pointer-events: none; }
 .wall-tile-state button { pointer-events: auto; }
 .wall-tile-state { position: absolute; z-index: 2; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px;
@@ -160,6 +195,7 @@
 .monitor-wall[data-intro]:not([data-pinned], [data-gesture]) .wall-grid,
 .monitor-wall:not([data-pinned], [data-gesture]) .wall-bar:is([data-near], :has(:popover-open, :focus-visible, select:focus)) + .wall-grid {
   --wall-floating: 1;
+  .wall-tile[data-under-bar='short'] { --wall-controls: 4px; }
   /* Keep controls in the tab order. On focus the tile takes over before the browser paints. */
   .wall-tile[data-under-bar='short'] :is(.lottery-badges, .shift-tag, .live-player-buffering, .wall-tile-actions, .live-player-bar):not(:fullscreen *) {
     opacity: 0;
@@ -317,7 +353,12 @@
   .wall-tile-state { padding: 4px 0; justify-content: end; }
   .wall-tile-state:has(button) strong { display: none; }
 }
+@container wall-info (max-height: 106px) {
+  .wall-tile:has(.wall-notice) .wall-tile-tag { top: 4px; padding-block: 2px; }
+  .wall-tile:has(.wall-notice) .wall-tile-actions { top: 2px; }
+}
 @container wall-info (max-height: 65px) {
+  .wall-tile:has(.wall-notice) .wall-tile-tag { visibility: hidden; }
   .wall-tile-info:has(.wall-tile-state) .wall-tile-tag { visibility: hidden; }
   .wall-tile-state { justify-content: center; }
   .wall-tile-actions { top: calc(50% - 13px); }

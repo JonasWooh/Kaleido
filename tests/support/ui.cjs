@@ -43,10 +43,12 @@ exports.page = contents => {
     },
     pointerClick: async selector => {
       await ui.settled(selector)
+      // DOM geometry is in CSS pixels. Electron accepts device-independent window coordinates.
+      const zoom = contents.getZoomFactor()
       const point = await evaluate(`(()=>{const el=document.querySelector(${JSON.stringify(selector)}),r=el.getBoundingClientRect();
         window.__testClick=false;window.__testClickListener=e=>{window.__testClick=el.contains(e.target)};
         document.addEventListener('click',window.__testClickListener,{capture:true,once:true});
-        return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()`)
+        return {x:Math.round((r.x+r.width/2)*${zoom}),y:Math.round((r.y+r.height/2)*${zoom})}})()`)
       try {
         for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) contents.sendInputEvent({ type, ...point, button: 'left', clickCount: 1 })
         await ui.wait('window.__testClick===true')
