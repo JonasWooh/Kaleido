@@ -79,12 +79,16 @@ export function TitleTooltip() {
       if (!text.trim() || !place(current, text)) conceal()
     }
     const rewritten = new MutationObserver(retake)
+    // Enter and Space can open a menu without moving focus off its trigger.
+    // Observe just that trigger, never the menu contents or the chat.
+    const expanded = new MutationObserver(heed)
     /** The pointer or focus has left: the element gets its title back. */
     const release = (): void => {
       // A change not delivered yet decides what is given back.
       if (current && rewritten.takeRecords().length) retake()
       conceal()
       rewritten.disconnect()
+      expanded.disconnect()
       fromFocus = false
       wasQuiet = false
       redraw = undefined
@@ -104,6 +108,7 @@ export function TitleTooltip() {
       fromFocus = focus
       holdTitle(target, title)
       rewritten.observe(target, { attributes: true, attributeFilter: ['title'] })
+      if (target.hasAttribute('aria-haspopup')) expanded.observe(target, { attributeFilter: ['aria-expanded'] })
       const draw = (): void => {
         const text = target.dataset.tipTitle
         if (target !== current || !target.isConnected || !text?.trim() || quiet(target) || !place(target, text)) return

@@ -101,11 +101,11 @@ export function PlaybackMenu({ compact = false }: { compact?: boolean }) {
     finally { setBusy(false) }
   }
   return <div className={`playback-menu${compact ? ' is-compact' : ''}`}>
-    <button type="button" ref={button} className={compact ? 'icon-btn playback-menu-trigger' : 'playback-menu-trigger'} popoverTarget={id} aria-label="播放模式" aria-expanded={open} title={`${PLAYBACK_MODES.find(m => m.value === state.mode)?.label} · ${label}${sleepLabel ? ` · ${sleepLabel}` : ''}`}>
+    <button type="button" ref={button} className={compact ? 'icon-btn playback-menu-trigger' : 'playback-menu-trigger'} popoverTarget={id} aria-label="播放模式" aria-haspopup="dialog" aria-controls={id} aria-expanded={open} title={`${PLAYBACK_MODES.find(m => m.value === state.mode)?.label} · ${label}${sleepLabel ? ` · ${sleepLabel}` : ''}`}>
       <PanelsTopLeft size={16}/>{!compact && <><span className="playback-summary">{label}</span><ChevronDown size={12}/></>}
       {audible.length > 0 && <span className="sound-bars" aria-hidden><i/><i/><i/></span>}
     </button>
-    <div id={id} ref={panel} className="playback-panel" popover="auto" style={position} onBeforeToggle={e => { setOpen(e.newState === 'open'); if (e.newState !== 'open') setConfirmSingle(false); else setPage(undefined) }}>
+    <div id={id} ref={panel} className="playback-panel" popover="auto" role="dialog" aria-label="播放模式" style={position} onBeforeToggle={e => { setOpen(e.newState === 'open'); if (e.newState !== 'open') setConfirmSingle(false); else setPage(undefined) }}>
       {page?.name === 'sleep' ? <SleepTimerForm timer={state.sleep} instant={page.instant} onBack={back}/>
         : page?.name === 'align' ? <AlignmentForm state={state} instant={page.instant} onBack={back}/> : <>
       <header><strong>播放模式</strong><small>{playing}{state.limit === null ? '' : ` / ${state.limit}`} 路</small></header>
