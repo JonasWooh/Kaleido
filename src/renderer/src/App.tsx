@@ -386,7 +386,7 @@ export default function App() {
     row.addEventListener('wheel', wheel, { passive: false })
     return () => row.removeEventListener('wheel', wheel)
   }, [])
-  const columnWidths = useColumnWidths(roomsRef)
+  const columnWidths = useColumnWidths(roomsRef, view === 'columns' && focusRoom === undefined)
   const reorder = useColumnReorder(roomsRef, rooms.map((room) => room.info.roomId), move)
   // The columns are memoized, so what they are handed has to stay the same function between renders.
   const reorderRef = useRef(reorder)

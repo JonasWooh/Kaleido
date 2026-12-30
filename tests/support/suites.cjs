@@ -28,6 +28,7 @@ const helpers = [
 // Each rule names one feature boundary. Overlaps are intentional, e.g. the tape reader
 // supplies preview frames as well as the two real playback formats.
 const source = [
+  [/^renderer\/src\/useColumnWidths\.ts$/, ['player']],
   [/^main\/archive-export\.ts$/, ['storage', 'history-export']],
   [/^main\/(archive|archive-client|archive-worker|data-ipc)\.ts$|^renderer\/src\/HistoryToolsPanel\.tsx$|^shared\/history\.ts$/, ['history-export']],
   [/^renderer\/src\/(toasts\.tsx|toastPosition\.ts)$/, ['recordspace', 'toasts', 'dynamics']],
