@@ -23,9 +23,10 @@ const PlayerHold = memo(function PlayerHold({ roomId }: { roomId: number }) {
  * gets a mirror instead. The controls are `PlayerChrome`; the overlay's are drawn by the overlay's own page, above its
  * picture (PlayerSurfaceRemote.tsx).
  */
-export function PlayerSurfaceInDom({ roomId, variant = 'column', startSmall = false, liveStatus, onFocus, barSlot, picture }: {
+export function PlayerSurfaceInDom({ roomId, variant = 'column', startSmall = false, liveStatus, onFocus, barSlot, resumeAction, picture }: {
   roomId: number; variant?: PlayerVariant; startSmall?: boolean; liveStatus?: LiveStatus; onFocus?: () => void
   barSlot?: (element: HTMLElement | null) => void
+  resumeAction?: React.ReactNode
   /** The overlay's picture: the overlay's background behind the picture, and where the picture sits in the window. */
   picture?: { backdrop: number; position: OverlayVideoPosition }
 }) {
@@ -80,6 +81,6 @@ export function PlayerSurfaceInDom({ roomId, variant = 'column', startSmall = fa
       {transfer.error && <span className="error" role="alert">{transfer.error}</span>}
     </div> : !view?.surfaceId ? <div className="player-placeholder" role="status">{room?.error || '画面未播放'} <button onClick={() => handle.current?.activate()}>播放</button></div>
       : <PlayerChrome roomId={roomId} variant={variant} fullscreen={fullscreen} showPictureDanmaku={active &&
-        (variant === 'focus' || fullscreen && variant !== 'popout')} liveStatus={liveStatus} state={room?.ui?.roomId === roomId ? room.ui : undefined} onFocus={onFocus} slot={slot} barSlot={barSlot}/>}
+        (variant === 'focus' || fullscreen && variant !== 'popout')} liveStatus={liveStatus} state={room?.ui?.roomId === roomId ? room.ui : undefined} onFocus={onFocus} slot={slot} barSlot={barSlot} resumeAction={resumeAction}/>}
   </div>
 }

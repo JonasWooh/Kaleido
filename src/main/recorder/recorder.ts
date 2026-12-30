@@ -65,6 +65,8 @@ export interface RecorderDeps {
   exists: (path: string) => boolean
   /** Something the pages show has changed. */
   changed: () => void
+  /** First successful media write, including a short file that flushes only on close. */
+  mediaWritten?: (roomId: number) => void
   /** The rooms waiting for their next broadcast are other than they were: to be kept, so the wait outlasts a restart. */
   waitingChanged?: (waiting: WaitingRecording[]) => void
   /** 回到最新: a picture of the room is open, so a start may come from its recording connection (live-tap.ts). */
@@ -89,6 +91,7 @@ interface Session {
   id: string
   title?: string
   state: RecordingState
+  mediaWritten?: boolean
   abort: AbortController
   done: Promise<void>
   /** Until when "offline" is not believed (see `LIVE_HINT_MS`). */
@@ -627,6 +630,11 @@ export class Recorder {
     tape.overAt = undefined; tape.stoppedAt = undefined; tape.offline = false; tape.growing = true
     session.tape = tape
     const add = tape.join(state.actualName)
+    const mediaWritten = (): void => {
+      if (session.mediaWritten || this.sessions.get(state.roomId) !== session) return
+      session.mediaWritten = true
+      this.deps.mediaWritten?.(state.roomId)
+    }
     const deps: CaptureDeps = {
       shift: part => {
         add(part)
@@ -660,6 +668,7 @@ export class Recorder {
       closing: (done, path, kept) => {
         done.catch(() => {})
         session.closings.push({ done, path })
+        if (kept && !session.mediaWritten) void done.then(mediaWritten, () => {})
         if (!kept || !this.deps.library) return
         const number = state.files
         // Only bytes confirmed by the file, not the recorder's write queue.
@@ -683,7 +692,11 @@ export class Recorder {
                 startedAt: state.startedAt, kind: state.auto ? 'auto' : 'manual' } })
             connected = true
           }
-          if (!update.opened) session.rate?.noteWrite(this.now())
+          // The open notification counts queued bytes. Subsequent progress follows an awaited flush.
+          if (!update.opened) {
+            session.rate?.noteWrite(this.now())
+            mediaWritten()
+          }
           current = update.bytes; currentMs = update.ms
         }
         state.bytes = session.doneBytes + current; state.ms = session.doneMs + currentMs

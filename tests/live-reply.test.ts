@@ -12,6 +12,7 @@ const line: DanmakuEvent = { ...target, kind: 'danmaku', uname: '小白', ts: 10
 
 test('only observed ids of the same room and user survive rotation, shrink, growth and close', () => {
   const store = new RoomReplies()
+  store.open(roomId)
   const check = (id: string) => store.check(info, { ...target, id })
   const feed = (ids: string[], limit: number) => store.observe({ roomId, events: ids.map(id => ({ ...line, id })) }, limit)
   store.observe({ roomId, events: [{ ...line, canReply: undefined }, { ...line, roomId: 404 }] }, 2)
@@ -32,6 +33,19 @@ test('only observed ids of the same room and user survive rotation, shrink, grow
   check('d')
   store.close(roomId)
   expect(() => check('d')).toThrow()
+})
+
+test('the final batch drained on leave cannot register targets in a subsequent opening', () => {
+  const replies = new RoomReplies()
+  replies.open(roomId)
+  replies.close(roomId)
+  replies.observe({ roomId, events: [line] }, 100)
+  replies.resize(roomId, 100)
+  replies.open(roomId)
+  expect(() => replies.check(info, target)).toThrow('已过期')
+  replies.observe({ roomId, events: [line] }, 100)
+  replies.open(roomId) // Another view of the same open room keeps its targets.
+  replies.check(info, target)
 })
 
 test('the ordinary draft is suspended during a reply and restored on cancel or submission, including during ↑ recall', () => {

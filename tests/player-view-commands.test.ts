@@ -183,6 +183,62 @@ test('global mute shares the menu selection, never pauses streams or revives a s
   expect(heard()).toEqual([])
 })
 
+test('manual sound selection invalidates the global restore across local and live playback', () => {
+  const { service, page, spec, attach } = setup()
+  service.setMode('multi-mix')
+  attach(spec(201))
+  const id = crypto.randomUUID()
+  const local = () => service.playbackState().recording?.status
+  const live = () => service.state(201).listening
+  service.reportRecording(page as never, id, 'quiet')
+  service.toggleMuteAll()
+  service.reportRecording(page as never, id, 'sound')
+  service.toggleMuteAll()
+  service.muteAll()
+  service.toggleMuteAll()
+  expect([live(), local()]).toEqual([false, 'sound'])
+  service.toggleMuteAll()
+  service.command(page as never, { roomId: 201, action: 'mute' })
+  expect([live(), local()]).toEqual([true, 'quiet'])
+  service.toggleMuteAll()
+  service.toggleMuteAll()
+  expect([live(), local()]).toEqual([true, 'quiet'])
+  service.reportRecording(page as never, id, 'sound')
+  service.toggleMuteAll()
+  expect(service.setMode('multi-mix').canRestoreSound).toBe(true)
+  expect(service.setMode('multi-single').canRestoreSound).toBe(false)
+  service.muteAll(true)
+  expect([live(), local()]).toEqual([false, 'quiet'])
+})
+
+test('swapping a paused wall session keeps its surface and a failed swap restores only the replaced room', async () => {
+  const { service, page, spec, attach } = setup()
+  service.setMode('multi-mix')
+  service.setLimit(2)
+  attach(spec(1, 'wall'), spec(2, 'wall'))
+  const report = (roomId: number, phase: string) => service.report(page as never, { roomId, phase } as never)
+  const swap = (roomId: number, nextRoom: number) => service.command(page as never, { roomId, action: 'replace', nextRoom })
+  const first = swap(2, 3)
+  attach(spec(3, 'wall'))
+  report(2, 'paused')
+  report(3, 'playing')
+  await first
+  const id = service.state(2).surfaceId
+  const reverse = swap(3, 2)
+  expect(() => swap(1, 2)).toThrow('已变化')
+  report(2, 'error')
+  await expect(reverse).rejects.toThrow('正在恢复')
+  expect(service.state(2)).toMatchObject({ requested: false, surfaceId: id })
+  expect(service.canStream(3)).toBe(true)
+  report(2, 'paused')
+  const again = swap(3, 2)
+  report(2, 'playing')
+  await again
+  expect(service.state(2)).toMatchObject({ requested: true, surfaceId: id })
+  expect(service.canStream(3)).toBe(false)
+  expect(service.state(1).listening).toBe(true)
+})
+
 test('a wall switch is restricted to the host, cannot be repeated, and does not undo a later pause', async () => {
   const { service, page, overlay, spec, attach } = setup()
   service.setMode('multi-mix')

@@ -819,6 +819,7 @@ app.whenReady().then(() => {
     if (before !== undefined) info.historyBefore = before
     liveMonitor.open(info)
     sessionRank.open(info.roomId, info.liveStatus)
+    replies.open(info.roomId)
     rooms.join(info)
     lottery.open(info.roomId)
     if (reconciler.page() !== page && reconciler.orphaned(info.roomId)) {

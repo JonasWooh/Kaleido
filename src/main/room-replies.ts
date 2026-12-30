@@ -10,11 +10,16 @@ interface Targets {
 export class RoomReplies {
   private readonly rooms = new Map<number, Targets>()
 
+  open(roomId: number): void {
+    if (!this.rooms.has(roomId)) this.rooms.set(roomId, { byId: new Map(), order: [], next: 0 })
+  }
+
   observe({ roomId, events }: RoomEventBatch, limit: number): void {
-    let targets = this.rooms.get(roomId)
+    // Leaving a room drains its final messages for the archive. Never reopen targets from that batch.
+    const targets = this.rooms.get(roomId)
+    if (!targets) return
     for (const event of events) {
       if (event.kind !== 'danmaku' || !event.canReply || event.roomId !== roomId) continue
-      if (!targets) this.rooms.set(roomId, targets = { byId: new Map(), order: [], next: 0 })
       const { byId, order } = targets
       if (byId.has(event.id)) continue
       if (order.length === limit) {

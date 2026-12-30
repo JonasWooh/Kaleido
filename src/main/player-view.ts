@@ -17,7 +17,7 @@ interface Surface extends PlayerSurfaceSpec { window: UiWindow }
 interface Session {
   roomId: number; value: PlayerViewState; ui?: PlayerUiState
   requested: boolean; resumeSound?: boolean; detachTimer?: ReturnType<typeof setTimeout>
-  replacement?: { previous: Session; undo: () => boolean; finish: (error?: string) => void }
+  replacement?: { previous: Session; reused: boolean; undo: () => boolean; finish: (error?: string) => void }
 }
 
 /**
@@ -86,6 +86,8 @@ export class PlayerViewService {
     } else {
       if (status !== 'sound' && status !== 'quiet') return
       if (this.recording?.id === id && this.recording.status === status) return
+      // Global restore already set 'sound'. Only a newly audible local selection supersedes the live snapshot.
+      if (status === 'sound') this.policy.forgetRestore()
       this.recording = { id, status }
     }
     this.publishPlayback()
@@ -109,7 +111,16 @@ export class PlayerViewService {
       ...(s.ui?.shift ? { replaying: true } : {}),
     })) }
   }
-  setMode(mode: PlaybackMode): PlaybackState { this.policy.setMode(mode); this.applyPolicy(); return this.playbackState() }
+  private forgetRecordingRestore(): void {
+    if (this.recording?.status === 'held') this.recording = { ...this.recording, status: 'quiet' }
+  }
+  setMode(mode: PlaybackMode): PlaybackState {
+    const before = this.policy.mode
+    this.policy.setMode(mode)
+    if (before !== mode) this.forgetRecordingRestore()
+    this.applyPolicy()
+    return this.playbackState()
+  }
   get limit(): number | null { return this.policy.limit }
   canStream(roomId: number): boolean { return this.sessions.get(roomId)?.requested === true }
   /** A picture of the room is open, playing, paused or looking back: 回到最新 may start from its recording (live-tap.ts). */
@@ -190,7 +201,7 @@ export class PlayerViewService {
     if (session.replacement) {
       if (state.phase === 'playing') this.endReplacement(session)
       else if (state.phase === 'error' || state.phase === 'offline' || state.phase === 'yielded') {
-        if (this.endReplacement(session, true)) { this.destroySession(session.roomId); return }
+        if (this.failReplacement(session)) return
       }
     }
     if (ended || changedSource) this.publishPlayback()
@@ -198,16 +209,18 @@ export class PlayerViewService {
     for (const win of uiWindows()) if (!win.isDestroyed() && win.webContents !== this.dom) win.webContents.send(IPC.playerUiChanged, state)
   }
   private replace(previous: Session | undefined, next: number, sender: WebContents): Promise<void> {
+    const paused = this.sessions.get(next)
     if (sender !== this.dom || !previous?.requested || previous.replacement || !Number.isSafeInteger(next) ||
-        this.sessions.has(next) || this.deps.room(next)?.liveStatus !== 1) throw new Error('播放状态已变化，请重新选择')
+        (paused && (paused.requested || paused.value.variant !== 'wall' || paused.ui?.phase !== 'paused')) ||
+        this.deps.room(next)?.liveStatus !== 1) throw new Error('播放状态已变化，请重新选择')
     const heard = this.policy.isSelected(previous.roomId)
     const undo = this.policy.replace(previous.roomId, next)
     previous.resumeSound = heard
     // The bar's pause keeps the position of a room looking back at its recording.
     sender.send(IPC.playerCommand, { roomId: previous.roomId, action: 'pause' } satisfies PlayerCommand)
-    const incoming: Session = { roomId: next, value: { roomId: next, variant: 'wall', revision: this.revision }, requested: false }
+    const incoming: Session = paused ?? { roomId: next, value: { roomId: next, variant: 'wall', revision: this.revision }, requested: false }
     const ready = new Promise<void>((resolve, reject) => {
-      incoming.replacement = { previous, undo, finish: error => error ? reject(new Error(error)) : resolve() }
+      incoming.replacement = { previous, reused: !!paused, undo, finish: error => error ? reject(new Error(error)) : resolve() }
     })
     this.sleepPaused.delete(next)
     this.refused.delete(next)
@@ -218,11 +231,23 @@ export class PlayerViewService {
     return ready
   }
 
+  private failReplacement(incoming: Session): boolean {
+    const reused = incoming.replacement?.reused
+    if (!this.endReplacement(incoming, true)) return false
+    // A paused tile owns a surface and potentially a seek position. Only a newly admitted tile goes back to waiting.
+    if (reused) this.applyPolicy()
+    else this.destroySession(incoming.roomId)
+    return true
+  }
   private endReplacement(incoming: Session, failed = false): boolean {
     const change = incoming.replacement
     if (!change) return false
     incoming.replacement = undefined
-    if (!failed) { change.finish(); return false }
+    if (!failed) {
+      if (incoming.requested) incoming.resumeSound = undefined
+      change.finish()
+      return false
+    }
     const previous = change.previous
     const room = this.deps.room(previous.roomId)
     const restored = this.sessions.get(previous.roomId) === previous && !previous.requested &&
@@ -317,7 +342,13 @@ export class PlayerViewService {
       if (typeof command.value === 'boolean') { this.policy.soloListen(command.roomId, command.value); this.applyPolicy() }
       return
     }
-    if (command.action === 'mute') { this.policy.listen(command.roomId); this.applyPolicy(); return }
+    if (command.action === 'mute') {
+      if (!session.requested) return
+      this.forgetRecordingRestore()
+      this.policy.listen(command.roomId)
+      this.applyPolicy()
+      return
+    }
     const toLive = command.action === 'shift' && command.value === null
     if (!session.requested && (command.action === 'play' || toLive)) {
       // First check admission. Clear a held seek before publishing "requested" so it cannot briefly reopen that file.
@@ -409,10 +440,7 @@ export class PlayerViewService {
   observe(roomId: number): void {
     const session = this.sessions.get(roomId)
     if (!session) return
-    if (session.replacement && this.deps.room(roomId)?.liveStatus !== 1 && this.endReplacement(session, true)) {
-      this.destroySession(roomId)
-      return
-    }
+    if (session.replacement && this.deps.room(roomId)?.liveStatus !== 1 && this.failReplacement(session)) return
     if (this.deps.room(roomId)?.liveStatus === 0) this.forgetAlignment(session)
     this.reconcile()
     this.publishPlayback()

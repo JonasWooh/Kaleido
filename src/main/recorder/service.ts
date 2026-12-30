@@ -151,12 +151,9 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
     }
   }
   const recorder: Recorder = new Recorder({ playInfo, rooms, userAgent, fetch: (url, init) => fetch(url, init), settings: () => store.get(), folder, diskSpace, exists: existsSync,
-    changed: () => {
-      // An automatic or manual recording assumes the room's own timeline.
-      const old = replay.state
-      if (old && recorder.recording(old.roomId)) void replay.close(old.roomId)
-      send(IPC.recorderChanged, snapshot())
-    },
+    // Keep the temporary timeline through connection, cancellation and a failed first write.
+    mediaWritten: roomId => { void replay.close(roomId) },
+    changed: () => send(IPC.recorderChanged, snapshot()),
     waitingChanged: saveWaiting, pictured, unanswered, roomsPausedUntil, openRoom, library })
   /**
    * The room's live state: its own connection's when it is open (no request, and right while the shared status read is

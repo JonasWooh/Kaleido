@@ -1,12 +1,14 @@
 import { expect, test } from 'bun:test'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SharedFlv } from '../src/main/shared-flv'
 import { SharedSegments } from '../src/main/shared-segments'
 import { ReplayCache, clearOldReplay } from '../src/main/recorder/replay'
+import { createRecorderService } from '../src/main/recorder/service'
+import { IPC } from '../src/shared/ipc'
 import { ShiftPart, ShiftTape, answerShift, locateShift, shiftPlaylist } from '../src/main/recorder/shift'
-import { REPLAY_SECONDS, validReplaySeconds } from '../src/shared/recorder'
+import { REPLAY_SECONDS, roomFolderName, validReplaySeconds, type RecorderSnapshot } from '../src/shared/recorder'
 import { Broadcast, concat, readFrames } from './support/flv-broadcast'
 
 const fresh = () => mkdtemp(join(tmpdir(), 'kaleido-replay-'))
@@ -32,6 +34,72 @@ function feed() {
   const source = new Broadcast().connection(0)
   return { channel, send: (ms: number) => out.enqueue(source.upTo(ms)), closed: () => closed }
 }
+
+for (const outcome of ['cancel', 'disk error', 'success'] as const) test('temporary replay survives until a real recording write: ' + outcome, async () => {
+  const dir = await fresh(), live = feed(), viewer = live.channel.watch(signal(), () => {}).getReader()
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () =>
+    new Response(new Broadcast().connection(0).upTo(4000), { headers: { 'Content-Type': 'video/x-flv' } }) })
+  const source = { roomId: 201, qn: 250, liveStatus: 1 as const, qualities: [], urls: [String(server.url)] }
+  const lookup = Promise.withResolvers<typeof source>()
+  const handlers = new Map<string, (...args: any[]) => unknown>()
+  const call = (key: string, ...args: unknown[]) => handlers.get(key)!(...args) as Promise<RecorderSnapshot>
+  const service = createRecorderService({
+    handle: (key, fn) => { handlers.set(key, fn) }, file: join(dir, 'recorder.json'), videos: join(dir, 'Videos'),
+    ready: Promise.resolve(), userAgent: 'test', send() {}, chooseFolder: async () => undefined, reveal: async () => {},
+    openRoom: () => ({ roomId: 201, anchorName: 'A', title: 'Test', liveStatus: 1 }), rooms: async () => new Map(),
+    playInfo: () => lookup.promise, streams: { canReplay: () => true, replayFeed: () => ({ source, flv: live.channel, release() {} }) },
+  })
+  const waitFor = async (ready: (snapshot: RecorderSnapshot) => boolean) => {
+    const deadline = Date.now() + 2500
+    for (;;) {
+      const state = await call(IPC.recorderGet)
+      if (ready(state)) return state
+      if (Date.now() >= deadline) throw new Error(JSON.stringify(state))
+      await Bun.sleep(2)
+    }
+  }
+  try {
+    live.send(500)
+    await viewer.read()
+    await call(IPC.recorderReplay, 201, 60)
+    for (const ms of [3100, 15100]) {
+      live.send(ms)
+      await viewer.read()
+      await waitFor(state => (state.replay?.clipMs ?? 0) >= ms - 2060)
+    }
+    const before = (await call(IPC.recorderGet)).replay!
+    expect(before.clipMs).toBeGreaterThan(10000)
+    if (outcome === 'disk error') {
+      const videos = join(dir, 'Videos', 'Kaleido')
+      await mkdir(videos, { recursive: true })
+      await writeFile(join(videos, roomFolderName('A', 201)), 'this path cannot be a directory')
+    }
+    const connecting = await call(IPC.recorderStart, 201, {})
+    expect(connecting.recordings[0]).toMatchObject({ phase: 'connecting', bytes: 0 })
+    expect(connecting.replay?.tape).toBe(before.tape)
+    if (outcome === 'cancel') await call(IPC.recorderStop, 201)
+    else lookup.resolve(source)
+    if (outcome === 'success') {
+      await waitFor(state => !state.replay)
+      expect(service.shift(201, before.tape)).toBeUndefined()
+      expect(service.shift(201)?.parts.some(part => part.written > 0)).toBe(true)
+    } else {
+      const after = await waitFor(state => outcome === 'cancel' || state.recordings[0]?.phase === 'error')
+      expect(after.replay?.tape).toBe(before.tape)
+      expect(after.replay?.clipMs).toBe(before.clipMs)
+      if (outcome === 'disk error') await rm(join(dir, 'Videos', 'Kaleido', roomFolderName('A', 201)))
+      // Saving flushes any complete media still in the write queue. Verify the bytes are really recoverable.
+      const clip = await handlers.get(IPC.recorderSaveClip)!(201, before.tape) as { bytes: number; ms: number }
+      expect(clip.ms).toBeGreaterThan(10000)
+      expect(clip.bytes).toBeGreaterThan(0)
+    }
+  } finally {
+    server.stop(true)
+    await service.stopAll()
+    await viewer.cancel()
+    await rm(dir, { recursive: true })
+  }
+})
 
 test('joining a playing FLV preserves its headers and whole tags without replaying pre-selection frames', async () => {
   const live = feed(), first = live.channel.watch(signal(), () => {}).getReader()
