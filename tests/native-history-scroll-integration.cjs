@@ -24,7 +24,7 @@ module.exports = async ({ ui, data, send, win }) => {
   }
   // No records drawer, buttons, synthetic wheel events or direct scrollTop assignment.
   await wheel(12)
-  await ui.wait('document.querySelector("[data-event-id=wheel-150]") && !document.querySelector(".history-skeleton")')
+  await ui.wait('document.querySelector("[data-event-id=wheel-150]") && !document.querySelector(".history-more[aria-busy=true]")')
   const before = await ui.evaluate('document.querySelector(".event-list").scrollTop')
   await wheel(12)
   assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=wheel-150]")'), true,

@@ -67,7 +67,7 @@ module.exports = async ({ ui, data, send, setHistoryRead }) => {
   await ui.wait('document.querySelector("[data-event-id=timeline-unread]") && !document.querySelector(".jump-latest")')
   assert.equal(await ui.evaluate('document.activeElement===document.querySelector(".event-list")'), true, '回到最新 hands the keyboard to the list')
   release()
-  await ui.wait('!document.querySelector(".history-skeleton")')
+  await ui.wait('!document.querySelector(".history-more[aria-busy=true]")')
   assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=timeline-stale]")'), false)
   assert.equal(await ui.evaluate('!!document.querySelector("[data-event-id=timeline-old-0]")'), false)
   await ui.wait(`(()=>{const e=document.querySelector('.event-list');return e.scrollHeight-e.scrollTop-e.clientHeight<2})()`)

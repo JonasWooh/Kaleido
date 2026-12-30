@@ -94,6 +94,7 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
     list.addEventListener('scroll', onScroll, { passive: true })
     return () => { list.removeEventListener('scroll', onScroll); cancelAnimationFrame(frame) }
   }, [listRef, savedTimes, historyMore, historyLoading])
+  const empty = !visibleHistory.length && !visible.length
   return <>
     <SuperChatBoard superChats={visibleSuperChats} historySort={preferences.scHistorySort} onHistorySort={changeHistorySort} />
     {children}
@@ -115,12 +116,13 @@ export const RoomMessages = memo(function RoomMessages({ roomId, fallback, dorma
     }}>
       {/* Scrolling up loads earlier messages by itself; this is the same at the top, for a short list or the keyboard. */}
       {/* It keeps its height while a page loads, so the message being read never moves. */}
-      {(historyMore || historyLoading || historyError) && <div className="history-more" role={historyError ? 'alert' : undefined}>
+      {(historyMore || historyLoading || historyError) && <div className="history-more" aria-busy={historyLoading} role={historyError ? 'alert' : undefined}>
         {historyError ? <><span className="error">{historyError}</span><button type="button" onClick={() => void loadHistory()}>重试</button></>
           : <button type="button" disabled={historyLoading} onClick={() => void loadHistory()}>{historyLoading ? '正在加载…' : '加载更早记录'}</button>}
       </div>}
-      {historyLoading && <div className="history-skeleton" aria-hidden><span /><span /><span /></div>}
-      <ul className="event-stream" data-empty={(!visibleHistory.length && !visible.length) || undefined}>
+      {/* Cover only the empty state. A page request must not hide clickable names in the current page. */}
+      {historyLoading && empty && <div className="history-skeleton" aria-hidden><span /><span /><span /></div>}
+      <ul className="event-stream" data-empty={empty || undefined}>
         <MessageRows older={visibleHistory} live={visible} fresh={freshIds} newBefore={newBefore} selfUid={selfUid} preferences={preferences} ordinals={ordinals} deleted={deletedSuperChats} />
       </ul>
     </div>
