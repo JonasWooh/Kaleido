@@ -98,7 +98,20 @@ export interface ShiftPiece { from: number; to: number; end: number; gap?: 'unsa
  * 回看: what of a room's broadcast can be looked back into. Kept after the recording is stopped, for as long as the
  * broadcast is the same one. `growing`: a recording is adding to it now. `over`: the broadcast ended.
  */
-export interface ShiftTimeline { roomId: number; tape: string; pieces: ShiftPiece[]; growing: boolean; over?: boolean }
+export const REPLAY_SECONDS = [30, 60, 120, 180, 300] as const
+export type ReplaySeconds = typeof REPLAY_SECONDS[number]
+export const validReplaySeconds = (seconds: unknown): seconds is ReplaySeconds => REPLAY_SECONDS.some(n => seconds === n)
+export interface ReplayState {
+  roomId: number
+  name: string
+  tape: string
+  seconds: ReplaySeconds
+  ms: number
+  bytes: number
+  message?: string
+}
+
+export interface ShiftTimeline { temporary?: boolean; roomId: number; tape: string; pieces: ShiftPiece[]; growing: boolean; over?: boolean }
 /** A stretch the stream was away for at least this long is shown as a gap; a shorter one (a reconnect) is closed up unseen. */
 export const SHIFT_GAP_MS = 10_000
 /** A recording that ended with picture saved: kept until the room is recorded again, so the page can say where it went. */
@@ -137,6 +150,7 @@ export interface LiveCheckFailure { resumeAt?: number }
 /** Below this much free where the files go nothing is recorded: a full system disk does worse than end a recording. */
 export const MIN_RECORD_FREE_BYTES = 1 << 30
 export interface RecorderSnapshot {
+  replay?: ReplayState
   waitingSaveError?: string
   settings: RecorderSettings
   /** The folder in use, and the one used when none is chosen. */

@@ -90,6 +90,7 @@
 .live-player-seek-tip canvas { display: block; margin: 0 -4px; border-radius: var(--radius-xs); background: #000; }
 .live-player-seek-tip span:empty { display: none; }
 .live-player-seek-tip span + span { font-weight: 400; opacity: 0.7; }
+.live-player-tag.shift-tag[role="status"] { max-width: calc(100% - 16px); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
 .live-player-tag.shift-tag { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 /* The way back to the live picture: drawn as the bar's other boxed controls (对比, the lists). Too narrow for its words, the icon alone. */
 .live-player-bar .shift-live { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 2px 8px; border: 1px solid rgb(255 255 255 / 25%); border-radius: var(--radius-sm); background: rgb(0 0 0 / 45%); color: #fff; font-size: 12px; white-space: nowrap; }
@@ -673,9 +674,10 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 .record-panel-options { display: grid; gap: 8px; min-width: 0; }
 .record-panel-fields { display: flex; gap: 10px; }
 .record-panel-fields label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; color: var(--text-2); font-size: 11px; }
-.record-panel-fields select { width: 100%; min-width: 0; min-height: 30px; padding-block: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background-color: var(--surface-1); color: var(--text); font-size: 12px; cursor: pointer; transition: border-color var(--dur-fast); }
-.record-panel-fields select:hover:not(:disabled) { border-color: var(--text-3); }
-.record-panel-fields select:disabled { opacity: 0.55; cursor: not-allowed; }
+.record-panel-fields select { width: 100%; }
+.record-panel select { min-width: 0; min-height: 30px; padding-block: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background-color: var(--surface-1); color: var(--text); font-size: 12px; cursor: pointer; transition: border-color var(--dur-fast); }
+.record-panel select:hover:not(:disabled) { border-color: var(--text-3); }
+.record-panel select:disabled { opacity: 0.55; cursor: not-allowed; }
 .record-panel-kept { display: flex; align-items: center; gap: 4px; }
 .record-panel .record-panel-kept { color: var(--text-2); }
 .record-panel-folder { display: flex; align-items: center; gap: 8px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--border); }
@@ -692,6 +694,13 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 .record-panel-auto { display: grid; gap: 4px; padding: 12px 14px 12px; border-top: 1px solid var(--border); background: var(--surface-2); }
 /* Short sentences under a title: broken at their commas rather than wherever the line ends ("下播自动 / 结束。"). */
 .record-panel-auto .hint, .record-panel-head .hint, .record-panel-note { word-break: keep-all; overflow-wrap: anywhere; }
+.record-replay { background: transparent; }
+.record-replay-choice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; font-weight: 600; color: var(--text); }
+.record-replay-choice select { max-width: 100%; font-weight: 400; }
+.record-replay .hint { word-break: normal; }
+.record-replay bdi { display: inline-block; max-width: 10em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; }
+.record-replay .record-panel-meter { font-size: 12px; }
+.record-replay .confirm-actions { justify-content: flex-end; }
 .record-panel-check { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; cursor: pointer; }
 .record-panel-check > span { flex: 1; min-width: 0; }
 .record-panel-check:has(input:disabled) { cursor: default; }

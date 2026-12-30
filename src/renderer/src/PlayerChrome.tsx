@@ -190,7 +190,7 @@ export function PlayerChrome({ state, variant, fullscreen: inFullscreen = false,
       </div>}
       {liveStatus === 2 && phase === 'playing' && !starting && !shift && !state?.shiftNotice && <span className="live-player-tag">轮播</span>}
       {state?.shiftNotice && <span className="live-player-tag shift-tag" role="status">{state.shiftNotice}</span>}
-      {shift && timeline && (phase === 'playing' || phase === 'loading' || phase === 'paused') && <span className="live-player-tag shift-tag"><ShiftLag key={timeline.tape} timeline={timeline} shift={shift}/></span>}
+      {shift && timeline && !state?.shiftNotice && (phase === 'playing' || phase === 'loading' || phase === 'paused') && <span className="live-player-tag shift-tag"><ShiftLag key={timeline.tape} timeline={timeline} shift={shift}/></span>}
       {comparing && <span className="live-player-tag compare-tag" role="status">原画</span>}
       {starting && !state?.shiftNotice && <span className="live-player-tag live-player-buffering" role="status">缓冲中</span>}
       <LotteryBadges roomId={roomId} placement="picture"/>

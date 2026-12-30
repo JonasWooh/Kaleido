@@ -2,7 +2,7 @@ import type { DisplayPreferences } from './community'
 import type { RiskDictionary, TextPlan } from './textPlan'
 import type { CommunityUser, FollowingList, FollowingPage, InteractionNotice, MedalPage, RankKind, RoomRank, RoomStates, SessionRank } from './community'
 import type { LotteryState } from './lottery'
-import type { RecordOptions, RecordPreview, RecorderSnapshot, ShiftTimeline } from './recorder'
+import type { RecordOptions, RecordPreview, RecorderSnapshot, ReplaySeconds, ShiftTimeline } from './recorder'
 import type { HistoryContext, HistoryExportOptions, HistorySearchQuery, HistorySearchResult, HistorySession } from './history'
 import type { FavoriteRoom } from './community'
 import type { LiveReminderSettings, LiveRoomSnapshot, LiveStartedNotice, RecentNotice } from './live'
@@ -582,6 +582,7 @@ export interface BiliApi {
      * refused: it is left `waiting`, and its next broadcast is recorded once with these options.
      */
     start(roomId: number, options?: RecordOptions): Promise<RecorderSnapshot>
+    replay(roomId: number, seconds: ReplaySeconds | 0, expected?: string): Promise<RecorderSnapshot>
     /** Stops a recording, ends a room's wait for its next broadcast, or dismisses the note about one that failed. */
     stop(roomId: number): Promise<RecorderSnapshot>
     /**

@@ -2,6 +2,8 @@ import type { StreamAttemptOptions, StreamDiagnostics, StreamDiagnosticEvent, St
 import { DEFAULT_PLAYING_LIMIT, EXPIRED_STREAM_STATUS, NO_EXTRA_DECODERS, NO_PICTURE_STATUS, STREAM_SCHEME, validDecoders } from '../shared/player'
 import { EmptyLiveStreamError, StreamUnplayableError, type StreamSource } from './bili/stream'
 import { isPlaylistType, readPlaylist, rewritePlaylist } from './hls-playlist'
+import { SharedFlv } from './shared-flv'
+import { SharedSegments } from './shared-segments'
 import { stitchLive } from './live-stitch'
 import type { LiveTap } from './live-tap'
 import { PICTURELESS_MS, flvHasPicture, withFlvPrefix } from './stream-readiness'
@@ -68,7 +70,14 @@ interface Deps {
   liveTap?: (roomId: number) => LiveTap | undefined
 }
 
-interface Active { owner: string; roomId: number; abort: AbortController; stopTimer?: ReturnType<typeof setTimeout> }
+export interface ReplayFeed {
+  source: StreamSource
+  flv?: SharedFlv
+  media?: SharedSegments
+  release: () => void
+}
+
+interface Active { source?: StreamSource; flv?: SharedFlv; owner: string; roomId: number; abort: AbortController; stopTimer?: ReturnType<typeof setTimeout> }
 interface Prepared {
   roomId: number
   qn: number
@@ -169,7 +178,7 @@ interface RaceOptions {
   onForbidden?: (url: string) => void
 }
 
-interface Won { response: Response; url: string; final: string }
+interface Won { response: Response; url: string; final: string; take?: () => () => void }
 
 /**
  * Serves `kaleido-stream://live/<roomId>?qn=<qn>` by fetching the room's stream with the headers the CDN expects and
@@ -185,6 +194,27 @@ export class StreamProxy {
   private readonly roundSources = new Map<string, StreamSource>()
   private readonly hls = new Map<string, HlsSession>()
   private readonly active: Active[] = []
+  private replay?: ReplayFeed & { changed: () => void }
+
+  canReplay(roomId: number): boolean {
+    return this.active.some(e => e.roomId === roomId && !e.abort.signal.aborted && e.source?.liveStatus === 1 &&
+      (e.flv?.active || this.hls.has(e.owner)))
+  }
+
+  /** Only an open video can opt in. No lookup, no separate FLV connection. */
+  replayFeed(roomId: number, changed: () => void): ReplayFeed | undefined {
+    const current = this.active.findLast(e => e.roomId === roomId && !e.abort.signal.aborted && e.source)
+    const source = current?.source
+    if (!current || !source || source.liveStatus !== 1 || this.replay) return
+    const session = this.hls.get(current.owner)
+    if (!current.flv?.active && !session) return
+    const media = session && new SharedSegments((urls, signal) => this.race(urls, signal, mediaReady(null), { staggerMs: this.hlsStaggerMs }))
+    const feed = this.replay = {
+      source: session ? { ...source, urls: [...session.bases] } : source, flv: current.flv, media, changed,
+      release: () => { if (this.replay === feed) this.replay = undefined; media?.close() },
+    }
+    return feed
+  }
   private readonly now: () => number
   private readonly connectTimeoutMs: number
   private readonly staggerMs: number
@@ -460,6 +490,12 @@ export class StreamProxy {
     for (const previous of this.active.filter(e => e.roomId === roomId && (!shared || e.owner !== owner))) previous.abort.abort()
     const entry: Active = { owner: owner!, roomId, abort: new AbortController() }
     this.active.push(entry)
+    const replay = this.replay?.source.roomId === roomId ? this.replay : undefined
+    const reuse = replay && !prepared?.avoidHost && this.sameStream(replay.source, source) &&
+      (source.liveTime === undefined || replay.source.liveTime === undefined || source.liveTime === replay.source.liveTime) &&
+      (replay.flv?.ready || replay.media)
+    if (replay && !reuse) replay.changed()
+    if (prepared?.picture && !prepared.soundOnly && source.format === 'hls') entry.source = source
     if (source.format === 'hls') return this.hlsPlaylist(request, this.openHls(entry, source, key, cacheSource, prepared?.deferLast ?? false, qn, profile, prepared?.avoidHost))
     // 回到最新 (and any live start while the room is recorded): from the recording's connection, at once. Not when the
     // player asked to keep off a host (换线路): that asks for a connection of its own.
@@ -475,6 +511,11 @@ export class StreamProxy {
     }
     request.signal.addEventListener('abort', onRequestAbort, { once: true })
 
+    if (reuse && replay.flv) {
+      entry.source = source
+      entry.flv = replay.flv
+      return new Response(replay.flv.watch(entry.abort.signal, release), { headers: { 'Content-Type': 'video/x-flv', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } })
+    }
     const range = source.format === 'mp4' ? request.headers.get('range') : null
     if (range && !SINGLE_RANGE.test(range)) { release(); return failure(416, '无效的视频范围') }
     // Only a live FLV on its way to a player that decodes a picture is looked at; 仅听声音 and a stream already known
@@ -519,6 +560,11 @@ export class StreamProxy {
       const headers: Record<string, string> = { 'Content-Type': source.format === 'mp4' ? 'video/mp4' : 'video/x-flv', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }
       if (source.format === 'mp4') for (const name of ['content-range', 'content-length', 'accept-ranges']) { const value = res.headers.get(name); if (value) headers[name] = value }
       if (source.format === 'mp4' && res.status === 206) headers['accept-ranges'] = 'bytes'
+      if (picky && won?.take && !entry.abort.signal.aborted) {
+        entry.source = source
+        entry.flv = new SharedFlv(res.body, won.take(), roomId, source.qn, source.codec)
+        return new Response(entry.flv.watch(entry.abort.signal, release), { status: res.status, headers })
+      }
       return new Response(passThrough(res.body, entry.abort, release), { status: res.status, headers })
     }
     release()
@@ -566,7 +612,10 @@ export class StreamProxy {
       }
       this.noteRoute(session.entry, won)
       session.bases = [won.url, ...session.bases.filter(base => base !== won.url)]
-      const rewritten = rewritePlaylist(await won.response.text(), uri => this.mediaUrl(session, uri, won.final),
+      const text = await won.response.text()
+      const shared = this.replay?.source.roomId === session.entry.roomId ? this.replay.media : undefined
+      if (shared && text.includes('#EXTINF:')) shared.playlist = { text, base: won.final, bases: session.bases, at: this.now(), signal: session.entry.abort.signal }
+      const rewritten = rewritePlaylist(text, uri => this.mediaUrl(session, uri, won.final),
         session.first === undefined ? { start: true } : { floor: session.first })
       session.first ??= rewritten.first
       return new Response(rewritten.text, { status: 200, headers: PLAYLIST_HEADERS })
@@ -610,7 +659,9 @@ export class StreamProxy {
     const { abort, release } = linked(session.entry.abort.signal, request.signal)
     // Bilibili's segment names are relative and every host serves them, so another host can stand in for a failing one.
     const urls = [...new Set([item.base, ...session.bases].flatMap(base => resolveMedia(item.uri, base)))]
-    const won = await this.race(urls, abort.signal, mediaReady(range), { range, staggerMs: this.hlsStaggerMs })
+    const share = !range && this.replay?.source.roomId === roomId ? this.replay.media : undefined
+    const won = share ? await share.read('player', urls, abort.signal)
+      : await this.race(urls, abort.signal, mediaReady(range), { range, staggerMs: this.hlsStaggerMs })
     if (!won?.response.body) {
       release()
       return failure(502, abort.signal.aborted ? '直播流已停止' : '直播分段读取失败')
@@ -675,6 +726,7 @@ export class StreamProxy {
 
   /** Stops every stream of a room, e.g. when its column closes. */
   stop(roomId: number, allowDetach = false): void {
+    if (this.replay?.source.roomId === roomId) this.replay.changed()
     this.diagnosticsByRoom.delete(roomId)
     this.emptyReports.delete(roomId)
     for (const [owner, prepared] of this.prepared) if (prepared.roomId === roomId) this.prepared.delete(owner)
@@ -690,6 +742,7 @@ export class StreamProxy {
 
   /** Login changes which qualities are offered. */
   reset(): void {
+    this.replay?.changed()
     this.cache.clear()
     this.emptyReports.clear()
     this.sourceEpochs.clear()
@@ -700,6 +753,7 @@ export class StreamProxy {
   }
 
   dispose(): void {
+    this.replay?.changed()
     for (const entry of this.active.splice(0)) { clearTimeout(entry.stopTimer); entry.abort.abort() }
     this.reset()
     this.roundSources.clear()
@@ -733,7 +787,12 @@ export class StreamProxy {
         stopped.removeEventListener('abort', onStop)
         for (const attempt of attempts) if (attempt !== winner) attempt.abort()
         // The winner's connection still ends with the stream: passThrough cancels its body on `stopped`.
-        if (winner) stopped.addEventListener('abort', () => winner.abort(), { once: true })
+        if (winner && won) {
+          const stop = (): void => winner.abort()
+          stopped.addEventListener('abort', stop, { once: true })
+          // A shared FLV outlives its first viewer, until its last reader leaves.
+          won.take = () => { stopped.removeEventListener('abort', stop); return stop }
+        }
         resolve(won)
       }
       const onStop = (): void => finish(undefined)

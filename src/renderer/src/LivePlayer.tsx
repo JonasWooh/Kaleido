@@ -349,7 +349,7 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
   }, [roomId, level, listening, fadeUntil])
 
   useEffect(() => {
-    if (expired) { lookBack(undefined); setShiftNotice('上一场录像已不可用，已退出回看'); return }
+    if (expired) { lookBack(undefined); setShiftNotice('原片段已不可用，已退出回看'); return }
     if (!wanted) return
     // 回看 goes on after the broadcast has ended: what was saved of it is still there to be seen to its end.
     if (!shift && sourceStatus !== 1 && sourceStatus !== 2) { retries.current.reset(); setPhase('offline'); return }
@@ -439,7 +439,11 @@ export function LivePlayer({ roomId, liveStatus, title, subtitle, variant = 'col
             lookBack(undefined)
             setShiftNotice('录像读取失败，已退出回看')
           }
-          const asked = shiftNow.current ?? shift.at
+          const held = shiftNow.current ?? shift.at
+          const timeline = shiftTimeline(roomId)
+          const first = timeline?.temporary && timeline.tape === shift.tape ? timeline.pieces[0]?.from : undefined
+          const asked = first !== undefined ? Math.max(first, held) : held
+          if (asked > held) setShiftNotice('原位置已过期，从缓存开头继续')
           let startMs: number, segmented: boolean
           try {
             const start = await window.api.player.shift(roomId, owner, asked, shift.tape)

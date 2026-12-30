@@ -85,6 +85,7 @@ const api: BiliApi = {
   recorder: {
     get: () => invoke(IPC.recorderGet),
     start: (roomId, options) => invoke(IPC.recorderStart, roomId, options),
+    replay: (roomId, seconds, expected) => invoke(IPC.recorderReplay, roomId, seconds, expected),
     stop: roomId => invoke(IPC.recorderStop, roomId),
     auto: (roomId, on, fromNext) => invoke(IPC.recorderAuto, roomId, on, fromNext),
     configure: patch => invoke(IPC.recorderConfigure, patch),
