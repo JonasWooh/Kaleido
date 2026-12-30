@@ -2,7 +2,7 @@
 
 [To Do](#to-do) · [Doing](#doing) · [Done](#done)　｜　[开发路线图](roadmap.md) · [功能细则](features.md)
 
-2026-12-29 建立，基于 1.4.3。★ 标出最初讨论中推荐的五项。三轮开发包括 16 项功能和 7 项实测与优化。全部功能已从 [Mac 1.5.0](https://github.com/JonasWooh/Kaleido/releases/tag/mac-v1.5.0) 移植，Windows 尚未发布，正式版仍为 [1.4.3](release-1.4.3.md)。编号随任务保留，方便跨平台交接。
+2026-12-29 建立，基于 1.4.3。★ 标出最初讨论中推荐的五项。三轮开发包括 16 项功能和 7 项实测与优化。全部功能已从 [Mac 1.5.0](https://github.com/JonasWooh/Kaleido/releases/tag/mac-v1.5.0) 移植，并随 [Windows 1.5.0](release-1.5.0.md) 发布。编号随任务保留，方便跨平台交接。
 
 | 建议开发顺序 | 功能 | 同轮实测与优化 |
 | --- | --- | --- |
@@ -65,7 +65,7 @@
 
 完成并验证后将原条目移到这里，勾选并附上提交或验证记录。发布前标「未发布」，发布后补版本链接。
 
-2026-12-30 · Windows 已移植，尚未发布。[验证记录](verification-windows.md)涵盖三轮功能和 `71a3fc5` 修复的四个问题。
+2026-12-30 · [Windows 1.5.0](release-1.5.0.md) 已发布。[验证记录](verification-windows.md)涵盖三轮功能和 `71a3fc5` 修复的四个问题。
 
 ### 第一轮 · 日常操作
 

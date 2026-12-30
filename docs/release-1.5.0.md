@@ -6,10 +6,10 @@
 
 **直接下载 Windows x64 版**
 
-| 文件 | GitHub | 国内镜像 |
-| --- | --- | --- |
-| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.5.0/Kaleido-1.5.0-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.5.0/Kaleido-1.5.0-win-x64-Setup.exe) |
-| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.5.0/Kaleido-1.5.0-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.5.0/Kaleido-1.5.0-win-x64.zip) |
+| 文件 | GitHub | 国内镜像 | 大小 |
+| --- | --- | --- | ---: |
+| 安装版 | [下载 EXE](https://github.com/JonasWooh/Kaleido/releases/download/v1.5.0/Kaleido-1.5.0-win-x64-Setup.exe) | [下载 EXE](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.5.0/Kaleido-1.5.0-win-x64-Setup.exe) | 117.81 MiB |
+| 免安装版 | [下载 ZIP](https://github.com/JonasWooh/Kaleido/releases/download/v1.5.0/Kaleido-1.5.0-win-x64.zip) | [下载 ZIP](https://cnb.cool/JonasWooh/Kaleido/-/releases/download/v1.5.0/Kaleido-1.5.0-win-x64.zip) | 148.36 MiB |
 
 - **首次使用**　运行安装程序，或把 ZIP 完整解压后运行 `Kaleido.exe`。
 - **从 1.2.0 至 1.4.3 升级**　打开「设置 → 关于」，依次点「检查更新」「下载并更新」「立即重启」。
@@ -29,3 +29,24 @@
 
 - 安装版按当前 Windows 用户安装。安装程序没有 Windows 发布者签名，系统可能提示「未知发布者」。
 - 运行时指纹为 `1fbf3672e33a8194`，与 1.4.3 相同。应用内更新保存在数据目录的 `updates/1.5.0/` 下。实际运行版本见「设置 → 关于」。
+- 应用内更新包 `Kaleido-1.5.0-code.asar.gz` 共 2,501,246 字节（2.39 MiB）。
+- 签名清单 `Kaleido-1.5.0-update.json` 共 416 字节。
+
+## SHA-256
+
+~~~text
+f337f1ee8a071f7b7ac6fe654b439b6684e1ddee79c8b293f5aaa408e50b3888  Kaleido-1.5.0-code.asar.gz
+170bdb89589dbd6abd736a2c8f8a4d598753707f0daf6bae7158b31dc77915e1  Kaleido-1.5.0-update.json
+56d71b7b3022625b959e5a3345f89d7756c4db85db7870b26d5d4f4f86a9db2f  Kaleido-1.5.0-win-x64.zip
+cdfe2b5f423166666ca717a9ff9e7633288e044d216d25ac7f770ab0d77ba68b  Kaleido-1.5.0-win-x64-Setup.exe
+~~~
+
+## 检查与边界
+
+- [Windows 实机验证](verification-windows.md)通过类型检查、1,297 项逻辑、分批完成的 42 组默认场景和 5 组专项。临时回看、本地录像等场景在原项目盘上曾超时，另一块盘的同一份源码复测通过。高磁盘负载下的稳定性仍待长测。
+- 发布前核对 Windows 运行时和更新签名公钥。版本提交 [9f7eb8b](https://github.com/JonasWooh/Kaleido/tree/v1.5.0) 只改版本号和文档，版本检查通过。Windows x64 工作区干净，执行 `bun run package`、`bun run release sums 1.5.0` 和 `bun run release smoke` 通过。离屏启动后页面加载、记录与风险词后台进程、退出保存均正常。
+- 安装程序和主程序均标记为 1.5.0，主程序为 x64。免安装 ZIP 完整性检查通过。安装程序内嵌的 7z、免安装 ZIP 和应用内更新分别解压后，三份程序归档逐字节一致，包含许可证和录像检索进程。归档共 8,359,644 字节，SHA-256 为 `5eff69527a73f4509758755334ada8c63a8ea1e32feb1770915d9a005a8363e6`。
+- [GitHub 最新发布](https://github.com/JonasWooh/Kaleido/releases/tag/v1.5.0) 指向 `9f7eb8b`，五个附件均与本地校验值一致。Windows 发布机重新下载并核对 GitHub 已发布的文件后，用仓库的 `verifiedFiles` 和 `mirrorRelease` 同步 [CNB](https://cnb.cool/JonasWooh/Kaleido/-/releases/tag/v1.5.0)。[国内下载页](https://cnb.cool/JonasWooh/Kaleido) 已更新到 `a6419b6`。
+- `bun run release verify 1.5.0` 通过。两端各四份文件符合校验清单，CNB 的 `latest.json` 与签名清单相同。1.4.3 同指纹安装均可获取 1.5.0，不同指纹只显示发布页，已是 1.5.0 时不重复提示。更新签名、压缩包及解压归档两层 SHA-256 和启动选择均通过。复查 Mac 更新时仍命中 `mac-v1.5.0`。
+- 在 Windows 上用 1.4.3 已验签的程序归档、本机 Electron 和独立资料目录，分别从 GitHub 与 CNB 下载更新。两次都由旧启动入口加载了 1.5.0 页面，后台进程和退出保存正常，活动版本为 1.5.0，试运行标记已清除。
+- 上述验证没有运行安装向导或更新用户实际安装的客户端。未验证不同显卡的硬件加速、真实直播间长时间播放或系统休眠后的恢复。
