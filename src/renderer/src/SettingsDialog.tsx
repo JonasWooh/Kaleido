@@ -118,10 +118,16 @@ export function SettingsDialog({ settings, muteUnavailable, preferences, theme, 
   useEffect(() => { lastSection = section }, [section])
   useLayoutEffect(() => {
     const list = nav.current!, bar = marker.current!
+    const viewport = list.parentElement!
     const tab = list.querySelector<HTMLButtonElement>('[aria-selected="true"]')!
     const place = () => {
+      // Search, validation or zoom can move the active category out of view
+      // without moving focus. Keep it visible in either layout.
+      if (viewport.scrollHeight > viewport.clientHeight) tab.scrollIntoView({ block: 'nearest', behavior: 'instant' })
       // The wrapped layout highlights the button itself. Don't slide from its old row when the sidebar returns.
-      if (getComputedStyle(list).flexDirection === 'row') { bar.removeAttribute('style'); return }
+      const wrapped = getComputedStyle(list).flexDirection === 'row'
+      list.setAttribute('aria-orientation', wrapped ? 'horizontal' : 'vertical')
+      if (wrapped) { bar.removeAttribute('style'); return }
       // Offsets relative to the tab list include the gaps and ignore the dialog's entrance scale.
       const { offsetTop, offsetHeight } = tab
       bar.style.height = `${offsetHeight}px`
@@ -129,6 +135,7 @@ export function SettingsDialog({ settings, muteUnavailable, preferences, theme, 
     }
     place()
     const observer = new ResizeObserver(place)
+    observer.observe(viewport)
     observer.observe(list)
     observer.observe(tab)
     return () => observer.disconnect()
@@ -226,11 +233,15 @@ export function SettingsDialog({ settings, muteUnavailable, preferences, theme, 
     finally { setBusy(false) }
   }
   const moveSection = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    const row = event.currentTarget.getAttribute('aria-orientation') === 'horizontal'
+    const forward = event.key === 'ArrowDown' || (row && event.key === 'ArrowRight')
+    const back = event.key === 'ArrowUp' || (row && event.key === 'ArrowLeft')
+    if (!forward && !back && event.key !== 'Home' && event.key !== 'End') return
     event.preventDefault()
     if (busyRef.current) return
     const at = SECTIONS.findIndex(item => item.id === section)
-    const next = SECTIONS[(at + (event.key === 'ArrowDown' ? 1 : SECTIONS.length - 1)) % SECTIONS.length]
+    const next = SECTIONS[event.key === 'Home' ? 0 : event.key === 'End' ? SECTIONS.length - 1
+      : (at + (forward ? 1 : SECTIONS.length - 1)) % SECTIONS.length]
     setSection(next.id)
     nav.current?.querySelector<HTMLElement>(`[data-settings-tab="${next.id}"]`)?.focus()
   }
@@ -239,7 +250,7 @@ export function SettingsDialog({ settings, muteUnavailable, preferences, theme, 
     <div className="settings-layout" aria-busy={busy}>
       <aside className="settings-nav">
         <h2 id={title}>设置</h2>
-        <div ref={nav} role="tablist" aria-orientation="vertical" aria-label="设置分类" onKeyDown={moveSection}>
+        <div ref={nav} role="tablist" aria-label="设置分类" onKeyDown={moveSection}>
           {/* One sliding marker instead of a background per tab, so moving between categories reads as one motion. */}
           <i ref={marker} className="settings-nav-marker" aria-hidden/>
           {SECTIONS.map(item => <button type="button" role="tab" key={item.id} disabled={busy} data-settings-tab={item.id} aria-selected={section === item.id} tabIndex={section === item.id ? 0 : -1} onClick={() => setSection(item.id)}>
