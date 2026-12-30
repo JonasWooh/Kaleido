@@ -76,6 +76,7 @@ export const IPC = {
   settingsKeepRoom: 'settings:keep-room',
   recorderGet: 'recorder:get',
   recorderStart: 'recorder:start',
+  recorderSaveClip: 'recorder:save-clip',
   recorderReplay: 'recorder:replay',
   recorderStop: 'recorder:stop',
   recorderAuto: 'recorder:auto',

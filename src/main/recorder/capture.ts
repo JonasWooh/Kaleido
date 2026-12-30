@@ -154,7 +154,7 @@ async function saveFlv(urls: readonly string[], deps: CaptureDeps, signal: Abort
     },
     tag: () => {
       if (!part) return
-      part.mark()
+      part.mark(remux.ms)
       if (shift) { shift.ms = remux.ms; shift.endAt = now() }
       if (shown !== part && remux.mediaTags > 0) { shown = part; deps.progress({ path: part.path, bytes: part.taken, ms: remux.ms, opened: true }); if (shift) deps.shift!(shift) }
     },
@@ -285,7 +285,7 @@ export async function captureHls(urls: readonly string[], container: 'fmp4' | 't
     const file = part = new PartFile(deps.nextPath(extension), now)
     if (init) { deps.temporary?.reserve(init.byteLength); file.write(init); file.mark() }
     if (deps.shift) { shift = new ShiftPart(file.path, offset, 0, file); shift.kind = container; shift.init = init?.length ?? 0 }
-    if (shift) { shift.zero = rebase?.taken; shift.continuous = continuous }
+    if (shift) { shift.zero = rebase?.taken; shift.scales = rebase?.scales; shift.continuous = continuous }
     add(first, segment.seconds, segment.keyframe)
     deps.progress({ path: file.path, bytes: file.taken, ms: 0, opened: true })
     if (shift) deps.shift!(shift)

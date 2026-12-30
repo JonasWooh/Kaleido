@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { AudioLines, CircleAlert, CircleCheck, FolderOpen, HardDrive, Info, LoaderCircle, RotateCcw, Square, Timer, Video } from '@icons'
+import { AudioLines, CircleAlert, CircleCheck, FolderOpen, HardDrive, Info, LoaderCircle, RotateCcw, Save, Square, Timer, Video } from '@icons'
 import { REPLAY_SECONDS, MAX_RECORDINGS, MIN_RECORD_FREE_BYTES, RECORD_QUALITIES, RECORD_SPLIT_MINUTES, clock, megabytes, recordQualityName, savedQuality, splitLabel, takesPlace, type RecordPreview, type RecorderSnapshot, type ReplaySeconds } from '@shared/recorder'
 import { toast } from './toasts'
 import { recorderAct, retryOptions, useRecorderRoom, useReplayState, useRoomReplay } from './recorder'
 import { ConfirmActions } from './ConfirmActions'
 
-function TemporaryReplay({ roomId, busy, run }: {
+function TemporaryReplay({ roomId, busy, run, close }: {
   roomId: number
   busy: boolean
-  run: (action: () => Promise<RecorderSnapshot>) => Promise<boolean>
+  run: (action: Parameters<typeof recorderAct>[0]) => Promise<boolean>
+  close: () => void
 }) {
   const replay = useReplayState()
   const current = replay?.roomId === roomId ? replay : undefined
@@ -21,6 +22,19 @@ function TemporaryReplay({ roomId, busy, run }: {
       toast('缓存满 10 秒后可拖动回看', 'ok')
     setChange(undefined)
     field.current?.focus({ preventScroll: true })
+  }
+  const duration = current?.clipMs ?? 0
+  const available = Math.min(duration, (current?.seconds ?? 0) * 1000)
+  const saveLabel = available >= 60_000 ? '保存刚才一分钟' : available >= 1000 ? `保存刚才 ${Math.floor(available / 1000)} 秒` : '保存片段'
+  const save = async (): Promise<void> => {
+    if (!current || !duration || busy || current.saving) return
+    await run(async () => {
+      const clip = await window.api.recorder.saveClip(roomId, current.tape)
+      close()
+      toast(`已保存片段 · ${clock(clip.ms)} · ${megabytes(clip.bytes)}`, 'ok', {
+        duration: 8000, action: { label: '在文件夹中显示', run: () => void recorderAct(() => window.api.recorder.reveal(roomId, clip.id)) },
+      })
+    })
   }
   const other = replay?.name || `直播间 ${replay?.roomId}`
   return <div className="record-panel-auto record-replay">
@@ -45,7 +59,14 @@ function TemporaryReplay({ roomId, busy, run }: {
     </p>
     {asking ? <ConfirmActions label="清除旧缓存并开启临时回看" action={current ? '重新开启' : '换到这里'}
       onCancel={() => { setChange(undefined); field.current?.focus({ preventScroll: true }) }} onConfirm={() => void apply(change.seconds)}/>
-      : current && <span className="record-panel-meter">{clock(current.ms)} · {megabytes(current.bytes)}</span>}
+      : current && <div className="record-replay-save">
+        <span className="record-panel-meter">{clock(current.ms)} · {megabytes(current.bytes)}</span>
+        <button type="button" disabled={!duration} aria-disabled={busy || current.saving} aria-busy={current.saving}
+          title={duration ? `从关键帧开始，约 ${clock(duration)}` : '正在等待画面'} onClick={() => void save()}>
+          {current.saving ? <><LoaderCircle size={14} aria-hidden className="spin"/>正在保存</>
+            : <><Save size={14} aria-hidden/>{saveLabel}</>}
+        </button>
+      </div>}
   </div>
 }
 
@@ -283,7 +304,7 @@ export function RecordVideoButton({ roomId }: { roomId: number }) {
             <button type="button" className="primary" disabled={busy || !ready || (full && !early) || (low && liveStatus === 1)} title={early ? '预约在开播时自动录制本场' : undefined} onClick={() => void start()}>{early ? <Timer size={14} aria-hidden/> : <Video size={14} aria-hidden/>}{early ? '开播后录像' : '开始录像'}</button>
           </div>
         </div>
-        {open && (!early || replayHere) && <TemporaryReplay roomId={roomId} busy={busy || !ready} run={run}/>}
+        {open && (!early || replayHere) && <TemporaryReplay roomId={roomId} busy={busy || !ready} run={run} close={close}/>}
         {autoSwitch}
       </>}
     </div>

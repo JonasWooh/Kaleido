@@ -1,13 +1,13 @@
 // A temporary replay on the actual playback connection, without a recording.
 // Use --suite=replayhls for the same lifecycle on a fragmented MP4 broadcast.
 const assert = require('node:assert/strict')
-const { readdirSync } = require('node:fs')
+const { readdirSync, readFileSync, statSync, copyFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 const { until } = require('../support/ui.cjs')
 const shot = require('../support/shots.cjs')
 
-module.exports = async ({ win, ui, views, roomConnections, upstreamActive, recorder, shift, dir, hls }) => {
+module.exports = async ({ win, ui, views, roomConnections, upstreamActive, recorder, shift, dir, hls, built, revealed }) => {
   const column = id => `.room-slot[data-room-id="${id}"]`
   const button = id => column(id) + ' .video-record-toggle'
   const field = '.record-panel:popover-open [aria-label="临时回看"]'
@@ -44,8 +44,67 @@ module.exports = async ({ win, ui, views, roomConnections, upstreamActive, recor
   if (!hls) assert.equal(roomConnections.get(201), 1)
   await ui.click(button(201))
   await ui.wait(`document.querySelector('${field}')?.value === '30'`)
-  await picture('ready')
-  await ui.click(button(201))
+  const saved = []
+  const minute = process.env.KALEIDO_CLIP_MINUTE === '1'
+  const save = async long => {
+    const action = '.record-replay-save button'
+    await ui.wait(`!document.querySelector('${action}').disabled && document.querySelector('${action}').textContent.includes('${long ? '一分钟' : '秒'}')`)
+    const label = await ui.evaluate(`document.querySelector('${action}').textContent`)
+    if (!long) assert.match(label, /^保存刚才 \d+ 秒$/)
+    const before = (await check()).clipMs
+    if (!long) assert(Math.abs(before - parseInt(label.match(/\d+/)[0])*1000) < 2500, JSON.stringify({before,label}))
+    await ui.evaluate(`document.querySelector('${field}').focus()`)
+    for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Tab' })
+    await ui.wait(`document.querySelector('${action}') === document.activeElement`)
+    await picture(long ? 'minute' : 'ready')
+    if (long) {
+      win.setSize(720,540); win.webContents.setZoomFactor(1.25)
+      await ui.evaluate("document.documentElement.dataset.theme='light'; document.documentElement.dataset.palette='purple'; void 0")
+      await ui.wait('innerWidth <= 580')
+      await ui.settled('.record-panel:popover-open')
+      await ui.wait(`(()=>{const p=document.querySelector('.record-panel:popover-open'),b=document.querySelector('${action}'),r=p.getBoundingClientRect(),a=b.getBoundingClientRect()
+        return p.scrollWidth===p.clientWidth && document.activeElement===b && a.top>=r.top && a.bottom<=r.bottom && a.right<=r.right && b.contains(document.elementFromPoint(a.x+a.width/2,a.y+a.height/2))})()`)
+      await picture('minute-narrow')
+      await ui.click(action)
+    }
+    else for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({type, keyCode:'Space'})
+    await ui.wait(`!document.querySelector('.record-panel:popover-open') && [...document.querySelectorAll('.toast-stack button')].some(b=>b.parentElement.textContent.includes('已保存片段'))`).catch(async error => {
+      console.log('clip status', await ui.evaluate(`[document.activeElement?.outerHTML?.slice(0,200), document.querySelector('.toast-stack')?.textContent]`))
+      throw error
+    })
+    await picture(long ? 'saved-minute' : 'saved')
+    await ui.evaluate(`[...document.querySelectorAll('.toast-stack button')].find(b=>b.parentElement.textContent.includes('已保存片段')).click()`)
+    await until(() => revealed.length > saved.length, 'the file announced in the toast')
+    const {path, file} = revealed.at(-1)
+    assert.equal(file,true)
+    assert.equal(path.startsWith(join(dir,'Kaleido') + require('node:path').sep),true)
+    assert(path.endsWith('片段.'+(hls?'mp4':'flv')))
+    assert(!saved.includes(path))
+    saved.push(path)
+    if (long) {
+      win.setSize(1100,820); win.webContents.setZoomFactor(1)
+      await ui.evaluate("document.documentElement.dataset.theme='dark'; void 0")
+    }
+    const bytes = readFileSync(path)
+    let ms
+    if (hls) {
+      const times = require(join(built,'main/recorder/fmp4.js')).fragmentTimes(bytes)
+      const video = times.filter(x=>x.track===times[0].track)
+      assert(Math.abs(video[0].seconds)<0.1)
+      for (let i=1;i<video.length;i++) assert(Math.abs(video[i].seconds-video[i-1].seconds-1)<0.1)
+      ms = Math.round((video.at(-1).seconds-video[0].seconds + 1)*1000)
+    } else {
+      const info = require(join(built,'main/recorder/flv.js')).inspectFlv(bytes)
+      assert.equal(info.firstMs,0)
+      assert(info.hasVideoConfig && info.hasAudioConfig && info.complete && info.index?.sound && info.keyframes>=5 && info.backwards===0, JSON.stringify(info))
+      ms = info.lastMs
+    }
+    if (long) assert(ms>=60000 && ms<=62000, String(ms))
+    else assert(ms>=before && ms-before<=3000, JSON.stringify({before,ms}))
+    if(process.env.KALEIDO_CLIP_OUTPUT) copyFileSync(path,join(process.env.KALEIDO_CLIP_OUTPUT,(long?'minute':'short')+(hls?'.mp4':'.flv')))
+    console.log('PASS: saved clip',JSON.stringify({label,ms,before,bytes:bytes.length,hls:!!hls}))
+  }
+  await save(false)
   await ui.click(bar + ' .shift-back')
   await until(playing, 'back ten seconds from live', 12000)
   await moving()
@@ -83,7 +142,10 @@ module.exports = async ({ win, ui, views, roomConnections, upstreamActive, recor
   await choose(300)
   await until(async () => (await snapshot()).replay?.seconds === 300, 'longer window')
   assert.equal((await check()).tape, tape)
-  await ui.click(button(201))
+  if (minute) {
+    await until(async () => (await check()).ms >= 64000, 'more than a minute across real splits', 48000)
+    await save(true)
+  } else await ui.click(button(201))
 
   await ui.fill('.join-form input', '202')
   await ui.evaluate('document.querySelector(".join-form").requestSubmit()')
@@ -123,6 +185,7 @@ module.exports = async ({ win, ui, views, roomConnections, upstreamActive, recor
   for (const id of [202, 201]) await ui.click(column(id) + ' [aria-label=关闭直播间]')
   await until(() => !files().length && !upstreamActive(), 'no streams or temporary files after closing the rooms')
   assert.equal((await snapshot()).replay, undefined)
+  for (const path of saved) assert(statSync(path).size > 0, 'saved clips survive switching rooms and closing')
   console.log('PASS: temporary replay, seek, rolling files, return, resize, cancel, change rooms and clear', hls ? 'HLS' : 'FLV')
 }
 

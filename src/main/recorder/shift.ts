@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { open, type FileHandle } from 'node:fs/promises'
 import { SHIFT_GAP_MS, type ShiftPiece } from '../../shared/recorder'
 import { STREAM_SCHEME } from '../../shared/player'
+import type { PartFile } from './part'
 import { advanceFragments } from './fmp4'
 import { transportPicture } from './ts-preview'
 import { MAX_FRAME, MAX_METADATA, previewCodec, fragmentPicture, initVideo, type Picture, type ReadBytes } from './preview'
@@ -74,6 +75,7 @@ export class ShiftPart {
    * of one connection differ in it by exactly the time between their starts.
    */
   zero?: ReadonlyMap<number, bigint>
+  scales?: ReadonlyMap<number, number>
   /** Only an ordinary split can keep the preceding file's decoder clock. */
   continuous = false
   /** Segments from the first decodable one: file position, bytes, playback time and length in ms. */
@@ -81,7 +83,8 @@ export class ShiftPart {
   readonly segSize: number[] = []
   readonly segMs: number[] = []
   readonly segLength: number[] = []
-  constructor(readonly path: string, readonly offset: number, readonly flags: number, private readonly disk: { readonly written: number }) {}
+  constructor(readonly path: string, readonly offset: number, readonly flags: number, private readonly disk:
+    Pick<PartFile, 'written'> & Partial<Pick<PartFile, 'complete' | 'completeMs' | 'flush'>>) {}
   /** A segment was added to the file; `entry`: it starts on a keyframe, as far as the playlist said. */
   segment(position: number, size: number, ms: number, length: number, entry: boolean): void {
     this.segAt.push(position); this.segSize.push(size); this.segMs.push(ms); this.segLength.push(length)
@@ -90,6 +93,9 @@ export class ShiftPart {
   }
   /** Bytes on disk: always the end of a whole tag. */
   get written(): number { return this.disk.written }
+  get complete(): number { return this.disk.complete ?? this.written }
+  get completeMs(): number { return this.disk.completeMs ?? this.ms }
+  flush(): Promise<void> { return this.disk.flush?.() ?? Promise.resolve() }
   /** Keyframes whose tags are on disk. */
   get keys(): number { return lowerBound(this.keyAt, this.written) }
   segmentAt(position: number): number {
@@ -445,7 +451,7 @@ export const SHIFT_LIST_AHEAD_MS = 20_000, SHIFT_LIST_BEHIND_MS = 120_000
  * when it is read (`shiftPiece`), so a player meets no step there. Anything else (another connection: the stream was
  * away, or the recording was stopped) is a place where time starts over, and is listed as one.
  */
-function follows(parts: readonly ShiftPart[], index: number): boolean {
+export function follows(parts: readonly ShiftPart[], index: number): boolean {
   const part = parts[index], before = parts[index - 1]
   if (!before || !part.continuous || !before.playable || before.kind !== part.kind) return false
   if (part.kind === 'ts') return true
@@ -516,7 +522,8 @@ export async function shiftPiece(source: ShiftSource | undefined, index: number,
     let head = index
     if (!part.rolling) while (follows(source!.parts, head)) head--
     const zero = part.zero, origin = part.rolling ? part.rolling.origin : source!.parts[head].zero
-    if (zero && origin && zero !== origin && from >= part.init) advanceFragments(bytes, new Map([...zero].map(([track, lost]) => [track, lost - (origin.get(track) ?? lost)])))
+    if (zero && origin && zero !== origin && from >= part.init)
+      advanceFragments(bytes, new Map([...zero].map(([track, lost]) => [track, lost - (origin.get(track) ?? lost)])), part.scales)
     return new Response(bytes, { status: 200, headers: { 'Content-Type': part.kind === 'ts' ? 'video/mp2t' : 'video/mp4', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } })
   } catch { return failure(404, '录像读取失败') } finally { await handle?.close().catch(() => {}) }
 }

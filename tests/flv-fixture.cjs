@@ -2,16 +2,35 @@
 // frames) and silent AAC audio with WebCodecs; Node wraps them in FLV tags and replays them as an endless
 // live stream: a new connection gets the current GOP first (like a CDN's GOP cache), then tags in real time.
 
+// AAC-LC always advances 1024 samples. The encoder adds priming and padding,
+// and 4 seconds at 44.1 kHz does not contain a whole number of AAC packets.
+// Loop the silent payloads on their own sample clock, independently of video.
+// Every boundary is half-open on the same (integer milliseconds) time base.
+const audioTime = index => Math.round(index * 1024 * 1000 / 44100)
+const audioStart = ms => Math.ceil((ms - 0.5) * 44100 / (1024 * 1000))
+function audioBetween(entries, from, to) {
+  const samples = []
+  for (let i = audioStart(from); i < audioStart(to); i++) {
+    const ts = audioTime(i)
+    samples.push({ ...entries[i % entries.length], ts, duration: audioTime(i + 1) - ts })
+  }
+  return samples
+}
+
 /** Finite MP4 fixture from the same WebCodecs samples, using mpegts.js's own ISO-BMFF generator. */
 function generateMp4(fixture, MP4) {
   const duration=fixture.duration*3, video={id:1,type:'video',codec:'avc1.42001f',timescale:1000,duration,codecWidth:fixture.width,codecHeight:fixture.height,presentWidth:fixture.width,presentHeight:fixture.height,avcc:Buffer.from(fixture.vdesc,'base64')};
   const audio={id:2,type:'audio',codec:'mp4a.40.2',timescale:1000,duration,audioSampleRate:44100,channelCount:2,config:[...Buffer.from(fixture.adesc,'base64')]};
   const header=MP4.box(MP4.types.ftyp,MP4.constants.FTYP),movie=MP4.box(MP4.types.moov,MP4.mvhd(1000,duration),MP4.trak(video),MP4.trak(audio),MP4.box(MP4.types.mvex,MP4.trex(video),MP4.trex(audio))),parts=[header,movie];
-  let sequence=1;
-  for(let repeat=0;repeat<3;repeat++)for(const [meta,entries] of [[video,fixture.video],[audio,fixture.audio]]) {
-    const chunks=entries.map(s=>Buffer.from(s.d,'base64'));
-    const samples=entries.map((s,i)=>({size:chunks[i].length,duration:(entries[i+1]?.ts ?? fixture.duration)-s.ts,cts:0,flags:{isLeading:0,dependsOn:meta.type==='audio'||s.key?2:1,isDependedOn:0,hasRedundancy:0,isNonSync:meta.type==='audio'||s.key?0:1}}));
-    parts.push(MP4.moof({id:meta.id,sequenceNumber:sequence++,samples},repeat*fixture.duration),MP4.mdat(Buffer.concat(chunks)));
+  let sequence = 1
+  for (let repeat = 0; repeat < 3; repeat++) {
+    const start = repeat * fixture.duration
+    for (const [meta, entries] of [[video, fixture.video], [audio, audioBetween(fixture.audio, start, start + fixture.duration)]]) {
+      const chunks = entries.map(s => Buffer.from(s.d,'base64'))
+      const samples = entries.map((s,i) => ({ size: chunks[i].length, duration: s.duration ?? (entries[i+1]?.ts ?? fixture.duration) - s.ts, cts: 0,
+        flags: { isLeading: 0, dependsOn: meta.type === 'audio' || s.key ? 2 : 1, isDependedOn: 0, hasRedundancy: 0, isNonSync: meta.type === 'audio' || s.key ? 0 : 1 } }))
+      parts.push(MP4.moof({ id: meta.id, sequenceNumber: sequence++, samples }, meta === video ? start : entries[0].ts), MP4.mdat(Buffer.concat(chunks)))
+    }
   }
   return Buffer.concat(parts.map(p=>Buffer.from(p)));
 }
@@ -36,11 +55,12 @@ function liveHls(fixture, MP4) {
   const segment = n => {
     const loop = Math.floor(n / PER_LOOP), from = (n % PER_LOOP) * SEGMENT, parts = []
     for (const [meta, entries] of tracks) {
-      const chosen = entries.filter(s => s.ts >= from && s.ts < from + SEGMENT)
+      const chosen = meta === audio ? audioBetween(entries, n * SEGMENT, (n + 1) * SEGMENT)
+        : entries.filter(s => s.ts >= from && s.ts < from + SEGMENT)
       if (!chosen.length) continue
       const samples = chosen.map(s => ({ size: s.data.length, duration: s.duration, cts: 0, flags: { isLeading: 0, dependsOn: meta.type === 'audio' || s.key ? 2 : 1,
         isDependedOn: 0, hasRedundancy: 0, isNonSync: meta.type === 'audio' || s.key ? 0 : 1 } }))
-      parts.push(MP4.moof({ id: meta.id, sequenceNumber: sequence++, samples }, loop * D + chosen[0].ts), MP4.mdat(Buffer.concat(chosen.map(s => s.data))))
+      parts.push(MP4.moof({ id: meta.id, sequenceNumber: sequence++, samples }, (meta === audio ? 0 : loop * D) + chosen[0].ts), MP4.mdat(Buffer.concat(chosen.map(s => s.data))))
     }
     return Buffer.concat(parts.map(part => Buffer.from(part)))
   }
@@ -132,10 +152,8 @@ function tag(type, ts, body) {
 function liveFlv(fixture, { picture = true, connectionClock = false } = {}) {
   const header = Buffer.from([0x46, 0x4c, 0x56, 0x01, picture ? 0x05 : 0x04, 0, 0, 0, 9, 0, 0, 0, 0])
   const vdesc = Buffer.from(fixture.vdesc, 'base64'), adesc = Buffer.from(fixture.adesc, 'base64')
-  const media = [
-    ...(picture ? fixture.video : []).map((v) => ({ type: 9, ts: v.ts, key: v.key, body: Buffer.concat([Buffer.from([v.key ? 0x17 : 0x27, 1, 0, 0, 0]), Buffer.from(v.d, 'base64')]) })),
-    ...fixture.audio.map((a) => ({ type: 8, ts: a.ts, key: false, body: Buffer.concat([Buffer.from([0xaf, 1]), Buffer.from(a.d, 'base64')]) })),
-  ].sort((a, b) => a.ts - b.ts || b.type - a.type)
+  const video = (picture ? fixture.video : []).map(v => ({ ts: v.ts, key: v.key, body: Buffer.concat([Buffer.from([v.key ? 0x17 : 0x27, 1, 0, 0, 0]), Buffer.from(v.d, 'base64')]) }))
+  const audio = fixture.audio.map(a => Buffer.concat([Buffer.from([0xaf, 1]), Buffer.from(a.d, 'base64')]))
   const D = fixture.duration
   const t0 = Date.now()
   return function serve(res) {
@@ -144,19 +162,25 @@ function liveFlv(fixture, { picture = true, connectionClock = false } = {}) {
     const pos = now % D
     // Start at the last keyframe at or before the live position (a CDN's GOP cache).
     let i = 0
-    media.forEach((m, index) => { if (m.type === 9 && m.key && m.ts <= pos) i = index })
-    const zero = connectionClock ? loop * D + media[i].ts - 2 : 0
+    video.forEach((m, index) => { if (m.key && m.ts <= pos) i = index })
+    const start = loop * D + (picture ? video[i].ts : 0)
+    let a = audioStart(start)
+    const zero = connectionClock ? start - 2 : 0
     res.write(header)
     if (picture) res.write(tag(9, 0, Buffer.concat([Buffer.from([0x17, 0, 0, 0, 0]), vdesc])))
     res.write(tag(8, 0, Buffer.concat([Buffer.from([0xaf, 0]), adesc])))
     const pump = () => {
       const live = Date.now() - t0
       for (;;) {
-        const m = media[i]
-        const ts = loop * D + m.ts
-        if (ts > live) break
-        res.write(tag(m.type, ts - zero, m.body))
-        if (++i >= media.length) { i = 0; loop++ }
+        const at = audioTime(a), vt = picture ? loop * D + video[i].ts : Infinity
+        if (Math.min(at, vt) > live) break
+        if (vt <= at) {
+          res.write(tag(9, vt - zero, video[i].body))
+          if (++i >= video.length) { i = 0; loop++ }
+        } else {
+          res.write(tag(8, at - zero, audio[a % audio.length]))
+          a++
+        }
       }
     }
     pump()

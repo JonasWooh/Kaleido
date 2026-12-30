@@ -700,6 +700,9 @@ button.video-record-toggle.is-waiting:hover:not(:disabled) { border-color: color
 .record-replay .hint { word-break: normal; }
 .record-replay bdi { display: inline-block; max-width: 10em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: bottom; }
 .record-replay .record-panel-meter { font-size: 12px; }
+.record-replay-save { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }
+.record-replay-save button { margin-inline-start: auto; min-height: 26px; gap: 4px; padding: 4px 10px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.record-replay-save button[aria-disabled="true"] { cursor: wait; }
 .record-replay .confirm-actions { justify-content: flex-end; }
 .record-panel-check { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; cursor: pointer; }
 .record-panel-check > span { flex: 1; min-width: 0; }

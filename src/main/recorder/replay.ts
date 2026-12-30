@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { MIN_RECORD_FREE_BYTES, recordQualityName, type ReplaySeconds, type ReplayState, type ShiftTimeline } from '../../shared/recorder'
 import type { ReplayFeed } from '../stream-proxy'
 import { captureFlv, captureHls, type CaptureDeps } from './capture'
+import { clipRange, writeClip, type ClipFile } from './clip'
 import { DiskError } from './part'
 import { ShiftTape, shiftLength, type ShiftSource } from './shift'
 
@@ -47,6 +48,7 @@ export class ReplayBuffer {
   private lastCheck = 0
   private checking = false
   private allowance: number
+  private saving?: Promise<ClipFile>
 
   constructor(private readonly options: Options, private readonly feed: ReplayFeed, readonly name: string, public seconds: ReplaySeconds, available: number) {
     this.allowance = available - MIN_RECORD_FREE_BYTES
@@ -61,7 +63,22 @@ export class ReplayBuffer {
     const first = this.tape.parts.find(part => part.playable)
     const span = first ? (shiftLength(this.tape.parts) ?? 0) - (first.base + first.keyMs[0]) : 0
     return { roomId: this.roomId, name: this.name, tape: this.tape.id, seconds: this.seconds,
+      clipMs: clipRange(this.tape.parts, this.seconds)?.ms ?? 0, ...(this.saving ? { saving: true } : {}),
       bytes: this.used, ms: Math.min(this.seconds * 1000, span), ...(this.message ? { message: this.message } : {}) }
+  }
+
+  async saveClip(folder: string): Promise<ClipFile> {
+    if (this.saving) throw new Error('片段正在保存')
+    const range = clipRange(this.tape.parts, this.seconds)
+    if (!range) throw new Error('暂无可保存的画面')
+    this.saving = writeClip(this.tape.parts, range, folder, this.name, this.roomId, this.options.freeBytes)
+    this.options.changed()
+    try { return await this.saving }
+    finally {
+      this.saving = undefined
+      this.trim()
+      this.options.changed()
+    }
   }
 
   timeline(): ShiftTimeline | undefined {
@@ -77,6 +94,9 @@ export class ReplayBuffer {
 
   /** Keep the file containing the first seek target, including its preceding keyframe. */
   trim(): void {
+    // Pin the selected files through the final close, even if the room closes or
+    // the retention changes during the copy. The hard byte cap still applies.
+    if (this.saving) return
     const parts = this.tape.parts
     const from = (shiftLength(parts) ?? 0) - this.seconds * 1000
     let keep = parts.reduce((n, part) => n + part.written, 0)
@@ -166,6 +186,7 @@ export class ReplayBuffer {
   async clear(): Promise<void> {
     this.stop()
     await this.done
+    await this.saving?.catch(() => {})
     await Promise.all(this.pending)
     await Promise.all([...this.files].map(path => this.remove(path)))
     this.tape.parts.length = 0
@@ -184,6 +205,11 @@ export class ReplayCache {
   }
 
   get state(): ReplayState | undefined { return this.current?.state }
+
+  async saveClip(id: number, tape: string, folder: string): Promise<ClipFile> {
+    if (this.current?.roomId !== id || this.current.tape.id !== tape) throw new Error('临时回看已改变，请再试一次')
+    return this.current.saveClip(folder)
+  }
 
   source(id: number, tape?: string): ShiftSource | undefined {
     const current = this.current

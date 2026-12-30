@@ -31,14 +31,24 @@ export class PartFile {
   private lastFlush: number
   /** Bytes on disk. */
   written = 0
+  /** End of the newest whole tag or segment, including the batch waiting for disk.
+   * A clip takes this boundary at the click and flushes exactly that prefix. */
+  complete = 0
+  completeMs?: number
   /** Bytes taken in, on disk or not. */
   taken = 0
 
-  constructor(readonly path: string, private readonly now: () => number = Date.now) { this.lastFlush = now() }
+  constructor(readonly path: string, private readonly now: () => number = Date.now, handle?: FileHandle) {
+    this.lastFlush = now()
+    this.handle = handle
+  }
 
   write(bytes: Uint8Array): void { this.pieces.push(bytes); this.waiting += bytes.length; this.taken += bytes.length }
   /** Everything written so far is whole: it may go to disk. */
-  mark(): void { this.safePieces = this.pieces.length; this.safeBytes = this.waiting }
+  mark(ms?: number): void {
+    this.safePieces = this.pieces.length; this.safeBytes = this.waiting
+    this.complete = this.taken; this.completeMs = ms
+  }
   /** Enough is waiting, or it has waited long enough. */
   get due(): boolean { return this.safeBytes >= FLUSH_BYTES || (this.safeBytes > 0 && this.now() - this.lastFlush >= FLUSH_MS) }
 
