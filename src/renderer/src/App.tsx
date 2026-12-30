@@ -43,7 +43,7 @@ import { focusRoomComposer, openWallSend } from './composerFocus'
 import { assignPlayers, setPlayerOpen } from './playerOpen'
 import { ReminderSettings } from './favorites'
 import { PopMenu } from './PopMenu'
-import { ConfirmActions } from './ConfirmActions'
+import { ConfirmActions, useActionFocus } from './ConfirmActions'
 import { readLogoutImpact, sameAuth } from './account'
 import { RoomStrip } from './RoomStrip'
 import type { SettingsSection } from './SettingsDialog'
@@ -246,7 +246,7 @@ export default function App() {
    */
   const [wallAsk, setWallAsk] = useState(false)
   /** 取消 or Esc puts focus back on the 监控室 button; focus moving elsewhere (which also answers 取消) stays there. */
-  const refocusWall = useRef(false)
+  const toolbarFocus = useActionFocus()
   const enterWall = useCallback(async (asked: boolean) => {
     setWallAsk(false)
     // Answered late (a notice stays up for a while): the wall may be up already, or every room closed.
@@ -797,12 +797,12 @@ export default function App() {
             <PlaybackMenu/>
             {wallAsk ? <div className="wall-confirm">
               <span className="account-confirm" title="将切换为「多画面 · 单声音」">将切换为「多画面 · 单声音」</span>
-              <ConfirmActions label="将切换为「多画面 · 单声音」" action="切换并进入" tone="primary" onConfirm={() => void enterWall(true)} onCancel={() => {
-                refocusWall.current = document.activeElement?.closest('.wall-confirm') != null
+              <ConfirmActions label="将切换为「多画面 · 单声音」" action="切换并进入" tone="primary" onConfirm={() => void enterWall(true)} onCancel={restore => {
+                if (restore) toolbarFocus.request('wall')
                 setWallAsk(false)
               }}/>
             </div> : <button type="button" className="wall-trigger" aria-label="进入监控室" title="监控室（Alt+W）" disabled={!anyRoom}
-              ref={button => { if (button && refocusWall.current) { refocusWall.current = false; button.focus() } }}
+              ref={toolbarFocus.ref('wall')}
               onPointerEnter={warmWall} onFocus={warmWall} onClick={() => void toggleWall()}><Cctv size={16}/><span>监控室</span></button>}
             <LayoutMenu ref={layoutMenu} widths={columnWidths.widths} apply={applyLayout}
               opening={columns.some((column) => column.kind === 'pending' && !column.pending.error) || leaving.size > 0}
@@ -826,18 +826,21 @@ export default function App() {
               <ThemeIcon size={16} />
             </button>
             {auth === undefined ? null : auth.loggedIn ? (
-              <div className="account-chip" title={auth.user.uname}>
+              <div className="account-chip" title={logoutNote ?? auth.user.uname}>
                 {auth.user.face
                   ? <img className="avatar" src={auth.user.face} alt="" draggable={false} />
                   : <span className="avatar avatar-fallback">{avatarInitial(auth.user.uname)}</span>}
                 {/* Design preview, development builds only: double-click the name to see the follow card again. */}
                 {logoutNote ? <>
                   <span className="account-confirm" title={logoutNote}>{logoutNote}</span>
-                  <ConfirmActions label={logoutNote} action="退出登录" onCancel={() => setLogoutNote(undefined)}
+                  <ConfirmActions label={logoutNote} action="退出登录" onCancel={restore => {
+                    if (restore) toolbarFocus.request('logout')
+                    setLogoutNote(undefined)
+                  }}
                     onConfirm={() => { setLogoutNote(undefined); void onLogout() }}/>
                 </> : <>
                   <span className="account-name" onDoubleClick={import.meta.env.DEV ? () => setEggOpen(true) : undefined}>{auth.user.uname}</span>
-                  <button type="button" className="icon-btn" disabled={logoutBusy} onClick={() => void requestLogout()} title="退出登录" aria-label="退出登录">
+                  <button type="button" className="icon-btn" ref={toolbarFocus.ref('logout')} disabled={logoutBusy} onClick={() => void requestLogout()} title="退出登录" aria-label="退出登录">
                     <LogOut size={16} />
                   </button>
                 </>}

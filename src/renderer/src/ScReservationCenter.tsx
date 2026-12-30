@@ -6,8 +6,8 @@ import { createPortal } from 'react-dom'
 import { useScReservations } from './scReservations'
 import { superChatTierStyle } from './superChats'
 import { errorMessage, toast, type ToastTone } from './toasts'
-import { useDismissable } from './dismissStack'
-import { POPOVER_EXIT_MS, useLingering, usePresence } from './usePresence'
+import { useToolbarMenu } from './useToolbarMenu'
+import { useLingering } from './usePresence'
 
 const PHASE_LABEL: Record<ScReservationPhase, string> = {
   waiting: '等待中', checking: '核对中', countdown: '即将发送', sending: '提交中', sent: '已发送', pending: '待派发',
@@ -104,7 +104,7 @@ export function ScReservationCenter() {
   // Only paid work gets the banner: a danmaku is sent right away and cannot be cancelled in a countdown.
   const urgent = active.filter((item) => item.action === 'superchat' &&
     (item.phase === 'countdown' || item.phase === 'sending' || (item.phase === 'checking' && item.countdownAt !== undefined)))
-  const [open, setOpen] = useState(false)
+  const { open, setOpen, root, id, button, presence } = useToolbarMenu()
   const [, redrawClock] = useState(0)
   const now = Date.now()
   let nextTick = Infinity
@@ -116,7 +116,6 @@ export function ScReservationCenter() {
     const resolution = item.phase === 'waiting' && seconds(left) > 3600 ? 60_000 : 1000
     nextTick = Math.min(nextTick, (left - 1) % resolution + 1)
   }
-  const root = useRef<HTMLDivElement>(null)
   const phases = useRef(new Map<string, ScReservationPhase>())
 
   useEffect(() => {
@@ -138,15 +137,7 @@ export function ScReservationCenter() {
     phases.current = next
   }, [list])
 
-  useEffect(() => {
-    if (!open) return
-    const outside = (event: PointerEvent): void => { if (!root.current?.contains(event.target as Node)) setOpen(false) }
-    document.addEventListener('pointerdown', outside)
-    return () => document.removeEventListener('pointerdown', outside)
-  }, [open])
   useEffect(() => { if (!list.length) setOpen(false) }, [list.length])
-  useDismissable(open, () => setOpen(false))
-  const presence = usePresence(open, POPOVER_EXIT_MS)
   // The countdown banner fades out with its last line once nothing is about to be sent.
   const banner = useLingering(urgent.length ? urgent : undefined)
 
@@ -157,12 +148,12 @@ export function ScReservationCenter() {
 
   if (!list.length) return null
   return <>
-    <div className="reserve-center" ref={root} onKeyDown={(event) => { if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false) } }}>
-      <button type="button" className={`chip reserve-chip${urgent.length ? ' is-urgent' : ''}${active.length ? '' : ' is-idle'}`}
-        aria-expanded={open} aria-label={`预约：${active.length} 个进行中`} title="预约的弹幕和 SC" onClick={() => setOpen((value) => !value)}>
+    <div className="reserve-center" ref={root}>
+      <button type="button" {...button} className={`chip reserve-chip${urgent.length ? ' is-urgent' : ''}${active.length ? '' : ' is-idle'}`}
+        aria-label={`预约：${active.length} 个进行中`} title="预约的弹幕和 SC" onClick={() => setOpen((value) => !value)}>
         <AlarmClock size={14} aria-hidden/><span><span className="task-label">预约 </span>{active.length}</span>
       </button>
-      {presence.mounted && <div className="reserve-popover" role="dialog" aria-label="预约列表" data-closing={presence.closing || undefined} inert={presence.closing}>
+      {presence.mounted && <div id={id} className="reserve-popover" role="dialog" aria-label="预约列表" data-closing={presence.closing || undefined} inert={presence.closing}>
         <div className="reserve-popover-head"><strong>预约</strong><span>弹幕和 SC · 保持应用运行时有效</span></div>
         <ul className="reserve-list">
           {list.map((item) => <li key={item.id} className={`reserve-item phase-${item.phase} action-${item.action}`}

@@ -5,9 +5,8 @@ import { isPaying } from './paymentGuard'
 import { isPlayerOpen, useOpenPlayers } from './playerOpen'
 import { errorMessage, toast } from './toasts'
 import { DEFAULT_COLUMN_WIDTH, validColumnWidth } from './useColumnWidths'
-import { useDismissable } from './dismissStack'
-import { ConfirmActions } from './ConfirmActions'
-import { POPOVER_EXIT_MS, usePresence } from './usePresence'
+import { useToolbarMenu } from './useToolbarMenu'
+import { ConfirmActions, useActionFocus } from './ConfirmActions'
 
 export interface LayoutMenuHandle { switchTo(index: number): void }
 
@@ -30,7 +29,6 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
   apply: (layout: SavedLayout) => Promise<{ closed: number[]; failedOpen: LayoutRoom[]; failedClose?: { roomId: number; error: unknown } }>
 }) {
   const { layouts, save, overwrite, rename, remove } = useLayouts(validColumnWidth)
-  const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [editing, setEditing] = useState<{ id: string; name: string }>()
   const [deleting, setDeleting] = useState<string>()
@@ -38,20 +36,19 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
   const [overwriting, setOverwriting] = useState<string>()
   const [busy, setBusy] = useState(false)
   const applying = useRef(false)
-  const root = useRef<HTMLDivElement>(null)
+  const actions = useActionFocus()
+  const endRename = (): void => {
+    if (editing) actions.request('rename-' + editing.id)
+    setEditing(undefined)
+  }
+  const { open, setOpen, root, id, button, presence } = useToolbarMenu(editing && endRename)
   const openIds = openRooms.map((room) => room.roomId)
   const players = useOpenPlayers()
   const current = layouts.find((layout) => isCurrentLayout(openIds, layout, widths, id => players.has(id), DEFAULT_COLUMN_WIDTH))
 
   useEffect(() => {
-    if (!open) { setEditing(undefined); setDeleting(undefined); setOverwriting(undefined); return }
-    const outside = (event: PointerEvent): void => { if (!root.current?.contains(event.target as Node)) setOpen(false) }
-    document.addEventListener('pointerdown', outside)
-    return () => document.removeEventListener('pointerdown', outside)
+    if (!open) { setEditing(undefined); setDeleting(undefined); setOverwriting(undefined) }
   }, [open])
-  // Escape with focus elsewhere: the same step back as inside (leave renaming first, then close).
-  useDismissable(open, () => { if (editing) setEditing(undefined); else setOpen(false) }, () => setOpen(false))
-  const presence = usePresence(open, POPOVER_EXIT_MS)
 
   const run = async (layout: SavedLayout): Promise<void> => {
     applying.current = true
@@ -94,17 +91,12 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
     try { action(); if (success) toast(success, 'ok') } catch (err) { toast(errorMessage(err)) }
   }
 
-  return <div className="layout-center" ref={root} onKeyDown={(event) => {
-    if (event.key !== 'Escape' || !open) return
-    event.stopPropagation()
-    if (editing) setEditing(undefined)
-    else setOpen(false)
-  }}>
-    <button type="button" className="chip layout-chip" aria-expanded={open} aria-label="布局方案" title="布局方案（Ctrl+Shift+1…9 切换）"
+  return <div className="layout-center" ref={root}>
+    <button type="button" {...button} className="chip layout-chip" aria-label="布局方案" title="布局方案（Ctrl+Shift+1…9 切换）"
       onClick={() => setOpen((value) => !value)}>
       <LayoutGrid size={14} aria-hidden/><span className="layout-chip-label">{current?.name ?? '布局'}</span>
     </button>
-    {presence.mounted && <div className="layout-popover" role="dialog" aria-label="布局方案" data-closing={presence.closing || undefined} inert={presence.closing}>
+    {presence.mounted && <div id={id} className="layout-popover" role="dialog" aria-label="布局方案" data-closing={presence.closing || undefined} inert={presence.closing}>
       <div className="reserve-popover-head"><strong>布局方案</strong><span>切换时关闭方案外的房间，打开缺少的房间</span></div>
 
       {layouts.length ? <ul className="layout-list">
@@ -114,12 +106,12 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
             {editing?.id === layout.id
               ? <form className="layout-rename" onSubmit={(event) => {
                   event.preventDefault()
-                  attempt(() => { rename(layout.id, editing.name); setEditing(undefined) })
+                  attempt(() => { rename(layout.id, editing.name); endRename() })
                 }}>
                 <input autoFocus value={editing.name} maxLength={MAX_LAYOUT_NAME} aria-label="方案名称"
                   onChange={(event) => setEditing({ id: layout.id, name: event.target.value })}/>
                 <button type="submit">保存</button>
-                <button type="button" onClick={() => setEditing(undefined)}>取消</button>
+                <button type="button" onClick={endRename}>取消</button>
               </form>
               : <button type="button" className="layout-apply" disabled={busy} aria-current={active || undefined} onClick={() => void request(layout)}>
                 <span className="layout-name">{layout.name}{active && <small className="layout-badge">当前</small>}</span>
@@ -128,18 +120,18 @@ export function LayoutMenu({ ref, openRooms, widths, opening, apply }: {
               </button>}
             {editing?.id !== layout.id && <div className="layout-tools">
               {deleting === layout.id
-                ? <ConfirmActions label={`删除布局「${layout.name}」`} action="确认删除" onCancel={() => setDeleting(undefined)}
+                ? <ConfirmActions label={`删除布局「${layout.name}」`} action="确认删除" onCancel={restore => { if (restore) actions.request('delete-' + layout.id); setDeleting(undefined) }}
                     onConfirm={() => { setDeleting(undefined); attempt(() => remove(layout.id)) }}/>
                 : overwriting === layout.id
-                ? <ConfirmActions label={`用当前布局覆盖「${layout.name}」`} action="确认覆盖" onCancel={() => setOverwriting(undefined)}
+                ? <ConfirmActions label={`用当前布局覆盖「${layout.name}」`} action="确认覆盖" onCancel={restore => { if (restore) actions.request('overwrite-' + layout.id); setOverwriting(undefined) }}
                     onConfirm={() => { setOverwriting(undefined); attempt(() => overwrite(layout.id, openRooms, pick(widths, openIds), openIds.filter(isPlayerOpen)), `已更新「${layout.name}」`) }}/>
                 : <>
-                  <button type="button" className="icon-btn" aria-label={`用当前布局覆盖「${layout.name}」`} title="用当前打开的房间覆盖"
+                  <button type="button" className="icon-btn" ref={actions.ref('overwrite-' + layout.id)} aria-label={`用当前布局覆盖「${layout.name}」`} title="用当前打开的房间覆盖"
                     disabled={!openRooms.length || active} onClick={() => { setDeleting(undefined); setOverwriting(layout.id) }}>
                     <Save size={14}/></button>
-                  <button type="button" className="icon-btn" aria-label={`重命名「${layout.name}」`} title="重命名"
+                  <button type="button" className="icon-btn" ref={actions.ref('rename-' + layout.id)} aria-label={`重命名「${layout.name}」`} title="重命名"
                     onClick={() => setEditing({ id: layout.id, name: layout.name })}><Pencil size={14}/></button>
-                  <button type="button" className="icon-btn" aria-label={`删除「${layout.name}」`} title="删除"
+                  <button type="button" className="icon-btn" ref={actions.ref('delete-' + layout.id)} aria-label={`删除「${layout.name}」`} title="删除"
                     onClick={() => { setOverwriting(undefined); setDeleting(layout.id) }}><Trash2 size={14}/></button>
                 </>}
             </div>}

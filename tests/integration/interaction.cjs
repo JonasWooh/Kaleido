@@ -613,4 +613,89 @@ exports.run = async ({ ui, win, send, data, join }) => {
   } finally { data.autoSendList = undefined; data.reservationList = undefined }
   send('auth:changed', { loggedIn: true, user: { uid: 123, uname: '测试账号', face: '' } })
   await ui.wait('document.querySelector(".account-name")')
+  await toolbarKeys(ui, win, send, data)
+}
+
+async function toolbarKeys(ui, win, send, data) {
+  // Offscreen windows update activeElement without delivering focusin/out.
+  const logouts = data.logouts
+  const page = win.webContents
+  page.debugger.attach()
+  const focus = selector => ui.evaluate(`document.querySelector('${selector}').focus()`)
+  const press = async keyCode => {
+    page.sendInputEvent({ type: 'keyDown', keyCode })
+    if (keyCode === 'Enter') page.sendInputEvent({ type: 'char', keyCode: '\r' })
+    page.sendInputEvent({ type: 'keyUp', keyCode })
+    await ui.frames()
+  }
+  const enter = async selector => { await focus(selector); await press('Enter') }
+  const back = async selector => {
+    await press('Escape')
+    assert(await ui.evaluate(`document.activeElement.matches('${selector}')`), 'Escape returns to ' + selector)
+  }
+  try {
+    await page.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+    data.autoSendList = [{ phase: 'paused' }]
+    send('auto-send:changed', { roomId: 456, phase: 'paused', mode: 'text', sentCount: 0, totalCount: 1,
+      nextIndex: 0, chunkCount: 1, revision: 5, sending: false, nextText: '测试', maxLength: 30, error: '连接中断' })
+    send('sc-reservation:changed', [{ id: 'menu', uid: 123, anchorUid: 789, roomId: 456, action: 'danmaku',
+      anchorName: '主播', text: '测试', createdAt: Date.now(), phase: 'waiting',
+      trigger: { kind: 'time', at: Date.now() + 3600000, requireLive: false } }])
+    await ui.wait('document.querySelector(".auto-send-chip") && document.querySelector(".reserve-chip")')
+    await enter('.layout-chip')
+    await ui.fill('.layout-save input', '晚间')
+    await enter('.layout-save button')
+    await ui.wait('document.querySelector(".layout-tools")')
+    await enter('.layout-tools [aria-label^=重命名]')
+    await ui.wait('document.activeElement.matches(".layout-rename input")')
+    await ui.fill('.layout-rename input', '晚间临时草稿')
+    await ui.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,isComposing:true}))`)
+    await ui.frames()
+    assert(await ui.evaluate('document.activeElement.matches(".layout-rename input") && document.activeElement.value === "晚间临时草稿"'), 'IME retains the editor')
+    await back('.layout-tools [aria-label^=重命名]')
+    await enter('.layout-tools [aria-label^=删除]')
+    await back('.layout-tools [aria-label^=删除]')
+    await back('.layout-chip')
+    // Reopen during the exit. Tabbing beyond the last field closes
+    // the layout list before the neighbouring task list can open.
+    await press('Enter')
+    await focus('.layout-save input')
+    await press('Tab')
+    await ui.wait('document.activeElement.matches(".reserve-chip") && document.querySelector(".layout-chip").ariaExpanded==="false"')
+    await ui.wait('document.querySelector(".reserve-chip[aria-describedby]") && document.querySelector(".app-tooltip:popover-open")')
+    await press('Enter')
+    await ui.wait('!document.querySelector(".app-tooltip:popover-open")', 'opening a menu removes the tooltip even when focus stays put')
+    assert(await ui.evaluate(`(() => {
+      const trigger = document.activeElement
+      const panel = document.getElementById(trigger.getAttribute('aria-controls'))
+      return trigger.matches('.reserve-chip[aria-expanded=true]') && panel?.role === trigger.ariaHasPopup && panel.role === 'dialog'
+    })()`))
+    await press('Tab')
+    await ui.wait('document.activeElement.closest(".reserve-popover")')
+    await back('.reserve-chip')
+    await press('Tab')
+    assert(await ui.evaluate('document.activeElement.matches(".auto-send-chip")'))
+    await press('Enter')
+    await enter('.auto-send-task [aria-label=继续]')
+    await back('.auto-send-task [aria-label=继续]')
+    await back('.auto-send-chip')
+    await enter('.topbar .playback-menu-trigger')
+    await ui.wait('document.querySelector(".playback-panel:popover-open") && !document.querySelector(".app-tooltip:popover-open")')
+    await press('Tab')
+    await ui.wait('document.activeElement.closest(".playback-panel")')
+    await back('.playback-menu-trigger')
+    await enter('[aria-label=退出登录]')
+    await ui.wait('document.querySelector(".account-confirm")')
+    await ui.wait('document.querySelector(".app-tooltip:popover-open")?.textContent===document.querySelector(".account-confirm")?.textContent', 'the question describes what signing out would stop')
+    await back('[aria-label=退出登录]')
+    await enter('[aria-label=退出登录]')
+    await ui.wait('document.querySelector(".account-confirm")')
+    await focus('.join-form input')
+    await ui.wait('!document.querySelector(".account-confirm")')
+    assert(await ui.evaluate('document.activeElement.matches(".join-form input")'), 'leaving the question keeps the new focus')
+    assert.equal(data.logouts, logouts, 'both cancellations leave the session active')
+  } finally {
+    data.autoSendList = undefined
+    page.debugger.detach()
+  }
 }
