@@ -184,6 +184,18 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
     await replay.select(roomId, room.anchorName, seconds, expected)
     return snapshot()
   })
+  // A toast points to exactly the file it announced, including if another clip
+  // was made a second later. A renderer never supplies a path.
+  const clips = new Map<string, { roomId: number; path: string }>()
+  handle(IPC.recorderSaveClip, async (roomId: unknown, tape: unknown) => {
+    if (!validRecordRoom(roomId) || typeof tape !== 'string') throw new Error('无效的临时回看')
+    await loaded
+    const { path, ms, bytes } = await replay.saveClip(roomId, tape, folder())
+    const id = randomUUID()
+    clips.set(id, { roomId, path })
+    if (clips.size > 32) clips.delete(clips.keys().next().value!)
+    return { id, ms, bytes }
+  })
   handle(IPC.recorderStart, async (roomId: unknown, options: unknown) => {
     if (!validRecordRoom(roomId)) throw new Error('无效的直播间')
     if (!validRecordOptions(options)) throw new Error('无效的录像设置')
@@ -252,7 +264,13 @@ export function createRecorderService({ handle, file, videos, send, chooseFolder
     const [live, free] = await Promise.all([liveStateOf(roomId), freeBytes(folder()).catch(() => undefined)])
     return { ...(live !== undefined && live !== null ? { liveStatus: live } : {}), ...(free !== undefined ? { freeBytes: free } : {}) }
   })
-  handle(IPC.recorderReveal,async (roomId: unknown) => {
+  handle(IPC.recorderReveal, async (roomId: unknown, clipId: unknown) => {
+    if (clipId !== undefined) {
+      const clip = typeof clipId === 'string' && clips.get(clipId)
+      if (!clip || clip.roomId !== roomId || !existsSync(clip.path)) throw new Error('找不到这段录像')
+      await reveal(clip.path, true)
+      return
+    }
     // The file being written, or the last one of a recording that is over.
     const current = validRecordRoom(roomId) ? recorder.list().find(item => item.roomId === roomId)?.file ?? recorder.finished().find(item => item.roomId === roomId)?.file : undefined
     if (current && existsSync(current)) { await reveal(current, true); return }

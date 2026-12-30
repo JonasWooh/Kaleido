@@ -8,6 +8,7 @@ exports.onRequest.push('motion', 'weak-start', 'archive-watch', 'idle-watch', 's
 // The entry points in integration.cjs sometimes use a different name or share a helper.
 // Only background scenarios are eligible here. A unit test never selects an Electron scenario.
 const helpers = [
+  [/^flv-fixture$/, ['player', 'round', 'hls', 'shift', 'shifthls', 'replay']],
   [/^research\/player-round-local$/, ['round']],
   [/^integration\/hover-player$/, ['hoverplayer']],
   [/^integration\/recovery$/, ['stall', 'retry']],
@@ -28,7 +29,7 @@ const helpers = [
 // supplies preview frames as well as the two real playback formats.
 const source = [
   [/^main\/recorder\/service\.ts$/, ['startup', 'replay']],
-  [/^main\/(recorder\/replay|shared-flv|shared-segments)\.ts$|^renderer\/src\/RecordVideoButton\.tsx$/, ['replay']],
+  [/^main\/(recorder\/(replay|clip)|shared-flv|shared-segments)\.ts$|^renderer\/src\/RecordVideoButton\.tsx$/, ['replay']],
   // Waiting for permissions and returning the keyboard on denial are checked with real wall shortcuts.
   [/^renderer\/src\/(DanmakuInput|WallSend)\.tsx$/, ['interaction', 'player']],
   [/^renderer\/src\/(DanmakuInput|RoomComposer)\.tsx$/, ['chat']],
@@ -133,7 +134,7 @@ exports.limitFor = name => name === 'archive-watch' ? 240000 + require('../resea
   : name === 'replay-cost' ? 90000 + require('../research/replay-cost.cjs').seconds * 1000
   : name === 'weak-start' ? require('../research/weak-start.cjs').budget()
   : name === 'idle-watch' ? 60000 + require('../integration/idle-watch.cjs').seconds * 1000
-  : name.startsWith('replay') ? process.env.KALEIDO_REPLAY_PAUSE === '1' ? 135000 : 90000
+  : name.startsWith('replay') ? process.env.KALEIDO_CLIP_MINUTE === '1' ? 175000 : process.env.KALEIDO_REPLAY_PAUSE === '1' ? 135000 : 90000
   : name === 'shift-preview' ? 90000
   : name.startsWith('shiftspeed') ? 90000 + require('../integration/shiftspeed.cjs').away * (name === 'shiftspeedhls' ? 5000 : 3000)
   : name === 'tour' ? 240000 : name === 'player' ? 120000 : (name === 'motion' || name === 'sleep' || name.startsWith('shift')) ? 90000 : 45000

@@ -156,9 +156,17 @@
 - 缓存放在应用数据目录的 `temporary-replay`，按关键帧分成约 5 秒的文件。不解码，不转码。为了能从最早的位置解码，磁盘上可能多保留一个分段。超过 448 MiB 会提前移除较早的完整文件，计入写队列和待删除文件的硬上限是 512 MiB，单个文件过大也会停止。系统盘保留 1 GiB。异常退出后，下次启动只清理本功能命名的临时文件。
 - FLV 用户开启时，从正在播放连接的下一个关键帧开始保存。暂停和回到最新共用该连接，两方独立关闭。HLS 复用播放器拿到的媒体列表和相同地址的分片。切入回看或播放器不再刷新列表时由缓存自行读取。初始媒体头、不同签名、网络重试等仍可能额外传输。
 
+### 保存刚才一分钟
+
+在已开启临时回看的直播间，点摄像机，再点「保存刚才一分钟」。只保留 30 秒或还没攒够时，按钮显示当前可保存的秒数。保存以点击时缓存收到的最新完整画面为准。在回看较早的画面时，保存的也是直播端的最近一段。点完成提示里的「在文件夹中显示」即可找到它。
+
+- 从能独立播放的关键帧开始。为保留开头一句，文件可能多出不到一组画面。悬停可看预计时长，完成提示显示实际时长。分片丢失、时间中断或初始化段变更时只保存最后一段连续内容。
+- 写入当前录像位置下的主播文件夹，文件名为 `年月日-时分秒-片段`，同名另加编号。格式沿用直播流的 FLV、MP4 或 TS。不会另拉直播、转码或占用整场录像名额。保存时缓存继续接收，关房后已保存的文件仍在。
+- 目标盘需留 1 GiB。保存失败时不覆盖原有文件，仍可在缓存保留期间另选位置再试。
+
 ### 离屏检查
 
-`bun run test:integration -- --suite=replay,replayhls` 使用真实本地流及临时目录。加环境变量 `KALEIDO_REPLAY_PAUSE=1` 实等暂停点被淘汰，核对提示和恢复位置。`bun test tests/replay.test.ts` 检查取消、空间限制、按房间隔离、分片与清理。
+`bun run test:integration -- --suite=replay,replayhls` 使用真实本地流及临时目录。加环境变量 `KALEIDO_REPLAY_PAUSE=1` 实等暂停点被淘汰，核对提示和恢复位置。`KALEIDO_CLIP_MINUTE=1` 另测跨分段保存整分钟、窄窗按键和定位成品。`bun test tests/replay.test.ts` 检查取消、空间限制、按房间隔离、分片与清理。
 
 `bun run test:integration -- --suite=replay-cost` 用 720p 本地视频测流量、主进程、帧数和临时文件。参数通过环境变量指定，`KALEIDO_REPLAY_KIND` 取 `flv` 或 `hls`，`KALEIDO_REPLAY_ROOMS` 取 1 至 8，`KALEIDO_REPLAY_KEEP` 为保留秒数，0 表示关闭。`KALEIDO_REPLAY_SECONDS` 为观察秒数，默认 52。输出在 `test-results/replay-cost`。
 
@@ -275,6 +283,7 @@
 
 ## 代码位置
 
+- `src/main/recorder/clip.ts` 固定点击时的完整写入边界，合并连续分段并重建时间，验证见[保存片段](verification-mac.md#12-保存刚才一分钟)。
 - `src/main/recorder/replay.ts` 管理临时回看和滚动清理。`src/main/shared-flv.ts`、`src/main/shared-segments.ts` 复用画面连接和 HLS 分片，`src/main/recorder/shift.ts` 保持分片编号和解码时间连续。
 
 - `src/main/recorder/preview.ts` 和 `ts-preview.ts` 提取 HLS 独立画面，复用 FLV 的解码与缩略图缓存。

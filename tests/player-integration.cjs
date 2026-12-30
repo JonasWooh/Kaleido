@@ -114,10 +114,11 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       catch (error) { return { ok: false, error: error.message } }
     })
   }
+  const revealed = []
   const recorder = research.withRecorder && load('recorder/service').createRecorderService({
     handle: (channel, fn) => handle(channel, (_event, ...args) => fn(...args)),
     file: join(dir, 'recorder.json'), videos: dir, ready: Promise.resolve(), streams: proxy, userAgent: 'fixture',
-    openRoom: id => rooms.get(id), chooseFolder: async () => {}, reveal: async () => {},
+    openRoom: id => rooms.get(id), chooseFolder: async () => {}, reveal: async (path, file) => { revealed.push({ path, file }) },
     rooms: async () => rooms, playInfo: async id => ({ ...rooms.get(id), qn: 10000, qualities: [], urls: [`http://127.0.0.1:${port}/live/${id}`] }),
     send: (name, value) => {
       shifts = value.shifts ?? []
@@ -334,7 +335,7 @@ module.exports = async ({ built, dir, url, desktop, research, sourceFactory, roo
       const context = { win, views, ui, host: ui, broadcast, rooms, playback, proxy, popout, overlay, overlayWindow: () => overlayWindow, domHost, popoutChild: () => popoutChild,
         roomConnections, sourceReads, proxyRequests, leases, faults, port, fixture, encoded, setMp4: value => { mp4 = value }, upstreamActive: () => active, checks, dir, built,
         liveReads, hls: hls && { requests: hls.requests, hosts: hlsHosts, log: hlsLog },
-        shift, recorder, liveTap: read => { tapSource = read },
+        shift, recorder, revealed, liveTap: read => { tapSource = read },
         // Every upstream connection so far, and what the page asked of the main process about rooms.
         connections: () => connections, joins: () => joins, joinFlags, wallOnlyCalls, leaveCalls }
       if (autoplay) {

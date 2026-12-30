@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { clock, megabytes, savedQuality, type RecordOptions, type RecorderSnapshot, type ReplayState, type ShiftTimeline } from '@shared/recorder'
 import { RecorderRoomViews, type RecorderRoomView } from './recorderRoom'
 import { errorMessage, toast } from './toasts'
@@ -109,7 +109,21 @@ export function shiftTimeline(roomId: number): ShiftTimeline | undefined {
 }
 /** Only open menus subscribe to the size of the temporary buffer. */
 export function useRoomReplay(roomId: number): boolean { return useSyncExternalStore(subscribe, () => snapshot?.replay?.roomId === roomId) }
-export function useReplayState(): ReplayState | undefined { return useSyncExternalStore(subscribe, () => snapshot?.replay) }
+export function useReplayState(): ReplayState | undefined {
+  const replay = useSyncExternalStore(subscribe, () => snapshot?.replay)
+  // The normal broadcasts follow disk batches. Read once on opening so the
+  // very first save label includes newly arrived tags. Never undo a newer push.
+  useEffect(() => {
+    const before = snapshot
+    if (!before?.replay) return
+    let live = true
+    void window.api.recorder.get().then(next => {
+      if (live && before === snapshot) accept(next)
+    }).catch(() => { /* still subscribed to the writer */ })
+    return () => { live = false }
+  }, [replay?.tape])
+  return replay
+}
 
 export function useShiftTape(roomId: number): string | undefined { return useSyncExternalStore(subscribe, () => shiftTimeline(roomId)?.tape) }
 export function useShiftTimeline(roomId: number): ShiftTimeline | undefined { return useSyncExternalStore(subscribe, () => shiftTimeline(roomId)) }

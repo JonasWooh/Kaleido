@@ -162,3 +162,54 @@ test('a single large write cannot consume the last GB, and a new broadcast inval
     expect(live.closed()).toBe(1)
   } finally { await cache.close(); await rm(folder, { recursive: true }) }
 })
+
+test('a manual save stays with the chosen tape through new frames, a repeated click, and a room close', async () => {
+  const folder = await fresh(), live = feed(), viewer = live.channel.watch(signal(), () => {}).getReader()
+  const space = Promise.withResolvers<number>(), checking = Promise.withResolvers<void>()
+  const cache = new ReplayCache({ folder, userAgent: 'test',
+    freeBytes: async path => {
+      if (path === folder) return 1e11
+      checking.resolve()
+      return space.promise
+    },
+    feed: () => ({ source: { roomId: 201, qn: 250, liveStatus: 1, qualities: [], urls: ['https://host.example/live'] },
+      release: () => {}, flv: live.channel }), changed() {} })
+  const through = async (ms: number) => {
+    live.send(ms); await viewer.read()
+    const limit = Date.now() + 2500
+    while ((cache.state?.clipMs ?? 0) < ms - 2060) {
+      if (Date.now() >= limit) throw new Error(JSON.stringify({ms,state:cache.state,parts:cache.source(201)?.parts.map(p=>[p.ms,p.completeMs,p.complete,p.written,p.base])}))
+      await Bun.sleep(2)
+    }
+  }
+  try {
+    live.send(500); await viewer.read()
+    await cache.select(201, 'A', 60)
+    const id = cache.state!.tape
+    await expect(cache.saveClip(201, id, folder)).rejects.toThrow('暂无可保存')
+    await through(3100) // attach at the first independent picture after the user opted in
+    await through(15100)
+    await expect(cache.saveClip(202, id, folder)).rejects.toThrow('已改变')
+    await expect(cache.saveClip(201, 'other', folder)).rejects.toThrow('已改变')
+    const ms = cache.state!.clipMs, saving = cache.saveClip(201, id, folder)
+    await checking.promise
+    expect(cache.state?.saving).toBe(true)
+    await expect(cache.saveClip(201, id, folder)).rejects.toThrow('正在保存')
+    await through(22400)
+    expect(cache.state!.clipMs).toBeGreaterThan(ms + 7000)
+    const closed = cache.close(201)
+    await expect(cache.saveClip(201, id, folder)).rejects.toThrow('已改变')
+    space.resolve(1e11)
+    const clip = await saving
+    await closed
+    expect(clip.ms).toBe(ms)
+    const { rest, tags } = readFrames(await readFile(clip.path))
+    expect(rest).toBe(0)
+    expect(tags.at(-1)?.ts).toBe(ms)
+    expect(tags.find(t => t.index !== undefined)).toMatchObject({ key: true, index: 50 })
+    expect(await readdir(folder)).toEqual(['A_201'])
+  } finally {
+    space.resolve(1e11)
+    await viewer.cancel(); await cache.close(); await rm(folder, { recursive: true })
+  }
+})

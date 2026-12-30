@@ -1,7 +1,7 @@
 /**
  * 录像 of an HLS stream in fragmented MP4: the fragments carry the time since the broadcaster's encoder started (weeks,
  * on a channel that never stops), so segments appended as they come make a file whose picture begins weeks into its
- * timeline. Each fragment's start time (`tfdt`) is moved here so a file begins at zero. All tracks are moved by the
+ * timeline. Move decode (`tfdt`) and index (`sidx`) times together so a file begins at zero. All tracks are moved by the
  * same moment, each in its own time scale, so sound and picture stay as they were to each other. Only those few bytes
  * are changed, in place.
  */
@@ -52,11 +52,22 @@ export function trackTimescales(init: Uint8Array): Map<number, number> {
   return scales
 }
 
-interface FragmentTime { track: number; at: number; wide: boolean; value: bigint }
-/** Every fragment start time (`tfdt`) in a media segment: whose it is, where it is written, and what it says. */
+interface FragmentTime { track: number; at: number; wide: boolean; value: bigint; indexScale?: number }
+// A segment index may name a different time scale from the track it indexes.
+// Only its earliest presentation time moves. Its byte offsets and durations
+// describe the same media. Leaving it on the original clock gives a 30 s clip
+// from a 72 s stream a duration of 72 s in players which consult the index.
 function fragmentStarts(segment: Uint8Array): FragmentTime[] {
   const view = new DataView(segment.buffer, segment.byteOffset, segment.byteLength), times: FragmentTime[] = []
   for (const moof of boxes(segment, 0, segment.length)) {
+    if (moof.type === 'sidx') {
+      const body = moof.body, version = segment[body], wide = version === 1, at = body + 12
+      if (version > 1 || moof.end - body < (wide ? 32 : 24)) continue
+      const indexScale = view.getUint32(body + 8)
+      if (indexScale) times.push({ track: view.getUint32(body + 4), indexScale, at, wide,
+        value: wide ? view.getBigUint64(at) : BigInt(view.getUint32(at)) })
+      continue
+    }
     if (moof.type !== 'moof') continue
     for (const traf of boxes(segment, moof.body, moof.end)) {
       if (traf.type !== 'traf') continue
@@ -76,18 +87,28 @@ function writeStart(segment: Uint8Array, time: FragmentTime, value: bigint): voi
   else view.setUint32(time.at, Number(value))
 }
 
+function timeOffset(time: FragmentTime, by: ReadonlyMap<number, bigint>, scales: ReadonlyMap<number, number> | undefined): bigint | undefined {
+  const delta = by.get(time.track)
+  if (delta === undefined || !time.indexScale) return delta
+  const scale = scales?.get(time.track)
+  if (scale) return delta * BigInt(time.indexScale) / BigInt(scale)
+}
+
 /**
  * 回看: moves the fragment times of one media segment on by `by` (track id → units of that track), in place. What a
  * later file of a recording lost more than its first file did is put back this way when it is played again, so the
  * files of one connection are one stream again: their pictures follow each other with no step between two files.
  */
-export function advanceFragments(segment: Uint8Array, by: ReadonlyMap<number, bigint>): void {
-  for (const time of fragmentStarts(segment)) { const more = by.get(time.track); if (more && more > 0n) writeStart(segment, time, time.value + more) }
+export function advanceFragments(segment: Uint8Array, by: ReadonlyMap<number, bigint>, scales: ReadonlyMap<number, number> | undefined): void {
+  for (const time of fragmentStarts(segment)) {
+    const more = timeOffset(time, by, scales)
+    if (more && more > 0n) writeStart(segment, time, time.value + more)
+  }
 }
 
 function startsByTrack(times: FragmentTime[]): Map<number, bigint> {
   const starts = new Map<number, bigint>()
-  for (const time of times) if (!starts.has(time.track)) starts.set(time.track, time.value)
+  for (const time of times) if (!time.indexScale && !starts.has(time.track)) starts.set(time.track, time.value)
   return starts
 }
 
@@ -95,7 +116,7 @@ export class Fmp4Rebase {
   /** Track id → what is taken off its fragment times; set by the first segment of a file. */
   private offsets?: Map<number, bigint>
   private previous?: Map<number, bigint>
-  constructor(private readonly scales: ReadonlyMap<number, number>) {}
+  constructor(readonly scales: ReadonlyMap<number, number>) {}
 
   /** The next segment starts a new file. */
   reset(): void { this.offsets = undefined; this.previous = undefined }
@@ -124,7 +145,7 @@ export class Fmp4Rebase {
     const continuous = boundary && this.continues(next, boundary.previousMs)
     if (boundary?.split || continuous === false) this.offsets = undefined
     this.previous = next
-    if (!times.length) return undefined
+    if (!next.size) return undefined
     if (!this.offsets) {
       // The earliest start among the tracks, as one moment; each track loses that moment in its own units. A track
       // whose scale is not known loses its own first time.
@@ -141,7 +162,7 @@ export class Fmp4Rebase {
       }
     }
     for (const time of times) {
-      const offset = this.offsets.get(time.track)
+      const offset = timeOffset(time, this.offsets, this.scales)
       if (offset === undefined) continue
       writeStart(segment, time, time.value > offset ? time.value - offset : 0n)
     }

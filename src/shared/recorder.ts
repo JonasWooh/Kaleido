@@ -106,10 +106,15 @@ export interface ReplayState {
   name: string
   tape: string
   seconds: ReplaySeconds
+  /** Complete, independently playable picture that would be saved now. */
+  clipMs: number
+  saving?: boolean
   ms: number
   bytes: number
   message?: string
 }
+
+export interface SavedClip { id: string; ms: number; bytes: number }
 
 export interface ShiftTimeline { temporary?: boolean; roomId: number; tape: string; pieces: ShiftPiece[]; growing: boolean; over?: boolean }
 /** A stretch the stream was away for at least this long is shown as a gap; a shorter one (a reconnect) is closed up unseen. */

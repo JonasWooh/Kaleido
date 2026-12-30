@@ -4,9 +4,10 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FlvRemuxer, KEYFRAME_SLOTS, inspectFlv, keyframesBlock, type FlvPatch } from '../src/main/recorder/flv'
-import { Fmp4Rebase, fragmentTimes, trackTimescales } from '../src/main/recorder/fmp4'
+import { advanceFragments, Fmp4Rebase, fragmentTimes, trackTimescales } from '../src/main/recorder/fmp4'
 import { PartFile } from '../src/main/recorder/part'
 import { captureFlv, captureHls, parseMediaPlaylist, type CaptureDeps } from '../src/main/recorder/capture'
+import { clipRange, writeClip } from '../src/main/recorder/clip'
 import { locateShift, shiftPiece, shiftPlaylist, type ShiftPart } from '../src/main/recorder/shift'
 import { Recorder, MIN_FREE_BYTES, type RecorderDeps } from '../src/main/recorder/recorder'
 import { RecorderStore, createRecorderService, writableFolder, type FolderIo } from '../src/main/recorder/service'
@@ -165,6 +166,22 @@ const INIT = concat(box('ftyp', ascii('iso5')), box('moov', trak(1, 90_000), tra
 const fragment = (video: bigint, audio: bigint): Uint8Array => concat(
   box('moof', box('mfhd', u32(0, 1)), box('traf', box('tfhd', u32(0, 1)), box('tfdt', u32(0x01000000), u64(video))), box('traf', box('tfhd', u32(0, 2)), box('tfdt', u32(0x01000000), u64(audio)))),
   box('mdat', new Uint8Array(32)))
+
+test('a split clip moves 32- and 64-bit segment indexes with decode time in each clock, preserving offsets', () => {
+  const scales = trackTimescales(INIT)
+  const v0 = box('sidx', u32(0, 1, 1000, 42080, 52, 1, 6430, 2000, 0))
+  const v1 = box('sidx', u32(0x01000000, 2, 48000), u64(42n * 48000n + 480n), u64(0n), u32(1, 6430, 96000, 0))
+  const bytes = concat(v0, v1, fragment(42n * 90000n, 42n * 48000n + 480n)), original = bytes.slice()
+  const clock = new Fmp4Rebase(scales)
+  clock.apply(bytes)
+  const view = new DataView(bytes.buffer)
+  expect(view.getUint32(20)).toBe(80)
+  expect(view.getUint32(24)).toBe(52)
+  expect(view.getBigUint64(v0.length + 20)).toBe(480n)
+  expect(fragmentTimes(concat(INIT, bytes))).toEqual([{ track: 1, seconds: 0 }, { track: 2, seconds: 0.01 }])
+  advanceFragments(bytes, clock.taken!, scales)
+  expect(bytes).toEqual(original)
+})
 
 test('HLS fragments are moved to start at zero, sound and picture by the same moment', () => {
   expect([...trackTimescales(INIT)]).toEqual([[1, 90_000], [2, 48_000]])
@@ -393,6 +410,82 @@ test('HLS exposes the first playable segment of each file before waiting for the
     expect(result).toMatchObject({ end: 'ended', ms: 4000 })
     expect(samples).toEqual([[1, true, 1], [1, true, 1], [2, true, 1]])
     expect(run.paths.map(path => [...readFileSync(path)])).toEqual([[1, 2], [3, 4]])
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('a clip freezes only complete tags, remuxes every split once, and removes only its own failed output', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-short-flv-'))
+  try {
+    const parts: ShiftPart[] = []
+    const source = new ReadableStream<Uint8Array>({ start(out) {
+      out.enqueue(concat(liveFlv(80000, 74), frame(154000, true).subarray(0, 19)))
+      out.close()
+    } })
+    const run = captureDeps(dir, async () => new Response(source), {
+      splitMs: 5000, shift: part => { part.base = part.offset; parts.push(part) },
+    })
+    const result = await captureFlv(['https://a.example/live'], run.deps, new AbortController().signal)
+    expect(result.end).toBe('ended')
+    const range = clipRange(parts, 300)!
+    expect(range.ms).toBe(60980)
+    const clip = await writeClip(parts, range, dir, '测试/主播', 12, async () => 1e11)
+    await Promise.all(run.closings)
+    expect(clip.ms).toBe(range.ms)
+    expect(clip.path).toStartWith(join(dir, roomFolderName('测试/主播', 12)))
+    expect(clip.path).toEndWith('片段.flv')
+    const bytes = readFileSync(clip.path)
+    expect(clip.bytes).toBe(bytes.length)
+    expect(inspectFlv(bytes)).toMatchObject({ firstMs: 0, lastMs: 60980, duration: 60.98, keyframes: 61,
+      complete: true, hasVideoConfig: true, hasAudioConfig: true, media: 3050, descriptions: 1, backwards: 0 })
+    const short = clipRange(parts, 30)!
+    expect(short.ms).toBe(30980)
+    await expect(writeClip(parts, short, dir, 'A', 12, async () => MIN_FREE_BYTES + 8)).rejects.toThrow('1 GB')
+    expect(existsSync(join(dir, roomFolderName('A', 12)))).toBe(false)
+    const target = join(dir, roomFolderName('测试/主播', 12)), old = readdirSync(target)
+    await rm(parts.at(-1)!.path)
+    await expect(writeClip(parts, short, dir, '测试/主播', 12, async () => 1e11)).rejects.toThrow()
+    expect(readdirSync(target)).toEqual(old)
+    expect(readFileSync(clip.path).equals(bytes)).toBe(true)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('saving a clip keeps both MP4 clocks, skips a broken timeline, and copies TS from independent segments', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'kaleido-short-hls-'))
+  try {
+    for (const kind of ['fmp4', 'ts'] as const) {
+      const lines = ['#EXTM3U'], parts: ShiftPart[] = []
+      if (kind === 'fmp4') lines.push('#EXT-X-MAP:URI="a.init"')
+      for (let i = 0; i < 77; i++) {
+        if (i === 8) lines.push('#EXT-X-DISCONTINUITY')
+        lines.push('#EXTINF:1,', `#EXT-BILI-AUX:x|${i%2 ? 'P' : 'K'}|x`, `${i}.m4s`)
+      }
+      lines.push('#EXT-X-ENDLIST')
+      const run = captureDeps(dir, async url => {
+        if (url.endsWith('m3u8')) return new Response(lines.join('\n'))
+        if (url.endsWith('.init')) return new Response(INIT.slice())
+        const i = Number(/(\d+)\.m4s/.exec(url)![1]), at = BigInt(864000 + i)
+        return new Response(kind === 'ts' ? Uint8Array.of(i) : fragment(at * 90_000n, at * 48_000n + 480n))
+      }, { splitMs: 5000, shift: part => { part.base = part.offset; parts.push(part) } })
+      const capture = await captureHls(['https://a.example/index.m3u8'], kind, run.deps, new AbortController().signal)
+      expect(capture.end).toBe('ended')
+      await Promise.all(run.closings)
+      const range = clipRange(parts, 120)!
+      expect(range.start.ms).toBe(16000)
+      expect(range.ms).toBe(61000)
+      expect(clipRange(parts.slice(0,3), 60)?.ms).toBe(6000)
+      const before = run.paths.map(path => readFileSync(path))
+      const clip = await writeClip(parts, range, dir, 'ABC', 34, async () => 1e11)
+      const bytes = readFileSync(clip.path)
+      if (kind === 'fmp4') {
+        expect(clip.path).toEndWith('片段.mp4')
+        expect(fragmentTimes(bytes)).toEqual(Array.from({length:61}, (_,i) => [{track:1,seconds:i},{track:2,seconds:i+0.01}]).flat())
+      } else {
+        expect(clip.path).toEndWith('片段.ts')
+        expect([...bytes]).toEqual(Array.from({length:61},(_,i)=>i+16))
+      }
+      expect(clip.ms).toBe(range.ms)
+      expect(run.paths.every((path,i) => readFileSync(path).equals(before[i]))).toBe(true)
+    }
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
@@ -1221,6 +1314,11 @@ test('the recorder\'s requests: validated, answered with the new state, and a ro
     picked = join(dir, 'plain-file', 'inside')
     await expect(call(IPC.recorderChooseFolder)).rejects.toThrow('该文件夹无法写入')
     expect((await call(IPC.recorderGet)).folder).toBe(join(dir, 'elsewhere', 'deep'))
+    await expect(call(IPC.recorderSaveClip, '42', 'id')).rejects.toThrow('无效')
+    await expect(call(IPC.recorderSaveClip, 42, 1)).rejects.toThrow('无效')
+    await expect(call(IPC.recorderSaveClip, 42, 'stale')).rejects.toThrow('已改变')
+    await expect(call(IPC.recorderReveal, 42, join(dir, 'plain-file'))).rejects.toThrow('找不到')
+    expect(revealed).toHaveLength(0)
     await call(IPC.recorderReveal)
     expect(revealed.at(-1)).toEqual([join(dir, 'elsewhere', 'deep'), false])
     // Before a start: whether the room is live, and the room left where the files would go.
